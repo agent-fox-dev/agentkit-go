@@ -2,7 +2,6 @@ package codemode
 
 import (
 	"fmt"
-	"sort"
 	"strings"
 
 	"github.com/agent-fox-dev/agentkit-go/core"
@@ -18,7 +17,7 @@ import (
 func RenderSignature(t core.Tool) string {
 	var required, optional, docs []string
 	if in := t.InputSchema; in != nil {
-		for _, name := range orderedProps(in) {
+		for _, name := range in.PropertyList() {
 			p := in.Properties[name]
 			if in.IsRequired(name) {
 				required = append(required, name+": "+starlarkType(p))
@@ -41,24 +40,6 @@ func RenderSignature(t core.Tool) string {
 	}
 	b.WriteString(`"""`)
 	return b.String()
-}
-
-// orderedProps is an object's properties in declaration order, with any not
-// in PropertyOrder after them, sorted.
-func orderedProps(s *schema.Schema) []string {
-	names := append([]string(nil), s.PropertyOrder...)
-	listed := make(map[string]bool, len(names))
-	for _, n := range names {
-		listed[n] = true
-	}
-	var rest []string
-	for n := range s.Properties {
-		if !listed[n] {
-			rest = append(rest, n)
-		}
-	}
-	sort.Strings(rest)
-	return append(names, rest...)
 }
 
 // starlarkType is the Starlark type a script passes or receives for s.
@@ -116,7 +97,7 @@ func shape(s *schema.Schema, depth int) string {
 		return "Any"
 	case s.Type == schema.TypeObject && len(s.Properties) > 0 && depth > 0:
 		fields := make([]string, 0, len(s.Properties))
-		for _, name := range orderedProps(s) {
+		for _, name := range s.PropertyList() {
 			typ := shape(s.Properties[name], depth-1)
 			if !s.IsRequired(name) {
 				typ += " | None"

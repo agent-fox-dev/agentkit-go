@@ -2,7 +2,6 @@ package agentkit
 
 import (
 	"os"
-	"slices"
 
 	"github.com/agent-fox-dev/agentkit-go/catalog"
 	"github.com/agent-fox-dev/agentkit-go/core"
@@ -121,22 +120,4 @@ func (e lookupEnv) Lookup(name string) (string, bool) {
 	}
 	v := get(name)
 	return v, v != ""
-}
-
-// cloneModel returns m sharing nothing with it: the effort map, the values it
-// points to and the capability bytes are copied.
-func cloneModel(m core.Model) core.Model {
-	if m.Efforts != nil {
-		efforts := make(map[core.Effort]*string, len(m.Efforts))
-		for k, v := range m.Efforts {
-			if v != nil {
-				s := *v
-				v = &s
-			}
-			efforts[k] = v
-		}
-		m.Efforts = efforts
-	}
-	m.Compat = slices.Clone(m.Compat)
-	return m
 }

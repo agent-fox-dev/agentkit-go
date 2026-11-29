@@ -3,7 +3,8 @@ package codemode
 import (
 	"encoding/json"
 	"fmt"
-	"sort"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/agent-fox-dev/agentkit-go/core"
@@ -69,11 +70,7 @@ func (r *runner) ledgerText() string {
 // renderArgs is a call's arguments as keyword arguments, sorted by name,
 // each value as JSON.
 func renderArgs(args map[string]any) string {
-	keys := make([]string, 0, len(args))
-	for k := range args {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
+	keys := slices.Sorted(maps.Keys(args))
 	parts := make([]string, len(keys))
 	for i, k := range keys {
 		v, _ := json.Marshal(args[k])

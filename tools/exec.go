@@ -13,6 +13,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/agent-fox-dev/agentkit-go/internal/proc"
 )
 
 // fileWriter is what the accumulator's log file writer must satisfy. In
@@ -391,7 +393,7 @@ func runArgv(ctx context.Context, argv []string, opts ExecOptions) (ExecResult, 
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Dir = opts.Dir
 	cmd.Env = opts.Env
-	setProcessGroup(cmd)
+	proc.SetGroup(cmd)
 	cmd.WaitDelay = 2 * time.Second // backstop
 
 	acc, err := setupAccumulator(opts)
@@ -456,7 +458,7 @@ func runArgv(ctx context.Context, argv []string, opts ExecOptions) (ExecResult, 
 	go func() { // kill the process GROUP on cancellation or timeout
 		select {
 		case <-runCtx.Done():
-			killGroup(cmd)
+			proc.KillGroup(cmd)
 		case <-done:
 		}
 	}()
