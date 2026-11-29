@@ -4,9 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/agent-fox-dev/agentkit-go/core"
@@ -16,9 +17,8 @@ import (
 // findSymbolTool returns the find_symbol tool.
 func (f *fileTools) findSymbolTool() core.Tool {
 	// The symbol table is shared with write_file, edit_file and the shell
-	// tool wrappers so they can mark it dirty. It is created lazily here
-	// on first use.
-	st := f.getTable()
+	// tool wrappers so they can mark it dirty.
+	st := f.table
 
 	return core.Tool{
 		Name: "find_symbol",
@@ -60,7 +60,7 @@ func (f *fileTools) findSymbolTool() core.Tool {
 		Execute: func(ctx context.Context, in json.RawMessage) core.ToolResult {
 			// Check context cancellation first.
 			if ctx.Err() != nil {
-				return core.ErrResult("aborted", "Operation aborted")
+				return core.AbortedResult()
 			}
 
 			var a struct {
@@ -85,13 +85,14 @@ func (f *fileTools) findSymbolTool() core.Tool {
 
 			// Validate kind.
 			kind := strings.TrimSpace(strings.ToLower(a.Kind))
-			if kind != "" && !validSymbolKind(kind) {
+			if kind != "" && !slices.Contains(validKinds, kind) {
 				return core.ErrResult("invalid_arguments",
 					fmt.Sprintf("kind must be one of: %s", strings.Join(validKinds, ", ")))
 			}
 
-			// Validate path.
-			var scopePath string
+			// Validate path. scopePrefix is its workspace-relative slash
+			// form, ending in "/", and filters the paths searched.
+			var scopePrefix string
 			if a.Path != "" {
 				abs, err := f.ws.Resolve(a.Path)
 				if err != nil {
@@ -105,13 +106,7 @@ func (f *fileTools) findSymbolTool() core.Tool {
 					return core.ErrResult("invalid_arguments",
 						fmt.Sprintf("%s is a file; use file_outline for a single file", f.ws.Rel(abs)))
 				}
-				scopePath = abs
-			}
-
-			// Determine scope prefix for path filtering.
-			var scopePrefix string
-			if scopePath != "" {
-				scopePrefix = filepath.ToSlash(f.ws.Rel(scopePath))
+				scopePrefix = filepath.ToSlash(f.ws.Rel(abs))
 				if scopePrefix != "" && !strings.HasSuffix(scopePrefix, "/") {
 					scopePrefix += "/"
 				}
@@ -131,10 +126,15 @@ func (f *fileTools) findSymbolTool() core.Tool {
 				}
 				ans, ok, err := f.index.Symbols(ctx, q)
 				if err != nil {
-					return core.ErrResult("aborted", "Operation aborted")
+					return core.AbortedResult()
 				}
 				if ok {
-					return f.renderSymbolResult(ans.Matches, name, a.MaxResults, a.Exact, scopePrefix, ans.FilesIndexed, ans.Backends, true)
+					return renderSymbolResult(symbolAnswer{
+						matches:      ans.Matches,
+						filesIndexed: ans.FilesIndexed,
+						backends:     ans.Backends,
+						fromIndex:    true,
+					}, name, a.MaxResults)
 				}
 				// ok=false: fall through to the symbol table.
 			}
@@ -143,123 +143,27 @@ func (f *fileTools) findSymbolTool() core.Tool {
 			// Acquire the context-abandonable lock; a waiter whose ctx
 			// ends returns aborted without waiting for the build.
 			if !st.lock(ctx) {
-				return core.ErrResult("aborted", "Operation aborted")
+				return core.AbortedResult()
 			}
-			var br buildResult
-
-			// Snapshot the dirty state under markMu (never blocks on a build).
-			dirtyPaths, revalAll, gen := st.snapshotMarks()
-
-			switch {
-			case st.built && st.complete && !revalAll && len(dirtyPaths) == 0:
-				// Table is complete and nothing is marked: answer from memory.
-				br = st.computeMetrics(scopePrefix)
-			case st.built && st.complete && !revalAll && len(dirtyPaths) > 0:
-				// Only specific dirty paths: try targeted refresh.
-				if st.refreshDirtyPaths(ctx, f, dirtyPaths) {
-					br = st.computeMetrics(scopePrefix)
-				} else {
-					// Escalated to revalidation. The escalation marked the
-					// whole table, and that mark predates this pass, which
-					// is the revalidation it asks for: the pass starts from
-					// the generation as it is now and so may clear it, where
-					// the pre-escalation snapshot would leave it set and cost
-					// the next call a second walk.
-					br = st.buildOrRefresh(ctx, f, scopePath, true, st.currentGeneration())
-				}
-			default:
-				// Initial build, incomplete table, or revalidation needed.
-				br = st.buildOrRefresh(ctx, f, scopePath, revalAll, gen)
-			}
+			br := st.ensureFresh(ctx, f, scopePrefix)
 			st.unlock()
 
 			if ctx.Err() != nil {
-				return core.ErrResult("aborted", "Operation aborted")
+				return core.AbortedResult()
 			}
 
-			// Compute backends map scoped to the query.
-			backends := br.backends
-			filesIndexed := br.filesIndexed
-
-			// Match symbols.
-			qualified := strings.Contains(name, ".")
-			caseSensitive := hasUppercase(name)
-
 			if !st.lock(ctx) {
-				return core.ErrResult("aborted", "Operation aborted")
+				return core.AbortedResult()
 			}
 			matches := matchSymbols(st, name, kind, scopePrefix, a.Exact)
 			st.unlock()
 
-			// Rank matches.
-			rankSymbols(matches, name, qualified, caseSensitive)
-
-			// Apply limit.
-			limit := clampLimit(a.MaxResults, SymbolResultDefault, SymbolResultCap)
-			truncated := len(matches) > limit
-			if truncated {
-				matches = matches[:limit]
-			}
-
-			// Ensure symbols is never nil.
-			if matches == nil {
-				matches = []SymbolMatch{}
-			}
-
-			// Build Data.
-			data := map[string]any{
-				"symbols":       matches,
-				"truncated":     truncated,
-				"backends":      backends,
-				"files_indexed": filesIndexed,
-			}
-
-			// Build Text.
-			var textParts []string
-
-			// Index line with sorted backends.
-			indexLine := renderIndexLine(len(matches), name, filesIndexed, backends, truncated)
-			textParts = append(textParts, indexLine)
-
-			// No-match message.
-			if len(matches) == 0 {
-				textParts = append(textParts, "no symbols matched")
-			}
-
-			// Match lines.
-			for _, m := range matches {
-				textParts = append(textParts, renderMatchLine(m))
-			}
-
-			// Truncation marker.
-			var r core.ToolResult
-			if truncated {
-				marker := SymbolMarker(limit)
-				data["note"] = marker
-				textParts = append(textParts, marker)
-				r = core.OKResult(data)
-				r.Metadata = &core.ToolMetadata{
-					Truncated:   true,
-					TruncatedBy: string(TruncatedByLines),
-				}
-			} else {
-				r = core.OKResult(data)
-			}
-
-			// Partial note.
-			if br.partial {
-				data["partial"] = true
-				data["partial_reason"] = br.partialReason
-				partialNote := SymbolPartialMarker(br.partialReason)
-				if !truncated {
-					// Only set note if not already set by truncation.
-					data["note"] = partialNote
-				}
-				textParts = append(textParts, partialNote)
-			}
-
-			r.Text = strings.Join(textParts, "\n")
-			return r
+			return renderSymbolResult(symbolAnswer{
+				matches:       matches,
+				filesIndexed:  br.filesIndexed,
+				backends:      br.backends,
+				partialReason: br.partialReason,
+			}, name, a.MaxResults)
 		},
 	}
 }
@@ -270,29 +174,15 @@ var validKinds = []string{
 	"enum", "trait", "const", "var", "module", "macro",
 }
 
-// validSymbolKind checks if a kind string is one of the valid outline kinds.
-func validSymbolKind(kind string) bool {
-	for _, k := range validKinds {
-		if kind == k {
-			return true
-		}
-	}
-	return false
-}
-
-// renderIndexLine builds the header line for find_symbol results.
-func renderIndexLine(matchCount int, name string, filesIndexed int, backends map[string]int, truncated bool) string {
+// renderIndexLine builds the header line for find_symbol results answered
+// from the symbol table.
+func renderIndexLine(matchCount int, name string, filesIndexed int, backends map[string]int) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%d symbols matching %q  (index: %d files", matchCount, name, filesIndexed)
 	if len(backends) > 0 {
 		// Sort backend names for deterministic output.
-		keys := make([]string, 0, len(backends))
-		for k := range backends {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
 		b.WriteString("; ")
-		for i, k := range keys {
+		for i, k := range slices.Sorted(maps.Keys(backends)) {
 			if i > 0 {
 				b.WriteString(", ")
 			}
@@ -316,24 +206,28 @@ func renderMatchLine(m SymbolMatch) string {
 	return fmt.Sprintf("%s:%s  %s  %s", path, lineRange, m.Kind, m.Signature)
 }
 
-// renderSymbolResult ranks, truncates and renders a find_symbol result from
-// matches provided by the codesearch index. It uses find_symbol's own ranking
-// and truncation code so the contract is identical to the table-based path.
-// When fromIndex is true, the header names the codesearch index as the backend.
-func (f *fileTools) renderSymbolResult(
-	matches []SymbolMatch,
-	name string,
-	maxResults int,
-	exact bool,
-	scopePrefix string,
-	filesIndexed int,
-	backends map[string]int,
-	fromIndex bool,
-) core.ToolResult {
-	// Rank matches using find_symbol's own ranking.
-	qualified := strings.Contains(name, ".")
-	caseSensitive := hasUppercase(name)
-	rankSymbols(matches, name, qualified, caseSensitive)
+// symbolAnswer is what find_symbol renders: the matches for the query and
+// the metrics of the index that produced them.
+type symbolAnswer struct {
+	matches      []SymbolMatch
+	filesIndexed int
+	// backends counts matches by backend; nil leaves them to be counted
+	// from the matches returned.
+	backends map[string]int
+	// fromIndex names the codesearch index, not the symbol table, as the
+	// source in the header.
+	fromIndex bool
+	// partialReason is why the table pass that answered stopped at a
+	// bound, or empty.
+	partialReason string
+}
+
+// renderSymbolResult ranks, truncates and renders a find_symbol result, from
+// the symbol table or from the codesearch index, so both answer under one
+// contract.
+func renderSymbolResult(ans symbolAnswer, name string, maxResults int) core.ToolResult {
+	matches := ans.matches
+	rankSymbols(matches, name, strings.Contains(name, "."), hasUppercase(name))
 
 	// Apply limit.
 	limit := clampLimit(maxResults, SymbolResultDefault, SymbolResultCap)
@@ -349,6 +243,7 @@ func (f *fileTools) renderSymbolResult(
 
 	// An Index that reports no backends for the scope leaves them to be
 	// counted from the matches.
+	backends := ans.backends
 	if backends == nil {
 		backends = make(map[string]int)
 		for _, m := range matches {
@@ -363,17 +258,16 @@ func (f *fileTools) renderSymbolResult(
 		"symbols":       matches,
 		"truncated":     truncated,
 		"backends":      backends,
-		"files_indexed": filesIndexed,
+		"files_indexed": ans.filesIndexed,
 	}
 
-	// Build Text.
+	// Build Text, starting with the header line.
 	var textParts []string
-
-	// Header line: name the codesearch index as the backend.
-	if fromIndex {
-		textParts = append(textParts, renderCodesearchIndexLine(len(matches), name, filesIndexed, truncated))
+	if ans.fromIndex {
+		textParts = append(textParts, fmt.Sprintf("%d symbols matching %q  (codesearch index: %d files)",
+			len(matches), name, ans.filesIndexed))
 	} else {
-		textParts = append(textParts, renderIndexLine(len(matches), name, filesIndexed, backends, truncated))
+		textParts = append(textParts, renderIndexLine(len(matches), name, ans.filesIndexed, backends))
 	}
 
 	// No-match message.
@@ -387,26 +281,30 @@ func (f *fileTools) renderSymbolResult(
 	}
 
 	// Truncation marker.
-	var r core.ToolResult
 	if truncated {
 		marker := SymbolMarker(limit)
 		data["note"] = marker
 		textParts = append(textParts, marker)
-		r = core.OKResult(data)
+	}
+
+	// Partial note; the note field keeps the truncation marker when both apply.
+	if ans.partialReason != "" {
+		partialNote := SymbolPartialMarker(ans.partialReason)
+		data["partial"] = true
+		data["partial_reason"] = ans.partialReason
+		if !truncated {
+			data["note"] = partialNote
+		}
+		textParts = append(textParts, partialNote)
+	}
+
+	r := core.OKResult(data)
+	if truncated {
 		r.Metadata = &core.ToolMetadata{
 			Truncated:   true,
 			TruncatedBy: string(TruncatedByLines),
 		}
-	} else {
-		r = core.OKResult(data)
 	}
-
 	r.Text = strings.Join(textParts, "\n")
 	return r
-}
-
-// renderCodesearchIndexLine builds the header line for find_symbol results
-// when the codesearch index is the backend.
-func renderCodesearchIndexLine(matchCount int, name string, filesIndexed int, truncated bool) string {
-	return fmt.Sprintf("%d symbols matching %q  (codesearch index: %d files)", matchCount, name, filesIndexed)
 }

@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"unicode"
 
 	"github.com/agent-fox-dev/agentkit-go/outline"
 	"github.com/agent-fox-dev/agentkit-go/tools"
@@ -90,9 +89,6 @@ func (idx *Index) Symbols(ctx context.Context, q tools.SymbolQuery) (tools.Symbo
 		scopePrefix += "/"
 	}
 
-	qualified := strings.Contains(q.Name, ".")
-	caseSensitive := symbolHasUppercase(q.Name)
-
 	var matches []tools.SymbolMatch
 
 	// The files and backends of the queried scope, as find_symbol's table
@@ -112,11 +108,7 @@ func (idx *Index) Symbols(ctx context.Context, q tools.SymbolQuery) (tools.Symbo
 			filesIndexed++
 			backends[string(of.Backend)]++
 		}
-		for _, d := range of.Decls {
-			if matchesSymbolQuery(q, d, qualified, caseSensitive) {
-				matches = append(matches, declToSymbolMatch(rel, of, d))
-			}
-		}
+		matches = tools.AppendSymbolMatches(matches, q, rel, of)
 	}
 
 	// Re-outline dirty files in scope and search them.
@@ -145,11 +137,7 @@ func (idx *Index) Symbols(ctx context.Context, q tools.SymbolQuery) (tools.Symbo
 
 			filesIndexed++
 			backends[string(of.Backend)]++
-			for _, d := range of.Decls {
-				if matchesSymbolQuery(q, d, qualified, caseSensitive) {
-					matches = append(matches, declToSymbolMatch(rel, of, d))
-				}
-			}
+			matches = tools.AppendSymbolMatches(matches, q, rel, of)
 		}
 	}
 
@@ -191,67 +179,4 @@ func (idx *Index) symbolsHandleDirty(ctx context.Context) error {
 	}
 
 	return nil
-}
-
-// matchesSymbolQuery checks whether a declaration matches the SymbolQuery
-// using the same rules as matchSymbols in tools/symbol_match.go:
-// smart-case prefix, exact, qualified Container.Name, kind, path.
-func matchesSymbolQuery(q tools.SymbolQuery, d outline.Decl, qualified, caseSensitive bool) bool {
-	// Kind filter.
-	if q.Kind != "" && string(d.Kind) != q.Kind {
-		return false
-	}
-
-	// Name matching.
-	if qualified {
-		return matchQualifiedDecl(q.Name, d, q.Exact, caseSensitive)
-	}
-	return matchDeclName(q.Name, d.Name, q.Exact, caseSensitive)
-}
-
-// matchQualifiedDecl matches a dotted name against Container.Name.
-func matchQualifiedDecl(name string, d outline.Decl, exact, caseSensitive bool) bool {
-	if d.Container == "" {
-		return false
-	}
-	qualifiedName := d.Container + "." + d.Name
-	return matchDeclName(name, qualifiedName, exact, caseSensitive)
-}
-
-// matchDeclName performs the actual string comparison: exact or prefix, with
-// case sensitivity determined by smart-case rules.
-func matchDeclName(query, target string, exact, caseSensitive bool) bool {
-	if exact {
-		return query == target
-	}
-	if caseSensitive {
-		return strings.HasPrefix(target, query)
-	}
-	return len(target) >= len(query) &&
-		strings.EqualFold(target[:len(query)], query)
-}
-
-// symbolHasUppercase returns true if s contains any uppercase rune.
-func symbolHasUppercase(s string) bool {
-	for _, r := range s {
-		if unicode.IsUpper(r) {
-			return true
-		}
-	}
-	return false
-}
-
-// declToSymbolMatch converts an outline.Decl to a tools.SymbolMatch.
-func declToSymbolMatch(rel string, of outline.File, d outline.Decl) tools.SymbolMatch {
-	return tools.SymbolMatch{
-		Path:      rel,
-		Backend:   string(of.Backend),
-		Kind:      string(d.Kind),
-		Name:      d.Name,
-		Container: d.Container,
-		Signature: d.Signature,
-		Exported:  d.Exported,
-		StartLine: d.StartLine,
-		EndLine:   d.EndLine,
-	}
 }

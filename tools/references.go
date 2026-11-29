@@ -44,12 +44,10 @@ type ReferenceResult struct {
 	partialReason string // SymbolPartialMarker reason when Partial
 }
 
-// clampMaxResults normalizes maxResults: <= 0 defaults to 30; > 100 clamps to 100.
+// clampMaxResults normalizes find_references' max_results: <= 0 takes the
+// default, more than the cap takes the cap.
 func clampMaxResults(maxResults int) int {
-	if maxResults <= 0 {
-		return 30
-	}
-	return min(maxResults, 100)
+	return clampLimit(maxResults, referenceResultDefault, referenceResultCap)
 }
 
 // executeReferenceSearch runs reference discovery and ranking across
