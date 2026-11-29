@@ -447,65 +447,29 @@ func convertOutputSchema(v wire.Value, depth int) *schema.Schema {
 	if depth > 16 || v.Kind != wire.KindObject {
 		return &schema.Schema{}
 	}
-	desc := ""
-	if d, ok := v.Get("description"); ok && d.Kind == wire.KindString {
-		desc = d.String
+	desc, typ := schemaHeader(v)
+	if _, hasType := v.Get("type"); typ == "" && !hasType {
+		if _, hasProps := v.Get("properties"); hasProps {
+			typ = "object"
+		}
 	}
-	typ := ""
-	if t, ok := v.Get("type"); ok && t.Kind == wire.KindString {
-		typ = t.String
-	} else if _, hasProps := v.Get("properties"); !ok && hasProps {
-		typ = "object"
-	}
+	sub := func(s wire.Value) *schema.Schema { return convertOutputSchema(s, depth+1) }
 
 	switch typ {
 	case "object":
-		props, _ := v.Get("properties")
-		required := map[string]bool{}
-		if r, ok := v.Get("required"); ok && r.Kind == wire.KindArray {
-			for _, e := range r.Array {
-				if e.Kind == wire.KindString {
-					required[e.String] = true
-				}
-			}
-		}
-		var fields []schema.Field
-		for _, key := range props.Keys {
-			sub := convertOutputSchema(props.Object[key], depth+1)
-			if required[key] {
-				fields = append(fields, schema.Prop(key, sub))
-				continue
-			}
-			fields = append(fields, schema.Opt(key, sub))
-		}
-		return schema.Object(fields...).Describe(desc)
+		return objectSchema(v, desc, sub)
 	case "array":
-		items, ok := v.Get("items")
-		if !ok {
-			return schema.Array(&schema.Schema{}, desc)
-		}
-		return schema.Array(convertOutputSchema(items, depth+1), desc)
-	case "integer":
-		return schema.Int(desc)
-	case "number":
-		return schema.Number(desc)
-	case "boolean":
-		return schema.Bool(desc)
+		return arraySchema(v, desc, &schema.Schema{}, sub)
 	case "null":
 		return &schema.Schema{Type: schema.TypeNull, Description: desc}
 	case "string":
-		if e, ok := v.Get("enum"); ok && e.Kind == wire.KindArray {
-			var vals []string
-			for _, x := range e.Array {
-				if x.Kind == wire.KindString {
-					vals = append(vals, x.String)
-				}
-			}
-			if len(vals) == len(e.Array) && len(vals) > 0 {
-				return schema.Enum(desc, vals...)
-			}
+		if vals, all := stringEnum(v); all && len(vals) > 0 {
+			return schema.Enum(desc, vals...)
 		}
 		return schema.String(desc)
+	}
+	if s, ok := scalarSchema(typ, desc); ok {
+		return s
 	}
 	return &schema.Schema{Description: desc}
 }
@@ -514,62 +478,96 @@ func convertSchema(v wire.Value, depth int) *schema.Schema {
 	if depth > 16 || v.Kind != wire.KindObject {
 		return schema.String()
 	}
-	desc := ""
-	if d, ok := v.Get("description"); ok && d.Kind == wire.KindString {
-		desc = d.String
-	}
-
-	typ := ""
-	if t, ok := v.Get("type"); ok && t.Kind == wire.KindString {
-		typ = t.String
-	}
+	desc, typ := schemaHeader(v)
+	sub := func(s wire.Value) *schema.Schema { return convertSchema(s, depth+1) }
 
 	switch typ {
 	case "object", "":
-		props, _ := v.Get("properties")
-		required := map[string]bool{}
-		if r, ok := v.Get("required"); ok && r.Kind == wire.KindArray {
-			for _, e := range r.Array {
-				if e.Kind == wire.KindString {
-					required[e.String] = true
-				}
-			}
-		}
-		var fields []schema.Field
-		for _, key := range props.Keys {
-			sub := convertSchema(props.Object[key], depth+1)
-			if required[key] {
-				fields = append(fields, schema.Prop(key, sub))
-				continue
-			}
-			fields = append(fields, schema.Opt(key, sub))
-		}
-		return schema.Object(fields...).Describe(desc)
+		return objectSchema(v, desc, sub)
 	case "array":
-		items, ok := v.Get("items")
-		if !ok {
-			return schema.Array(schema.String(), desc)
-		}
-		return schema.Array(convertSchema(items, depth+1), desc)
-	case "integer":
-		return schema.Int(desc)
-	case "number":
-		return schema.Number(desc)
-	case "boolean":
-		return schema.Bool(desc)
+		return arraySchema(v, desc, schema.String(), sub)
 	}
-	if e, ok := v.Get("enum"); ok && e.Kind == wire.KindArray {
-		var vals []string
-		for _, x := range e.Array {
-			if x.Kind == wire.KindString {
-				vals = append(vals, x.String)
-			}
-		}
-		if len(vals) > 0 {
-			return schema.Enum(desc, vals...)
-		}
+	if s, ok := scalarSchema(typ, desc); ok {
+		return s
+	}
+	if vals, _ := stringEnum(v); len(vals) > 0 {
+		return schema.Enum(desc, vals...)
 	}
 	return schema.String(desc)
+}
+
+// schemaHeader is a JSON Schema's description and its type when the type is
+// a single string; either is "" when absent or of another shape.
+func schemaHeader(v wire.Value) (desc, typ string) {
+	if d, ok := v.Get("description"); ok && d.Kind == wire.KindString {
+		desc = d.String
+	}
+	if t, ok := v.Get("type"); ok && t.Kind == wire.KindString {
+		typ = t.String
+	}
+	return desc, typ
+}
+
+// objectSchema is an object schema's properties, each converted with sub and
+// required when the schema's "required" names it.
+func objectSchema(v wire.Value, desc string, sub func(wire.Value) *schema.Schema) *schema.Schema {
+	props, _ := v.Get("properties")
+	required := map[string]bool{}
+	if r, ok := v.Get("required"); ok && r.Kind == wire.KindArray {
+		for _, e := range r.Array {
+			if e.Kind == wire.KindString {
+				required[e.String] = true
+			}
+		}
+	}
+	var fields []schema.Field
+	for _, key := range props.Keys {
+		s := sub(props.Object[key])
+		if required[key] {
+			fields = append(fields, schema.Prop(key, s))
+			continue
+		}
+		fields = append(fields, schema.Opt(key, s))
+	}
+	return schema.Object(fields...).Describe(desc)
+}
+
+// arraySchema is an array schema whose items are converted with sub, or are
+// noItems when the schema declares none.
+func arraySchema(v wire.Value, desc string, noItems *schema.Schema, sub func(wire.Value) *schema.Schema) *schema.Schema {
+	items, ok := v.Get("items")
+	if !ok {
+		return schema.Array(noItems, desc)
+	}
+	return schema.Array(sub(items), desc)
+}
+
+// scalarSchema converts the integer, number and boolean types.
+func scalarSchema(typ, desc string) (*schema.Schema, bool) {
+	switch typ {
+	case "integer":
+		return schema.Int(desc), true
+	case "number":
+		return schema.Number(desc), true
+	case "boolean":
+		return schema.Bool(desc), true
+	}
+	return nil, false
+}
+
+// stringEnum is the string members of a schema's "enum" array, and whether
+// every member is a string.
+func stringEnum(v wire.Value) (vals []string, all bool) {
+	e, ok := v.Get("enum")
+	if !ok || e.Kind != wire.KindArray {
+		return nil, false
+	}
+	for _, x := range e.Array {
+		if x.Kind == wire.KindString {
+			vals = append(vals, x.String)
+		}
+	}
+	return vals, len(vals) == len(e.Array)
 }
 
 // resolveEnv builds the child's environment: base, the reduced environment,
