@@ -4,13 +4,13 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"time"
 
 	"github.com/ollama/ollama/api"
 
 	"github.com/agent-fox-dev/agentkit-go/core"
+	"github.com/agent-fox-dev/agentkit-go/internal/envlookup"
 )
 
 // Options configure one provider. The zero value reads the process
@@ -34,25 +34,6 @@ type Options struct {
 	Now func() time.Time
 	// Warnf receives the report of a transcript repair. Nil discards it.
 	Warnf func(format string, args ...any)
-}
-
-// env resolves the variable the provider reads: Options.Env first, then
-// Options.Getenv (the process environment when nil). An empty value is unset.
-type env struct {
-	set    map[string]string
-	getenv func(string) string
-}
-
-// lookup returns the value of name, or "" when it is unset or empty. It is only
-// ever called with HostVar.
-func (e env) lookup(name string) string {
-	if v := e.set[name]; v != "" {
-		return v
-	}
-	if e.getenv != nil {
-		return e.getenv(name)
-	}
-	return os.Getenv(name)
 }
 
 // Client is the provider for one model. Nothing in it changes after New, so
@@ -81,7 +62,7 @@ func New(m core.Model, opts Options) (*Client, error) {
 	}
 	raw := opts.Host
 	if strings.TrimSpace(raw) == "" {
-		raw = env{set: opts.Env, getenv: opts.Getenv}.lookup(HostVar)
+		raw = envlookup.Env{Set: opts.Env, Getenv: opts.Getenv}.Get(HostVar)
 	}
 	base, err := parseHost(raw)
 	if err != nil {

@@ -16,6 +16,7 @@ import (
 	"github.com/OpenRouterTeam/go-sdk/retry"
 
 	"github.com/agent-fox-dev/agentkit-go/core"
+	"github.com/agent-fox-dev/agentkit-go/internal/envlookup"
 )
 
 // client is the provider for one model. Nothing in it changes after New, so
@@ -44,14 +45,14 @@ func New(m core.Model, opts Options) (core.ProviderClient, error) {
 	if m.ID == "" {
 		return nil, errors.New("openrouter: the model id is empty")
 	}
-	e := env{set: opts.Env, getenv: opts.Getenv}
-	key := e.lookup(APIKeyVar)
+	e := envlookup.Env{Set: opts.Env, Getenv: opts.Getenv}
+	key := e.Get(APIKeyVar)
 	if key == "" {
 		return nil, fmt.Errorf("%w (set it in the environment or in Options.Env)", ErrNoAPIKey)
 	}
 	redactor := newRedactor(key)
 	base := DefaultBaseURL
-	if raw := e.lookup(BaseURLVar); raw != "" {
+	if raw := e.Get(BaseURLVar); raw != "" {
 		if u, err := url.Parse(raw); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 			return nil, fmt.Errorf("openrouter: %s is %q, not an absolute http or https URL", BaseURLVar,
 				redactor.Replace(withoutUserInfo(raw)))

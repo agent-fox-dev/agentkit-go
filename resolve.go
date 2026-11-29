@@ -1,11 +1,11 @@
 package agentkit
 
 import (
-	"os"
 	"slices"
 
 	"github.com/agent-fox-dev/agentkit-go/catalog"
 	"github.com/agent-fox-dev/agentkit-go/core"
+	"github.com/agent-fox-dev/agentkit-go/internal/envlookup"
 	"github.com/agent-fox-dev/agentkit-go/provider/anthropic"
 	"github.com/agent-fox-dev/agentkit-go/provider/ollama"
 	"github.com/agent-fox-dev/agentkit-go/provider/openrouter"
@@ -85,7 +85,7 @@ func buildClient(sel catalog.Selection, cfg Config) (core.ProviderClient, error)
 	// the same lookup, finds it at construction instead; the SDK client it
 	// builds is not kept, and the provider is built from the variables, as an
 	// embedder's own would be.
-	if _, _, err := anthropic.Resolve(lookupEnv{set: cfg.Env, getenv: cfg.Getenv}); err != nil {
+	if _, _, err := anthropic.Resolve(envlookup.Env{Set: cfg.Env, Getenv: cfg.Getenv}); err != nil {
 		return nil, err
 	}
 	return anthropic.Provider(sel.Model, anthropic.Options{Env: cfg.Env, Getenv: cfg.Getenv}), nil
@@ -101,26 +101,6 @@ func providerAPI(provider string) core.API {
 		return ollama.API
 	}
 	return anthropic.API
-}
-
-// lookupEnv is the anthropic.Env of a Config: the order every provider reads
-// its variables in. A non-empty value in set wins; then getenv, or the process
-// environment when it is nil; an empty value is unset at every step.
-type lookupEnv struct {
-	set    map[string]string
-	getenv func(string) string
-}
-
-func (e lookupEnv) Lookup(name string) (string, bool) {
-	if v := e.set[name]; v != "" {
-		return v, true
-	}
-	get := os.Getenv
-	if e.getenv != nil {
-		get = e.getenv
-	}
-	v := get(name)
-	return v, v != ""
 }
 
 // cloneModel returns m sharing nothing with it: the effort map, the values it
