@@ -9,6 +9,10 @@ the root package, which is what keeps anything that needs an *Agent out of core.
 
 CONSTANTS
 
+const AbortedErrorCode = "aborted"
+    AbortedErrorCode is the error code of a tool call cut short because its
+    context ended.
+
 const BlockErrorCode = "blocked_by_policy"
 const MinMaxPendingBytes int64 = 1 << 20
     MinMaxPendingBytes is the floor for StreamOptions.MaxPendingBytes.
@@ -1002,6 +1006,11 @@ type ToolResult struct {
 	Text string `json:"-"`
 }
     ToolResult is a tool call's output envelope.
+
+func AbortedResult() ToolResult
+    AbortedResult is the result every built-in tool, and the runner, returns
+    for a call cut short because its context ended. The text is visible to the
+    model, so it is defined once.
 
 func CallNested(ctx context.Context, calls ...ToolUseBlock) ([]ToolResult, error)
     CallNested runs calls through the NestedCaller on ctx. With none attached

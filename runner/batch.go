@@ -419,7 +419,7 @@ func toolResultMessage(c core.ToolUseBlock, r core.ToolResult) core.ToolResultMe
 // batch, or the nested group it belonged to, was aborted. Such a call still
 // gets its events and a result, so the transcript stays well-formed and
 // resumable.
-func abortedResult() core.ToolResult { return core.ErrResult("aborted", "Operation aborted") }
+func abortedResult() core.ToolResult { return core.AbortedResult() }
 
 // maxListedTools bounds the tool names an unknown-tool result lists, so a run
 // with hundreds of tools does not answer one wrong call with a page of names.
