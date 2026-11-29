@@ -35,6 +35,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strconv"
@@ -296,12 +297,7 @@ func (v *vendorRow) parseTiers(vpath string) (map[Tier]tierRow, error) {
 	}
 	tpath := vpath + ".tiers"
 
-	keys := make([]string, 0, len(v.Tiers))
-	for k := range v.Tiers {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
+	for _, k := range slices.Sorted(maps.Keys(v.Tiers)) {
 		if !slices.Contains(tierNames, Tier(k)) {
 			return nil, badf(tpath+"."+k, "not a tier; the keys are exactly SIMPLE, STANDARD and ADVANCED")
 		}

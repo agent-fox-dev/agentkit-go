@@ -1,5 +1,7 @@
 package core
 
+import "slices"
+
 // Resolve is the five-field resolution over a registered set. It applies
 // UNIFORMLY to built-in and caller-supplied tools — that uniformity is the
 // point, and it is what makes four otherwise surprising consequences true.
@@ -66,7 +68,7 @@ func (p ToolPolicy) Resolve(registered []Tool) []Tool {
 		for _, n := range p.ToolNames {
 			allow[n] = true
 		}
-		set = filterTools(set, func(t Tool) bool { return allow[t.Name] })
+		set = slices.DeleteFunc(set, func(t Tool) bool { return !allow[t.Name] })
 	}
 
 	// ExcludeTools is a denylist applied AFTER the allowlist, and applies to
@@ -77,7 +79,7 @@ func (p ToolPolicy) Resolve(registered []Tool) []Tool {
 		for _, n := range p.ExcludeTools {
 			deny[n] = true
 		}
-		set = filterTools(set, func(t Tool) bool { return !deny[t.Name] })
+		set = slices.DeleteFunc(set, func(t Tool) bool { return deny[t.Name] })
 	}
 
 	// The same selection applies to what each surviving tool reaches: a
@@ -127,16 +129,6 @@ func pruneReachable(ts []Tool, admit func(Tool) bool, onPath map[string]bool) []
 			t.ReachableTools = kept
 		}
 		out = append(out, t)
-	}
-	return out
-}
-
-func filterTools(ts []Tool, keep func(Tool) bool) []Tool {
-	out := ts[:0]
-	for _, t := range ts {
-		if keep(t) {
-			out = append(out, t)
-		}
 	}
 	return out
 }

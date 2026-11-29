@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -579,12 +580,8 @@ func resolveEnv(declared map[string]string, base []string, secrets func(string) 
 
 	out := append([]string(nil), base...)
 	var missing []string
-	keys := make([]string, 0, len(declared))
-	for k := range declared {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys) // deterministic, so a child's environment is reproducible
-	for _, k := range keys {
+	// Sorted, so a child's environment is reproducible.
+	for _, k := range slices.Sorted(maps.Keys(declared)) {
 		v, miss := interpolate(declared[k], lookup)
 		missing = append(missing, miss...)
 		out = append(out, k+"="+v)
@@ -633,12 +630,7 @@ func resolveHeaders(declared map[string]string, base []string, secrets func(stri
 	lookup := envLookup(base, secrets)
 	out := make(map[string]string, len(declared))
 	seen := map[string]bool{}
-	keys := make([]string, 0, len(declared))
-	for k := range declared {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
+	for _, k := range slices.Sorted(maps.Keys(declared)) {
 		expanded, names := interpolate(declared[k], lookup)
 		for _, n := range names {
 			if !seen[n] {

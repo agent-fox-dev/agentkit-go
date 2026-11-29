@@ -5,11 +5,12 @@ import (
 	"encoding/json"
 	"encoding/json/jsontext"
 	"fmt"
+	"maps"
 	"math"
 	"math/big"
 	"reflect"
 	"regexp"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -321,7 +322,7 @@ func descendNulls(s *Schema, v any) any {
 func coerce(s *Schema, in map[string]any, path string) (map[string]any, []Coercion) {
 	var log []Coercion
 	out := make(map[string]any, len(in))
-	for _, k := range sortedKeys(in) {
+	for _, k := range slices.Sorted(maps.Keys(in)) {
 		var sub *Schema
 		if s != nil {
 			sub = s.Properties[k]
@@ -413,15 +414,6 @@ func numberText(v any) (string, bool) {
 	return "", false
 }
 
-func sortedKeys(m map[string]any) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
-}
-
 // jsonNumber is RFC 8259's number grammar.
 var jsonNumber = regexp.MustCompile(`^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$`)
 
@@ -472,7 +464,7 @@ func validateObject(s *Schema, in map[string]any, path string, issues *[]Issue) 
 			*issues = append(*issues, Issue{Path: join(path, req), Message: "required property is missing"})
 		}
 	}
-	for _, k := range sortedKeys(in) {
+	for _, k := range slices.Sorted(maps.Keys(in)) {
 		sub := s.Properties[k]
 		if sub == nil {
 			// additionalProperties: false is a promise strict mode makes to

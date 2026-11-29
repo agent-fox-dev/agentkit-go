@@ -4,8 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -432,11 +432,7 @@ func unknownToolMessage(name string, available map[string]core.Tool) string {
 	if len(available) == 0 {
 		return msg + "; no tools are available"
 	}
-	names := make([]string, 0, len(available))
-	for n := range available {
-		names = append(names, n)
-	}
-	sort.Strings(names)
+	names := slices.Sorted(maps.Keys(available))
 	more := ""
 	if len(names) > maxListedTools {
 		more = fmt.Sprintf(" (and %d more)", len(names)-maxListedTools)
