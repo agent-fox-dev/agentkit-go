@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agent-fox-dev/agentkit-go/internal/pathutil"
 	"github.com/agent-fox-dev/agentkit-go/outline"
 )
 
@@ -69,29 +70,10 @@ func outsideWorkspace(root, dir string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("codesearch: index directory %s: %w", dir, err)
 	}
-	rel, err := filepath.Rel(root, resolveExisting(abs))
-	if err == nil && (rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))) {
+	if pathutil.Within(root, pathutil.ResolveExisting(abs)) {
 		return "", fmt.Errorf("codesearch: index directory %s must be outside the workspace %s", dir, root)
 	}
 	return abs, nil
-}
-
-// resolveExisting is abs with the symbolic links of its longest existing
-// prefix resolved, and the rest appended as it is.
-func resolveExisting(abs string) string {
-	rest := ""
-	for p := abs; ; p = filepath.Dir(p) {
-		if _, err := os.Lstat(p); err == nil {
-			if r, err := filepath.EvalSymlinks(p); err == nil {
-				return filepath.Join(r, rest)
-			}
-			return abs
-		}
-		if filepath.Dir(p) == p {
-			return abs
-		}
-		rest = filepath.Join(filepath.Base(p), rest)
-	}
 }
 
 // storeDirPath is the workspace's store directory under IndexDir.
