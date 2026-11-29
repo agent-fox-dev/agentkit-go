@@ -1,6 +1,9 @@
 package anthropic
 
-import "encoding/json"
+import (
+	"bytes"
+	"encoding/json"
+)
 
 // SalvageJSON repairs the argument bytes of a tool call whose stream was cut
 // off, so that a truncated call is REPRESENTABLE rather than undecodable.
@@ -34,7 +37,7 @@ func SalvageJSON(b []byte) (json.RawMessage, bool) {
 	if json.Valid(b) {
 		return b, false
 	}
-	if len(trim(b)) == 0 {
+	if len(bytes.Trim(b, " \t\n\r")) == 0 {
 		return json.RawMessage("{}"), true
 	}
 
@@ -161,16 +164,3 @@ func scanBare(b []byte, i int) int {
 	}
 	return len(b)
 }
-
-func trim(b []byte) []byte {
-	i, j := 0, len(b)
-	for i < j && isSpaceByte(b[i]) {
-		i++
-	}
-	for j > i && isSpaceByte(b[j-1]) {
-		j--
-	}
-	return b[i:j]
-}
-
-func isSpaceByte(c byte) bool { return c == ' ' || c == '\t' || c == '\n' || c == '\r' }

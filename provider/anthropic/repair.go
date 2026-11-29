@@ -128,7 +128,7 @@ func RepairTranscript(in core.Messages, t Target) (core.Messages, RepairReport) 
 			}
 			// Rule 1.
 			same := v.Model == t.Model
-			c := repairAssistantContent(v.Content, same, t, &rep)
+			c := repairAssistantContent(v.Content, same, &rep)
 			v.Content = c
 			for _, b := range c {
 				if tu, ok := b.(core.ToolUseBlock); ok {
@@ -175,7 +175,7 @@ func RepairTranscript(in core.Messages, t Target) (core.Messages, RepairReport) 
 }
 
 // repairAssistantContent applies rules 3 and 4 to one message's content.
-func repairAssistantContent(c core.Content, sameModel bool, t Target, rep *RepairReport) core.Content {
+func repairAssistantContent(c core.Content, sameModel bool, rep *RepairReport) core.Content {
 	out := make(core.Content, 0, len(c))
 	for _, b := range c {
 		switch v := b.(type) {
