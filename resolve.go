@@ -1,10 +1,9 @@
 package agentkit
 
 import (
-	"os"
-
 	"github.com/agent-fox-dev/agentkit-go/catalog"
 	"github.com/agent-fox-dev/agentkit-go/core"
+	"github.com/agent-fox-dev/agentkit-go/internal/envlookup"
 	"github.com/agent-fox-dev/agentkit-go/provider/anthropic"
 	"github.com/agent-fox-dev/agentkit-go/provider/ollama"
 	"github.com/agent-fox-dev/agentkit-go/provider/openrouter"
@@ -66,58 +65,76 @@ func Resolve(cfg Config) (Resolution, error) {
 	return res, nil
 }
 
+// wiring is what the root package knows of one provider.
+type wiring struct {
+	// build builds the provider's client from the cfg's variables, and returns
+	// the constructor's error as it is.
+	build func(m core.Model, cfg Config) (core.ProviderClient, error)
+	// api is the API constant of the package build builds from; a run on such
+	// a client reports it.
+	api core.API
+	// zeroCostUnknown reports whether a turn that cost nothing on a row with no
+	// price is one whose cost no one could say, given whether the vendor
+	// reported a cost of its own. Nil means zero is the price.
+	zeroCostUnknown func(vendorReported bool) bool
+}
+
+// providers is the wiring of every catalog provider. Anthropic reports no
+// cost of its own, so a row with no price is all there is to go on;
+// OpenRouter's reported cost is authoritative, so only a response that left it
+// out is unknown; on Ollama, which runs on the embedder's hardware, zero is
+// the price.
+var providers = map[string]wiring{
+	catalog.ProviderAnthropic: {
+		build: func(m core.Model, cfg Config) (core.ProviderClient, error) {
+			// The provider resolves its deployment on every request, so a
+			// credential that is missing is only found on the first one.
+			// Resolving once here, over the same lookup, finds it at
+			// construction instead; the SDK client it builds is not kept, and
+			// the provider is built from the variables, as an embedder's own
+			// would be.
+			if _, _, err := anthropic.Resolve(envlookup.Env{Set: cfg.Env, Getenv: cfg.Getenv}); err != nil {
+				return nil, err
+			}
+			return anthropic.Provider(m, anthropic.Options{Env: cfg.Env, Getenv: cfg.Getenv}), nil
+		},
+		api:             anthropic.API,
+		zeroCostUnknown: func(bool) bool { return true },
+	},
+	catalog.ProviderOpenRouter: {
+		build: func(m core.Model, cfg Config) (core.ProviderClient, error) {
+			return openrouter.New(m, openrouter.Options{Env: cfg.Env, Getenv: cfg.Getenv})
+		},
+		api:             openrouter.API,
+		zeroCostUnknown: func(vendorReported bool) bool { return !vendorReported },
+	},
+	catalog.ProviderOllama: {
+		build: func(m core.Model, cfg Config) (core.ProviderClient, error) {
+			c, err := ollama.New(m, ollama.Options{Env: cfg.Env, Getenv: cfg.Getenv})
+			if err != nil {
+				return nil, err
+			}
+			return c, nil
+		},
+		api: ollama.API,
+	},
+}
+
+// wiringOf is the wiring of the named provider; a name the catalog does not
+// list gets Anthropic's client.
+func wiringOf(provider string) wiring {
+	if w, ok := providers[provider]; ok {
+		return w
+	}
+	return providers[catalog.ProviderAnthropic]
+}
+
 // buildClient builds the client of the selected provider from the cfg's
 // variables, and returns the constructor's error as it is.
 func buildClient(sel catalog.Selection, cfg Config) (core.ProviderClient, error) {
-	switch sel.Provider {
-	case catalog.ProviderOpenRouter:
-		return openrouter.New(sel.Model, openrouter.Options{Env: cfg.Env, Getenv: cfg.Getenv})
-	case catalog.ProviderOllama:
-		c, err := ollama.New(sel.Model, ollama.Options{Env: cfg.Env, Getenv: cfg.Getenv})
-		if err != nil {
-			return nil, err
-		}
-		return c, nil
-	}
-	// The provider resolves its deployment on every request, so a credential
-	// that is missing is only found on the first one. Resolving once here, over
-	// the same lookup, finds it at construction instead; the SDK client it
-	// builds is not kept, and the provider is built from the variables, as an
-	// embedder's own would be.
-	if _, _, err := anthropic.Resolve(lookupEnv{set: cfg.Env, getenv: cfg.Getenv}); err != nil {
-		return nil, err
-	}
-	return anthropic.Provider(sel.Model, anthropic.Options{Env: cfg.Env, Getenv: cfg.Getenv}), nil
+	return wiringOf(sel.Provider).build(sel.Model, cfg)
 }
 
 // providerAPI is the API constant of the package buildClient builds a client
 // from for the named provider; a run on such a client reports it.
-func providerAPI(provider string) core.API {
-	switch provider {
-	case catalog.ProviderOpenRouter:
-		return openrouter.API
-	case catalog.ProviderOllama:
-		return ollama.API
-	}
-	return anthropic.API
-}
-
-// lookupEnv is the anthropic.Env of a Config: the order every provider reads
-// its variables in. A non-empty value in set wins; then getenv, or the process
-// environment when it is nil; an empty value is unset at every step.
-type lookupEnv struct {
-	set    map[string]string
-	getenv func(string) string
-}
-
-func (e lookupEnv) Lookup(name string) (string, bool) {
-	if v := e.set[name]; v != "" {
-		return v, true
-	}
-	get := os.Getenv
-	if e.getenv != nil {
-		get = e.getenv
-	}
-	v := get(name)
-	return v, v != ""
-}
+func providerAPI(provider string) core.API { return wiringOf(provider).api }
