@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 )
 
 // Request is the canonical, provider-independent model call. Messages are the
@@ -135,6 +136,26 @@ type Model struct {
 	// Compat is the catalog row's capability object, as JSON (for example
 	// {"supports_sampling": false}).
 	Compat json.RawMessage
+}
+
+// Clone returns m sharing nothing with it: the effort map, the values it
+// points to and the capability bytes are copied. A present-nil effort stays
+// present: it means "explicitly unsupported", which is runtime-identical to
+// absent but survives the copy so a catalog diff can still see it.
+func (m Model) Clone() Model {
+	if m.Efforts != nil {
+		efforts := make(map[Effort]*string, len(m.Efforts))
+		for k, v := range m.Efforts {
+			if v != nil {
+				s := *v
+				v = &s
+			}
+			efforts[k] = v
+		}
+		m.Efforts = efforts
+	}
+	m.Compat = slices.Clone(m.Compat)
+	return m
 }
 
 // ThinkingKind is how a model takes extended thinking.

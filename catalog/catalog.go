@@ -503,35 +503,6 @@ func (c *Catalog) DefaultModelID(vendor string) string {
 	return v.DefaultModel
 }
 
-// cloneModel deep-copies a descriptor.
-//
-// Every listed model handed to a caller goes through this. A caller may
-// override any field of the descriptor it gets, and the catalog is a
-// process-wide singleton: without the copy, one caller raising MaxTokens or
-// deleting a header would change every later resolution in the process.
-func cloneModel(m core.Model) core.Model {
-	out := m
-	if m.Compat != nil {
-		out.Compat = append(json.RawMessage(nil), m.Compat...)
-	}
-	if m.Efforts != nil {
-		efforts := make(map[core.Effort]*string, len(m.Efforts))
-		for k, v := range m.Efforts {
-			if v == nil {
-				// Present-null: "explicitly unsupported". It is
-				// runtime-identical to absent but survives the copy so a
-				// catalog diff can still see it.
-				efforts[k] = nil
-				continue
-			}
-			w := *v
-			efforts[k] = &w
-		}
-		out.Efforts = efforts
-	}
-	return out
-}
-
 // Default context window and output cap for a Claude model the catalog does
 // not list.
 const (
@@ -567,7 +538,7 @@ func Lookup(id string) (core.Model, bool) { return Default().Lookup(id) }
 func (c *Catalog) Lookup(id string) (core.Model, bool) {
 	bare := strings.TrimPrefix(strings.TrimSpace(id), Vendor+"/")
 	if e, ok := c.byCanonical[Vendor+"/"+bare]; ok && bare != "" {
-		return cloneModel(e.model), true
+		return e.model.Clone(), true
 	}
 	if bare == "" {
 		bare = id

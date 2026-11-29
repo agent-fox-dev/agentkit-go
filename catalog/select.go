@@ -182,7 +182,11 @@ func (c *Catalog) selectTier(provider string, tier Tier, effort core.Effort) (Se
 	}
 	// Parse checked that the tier names a row of this vendor.
 	row := c.byCanonical[provider+"/"+pick.Model]
-	return Selection{Provider: provider, Tier: tier, Model: cloneModel(row.model), Effort: effort, Listed: true}, nil
+	// Every listed model handed to a caller is a copy: a caller may override
+	// any field of the descriptor it gets, and the catalog is a process-wide
+	// singleton, so without the copy one caller raising MaxTokens would
+	// change every later resolution in the process.
+	return Selection{Provider: provider, Tier: tier, Model: row.model.Clone(), Effort: effort, Listed: true}, nil
 }
 
 // resolve returns the descriptor for a trimmed model id of the provider and
@@ -202,7 +206,7 @@ func (c *Catalog) resolve(provider, id string) (core.Model, bool) {
 	// A vendor id holds no slash, so "<provider>/<id>" names one row even when
 	// the id has slashes of its own.
 	if e, ok := c.byCanonical[provider+"/"+id]; ok {
-		return cloneModel(e.model), true
+		return e.model.Clone(), true
 	}
 	return core.Model{
 		ID:            id,
