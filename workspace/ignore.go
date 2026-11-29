@@ -201,7 +201,7 @@ func (e *ignoreEngine) match(rel string, isDir bool) bool {
 // submodule's or worktree's .git pointer file. None of it is workspace
 // content — it holds remote URLs, sometimes with tokens, and every object.
 func hasGitComponent(rel string) bool {
-	for _, seg := range strings.Split(rel, "/") {
+	for seg := range strings.SplitSeq(rel, "/") {
 		if seg == ".git" {
 			return true
 		}
@@ -234,7 +234,9 @@ func relUnder(dir, rel string) (string, bool) {
 	if dir == "" {
 		return rel, true
 	}
-	if !strings.HasPrefix(rel, dir+"/") {
+	// The same test as HasPrefix(rel, dir+"/"), without building the prefix
+	// for every entry of every walk.
+	if len(rel) <= len(dir) || rel[len(dir)] != '/' || !strings.HasPrefix(rel, dir) {
 		return "", false
 	}
 	return rel[len(dir)+1:], true
@@ -249,7 +251,7 @@ func (p ignorePattern) matches(rel string, isDir bool) bool {
 	}
 	// Unanchored: match any segment, so `node_modules` ignores it at any
 	// depth, and everything beneath a matched directory goes with it.
-	for _, seg := range strings.Split(rel, "/") {
+	for seg := range strings.SplitSeq(rel, "/") {
 		if globMatch(p.glob, seg) {
 			return true
 		}

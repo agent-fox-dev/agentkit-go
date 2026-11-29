@@ -145,7 +145,7 @@ func goGenDecl(fset *token.FileSet, d *ast.GenDecl, src []byte) []Decl {
 				endLine = fset.Position(d.End()).Line
 			}
 
-			sig := goTypeSignature(fset, spec, src)
+			sig := goTypeSignature(fset, spec)
 
 			decls = append(decls, Decl{
 				Kind:      kind,
@@ -245,7 +245,7 @@ func goFuncSigFromSource(fset *token.FileSet, d *ast.FuncDecl, src []byte) strin
 }
 
 // goTypeSignature builds the type signature.
-func goTypeSignature(fset *token.FileSet, spec *ast.TypeSpec, src []byte) string {
+func goTypeSignature(fset *token.FileSet, spec *ast.TypeSpec) string {
 	name := spec.Name.Name
 
 	switch spec.Type.(type) {
