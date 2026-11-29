@@ -203,11 +203,10 @@ type fileTools struct {
 
 	// symOpts holds the symbol configuration from Options.Symbols.
 	symOpts SymbolOptions
-	// table is the shared symbol table, created lazily on first find_symbol
-	// call and marked dirty by write_file, edit_file and the shell tool
-	// wrappers. It is nil until find_symbol is first called.
-	tableOnce sync.Once
-	table     *symbolTable
+	// table is the shared symbol table behind find_symbol and
+	// find_references, created empty with the tool set and marked dirty by
+	// write_file, edit_file and the shell tool wrappers.
+	table *symbolTable
 
 	// refCache is the shared reference cache, created lazily on first
 	// find_references call and marked dirty by write_file, edit_file
@@ -229,48 +228,42 @@ func newFileTools(ws *workspace.Workspace, opts Options) *fileTools {
 		ws:      ws,
 		locks:   newPathLocks(),
 		symOpts: opts.Symbols,
+		table:   newSymbolTable(),
 		index:   opts.Index,
 	}
-}
-
-// getTable returns the shared symbol table, creating it on first call.
-// Marking methods (markDirty, markRevalidateAll) are safe to call on a nil
-// table — they are no-ops when find_symbol has never been used.
-func (f *fileTools) getTable() *symbolTable {
-	f.tableOnce.Do(func() {
-		f.table = newSymbolTable()
-	})
-	return f.table
 }
 
 // getRefCache returns the shared reference cache, creating it on first call.
 func (f *fileTools) getRefCache() *referenceCache {
 	f.refCacheOnce.Do(func() {
-		f.refCache.Store(newReferenceCache(f.ws, f))
+		f.refCache.Store(newReferenceCache(f))
 	})
 	return f.refCache.Load()
 }
 
-// markTableDirty marks a workspace-relative path dirty in the shared symbol
-// table and reference cache, if they exist. It is a no-op when find_symbol
-// or find_references has never been called.
-func (f *fileTools) markTableDirty(rel string) {
-	if f.table != nil {
-		f.table.markDirty(rel)
-	}
+// markChanged tells every cache over the workspace that the
+// workspace-relative path rel may have changed: the symbol table, the
+// reference cache once it exists, and the code index when one is set.
+func (f *fileTools) markChanged(rel string) {
+	f.table.markDirty(rel)
 	if rc := f.refCache.Load(); rc != nil {
 		rc.markDirty(rel)
 	}
+	if f.index != nil {
+		f.index.Invalidate(rel)
+	}
 }
 
-// markTableRevalidateAll marks the whole symbol table and reference cache
-// for revalidation, if they exist. It is a no-op when neither has been used.
-func (f *fileTools) markTableRevalidateAll() {
-	if f.table != nil {
-		f.table.markRevalidateAll()
-	}
+// markAllChanged tells every cache over the workspace that any file may have
+// changed, as after a shell command: the symbol table and the reference cache
+// are marked for revalidation, and the code index is invalidated whole.
+func (f *fileTools) markAllChanged() {
+	f.table.markRevalidateAll()
 	if rc := f.refCache.Load(); rc != nil {
 		rc.markRevalidateAll()
+	}
+	if f.index != nil {
+		f.index.Invalidate("")
 	}
 }
 
@@ -607,16 +600,9 @@ func (f *fileTools) writeFile() core.Tool {
 			// succeeds or fails, while still holding the per-path lock
 			// (before the deferred release runs).
 			rel := filepath.ToSlash(f.ws.Rel(abs))
+			defer f.markChanged(rel)
 			if err := writeFileAtomic(abs, []byte(a.Content)); err != nil {
-				f.markTableDirty(rel)
-				if f.index != nil {
-					f.index.Invalidate(rel)
-				}
 				return core.ErrResult("write_failed", err.Error())
-			}
-			f.markTableDirty(rel)
-			if f.index != nil {
-				f.index.Invalidate(rel)
 			}
 			r := core.OKResult(map[string]any{"written": true, "bytes": len(a.Content)})
 			r.Text = fmt.Sprintf("Wrote %d bytes to %s", len(a.Content), rel)
@@ -681,12 +667,7 @@ func (f *fileTools) editFile() core.Tool {
 			// path changed nothing, and marking it would cost the symbol
 			// table and the code index a revalidation for nothing.
 			rel := filepath.ToSlash(f.ws.Rel(abs))
-			defer f.markTableDirty(rel)
-			defer func() {
-				if f.index != nil {
-					f.index.Invalidate(rel)
-				}
-			}()
+			defer f.markChanged(rel)
 			if fi.Size() > EditFileMaxBytes {
 				return core.ErrResult("file_too_large", fmt.Sprintf(
 					"%s is %d bytes, over edit_file's %d byte limit; use execute with sed "+
@@ -700,8 +681,7 @@ func (f *fileTools) editFile() core.Tool {
 
 			out, n, err := ApplyEdits(content, a.Edits)
 			if err != nil {
-				var ee *EditError
-				if ok := asEditError(err, &ee); ok {
+				if ee, ok := errors.AsType[*EditError](err); ok {
 					return core.ErrResult("edit_"+ee.Phase, ee.Text)
 				}
 				return core.ErrResult("edit_failed", err.Error())
@@ -719,14 +699,6 @@ func (f *fileTools) editFile() core.Tool {
 			return r
 		},
 	}
-}
-
-func asEditError(err error, out **EditError) bool {
-	if e, ok := err.(*EditError); ok {
-		*out = e
-		return true
-	}
-	return false
 }
 
 // repairEditArgs handles the three malformed shapes models emit for edit_file:
@@ -1013,7 +985,7 @@ func (f *fileTools) findFiles() core.Tool {
 				return nil
 			})
 			if err != nil && ctx.Err() != nil {
-				return core.ErrResult("aborted", "Operation aborted")
+				return core.AbortedResult()
 			}
 			sort.Strings(found)
 			data := map[string]any{"files": found, "truncated": truncated}

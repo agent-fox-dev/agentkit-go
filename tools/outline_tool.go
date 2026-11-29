@@ -56,7 +56,7 @@ func (f *fileTools) fileOutlineTool() core.Tool {
 		Execute: func(ctx context.Context, in json.RawMessage) core.ToolResult {
 			// Check context cancellation first.
 			if ctx.Err() != nil {
-				return core.ErrResult("aborted", "Operation aborted")
+				return core.AbortedResult()
 			}
 
 			var a struct {
@@ -97,7 +97,7 @@ func (f *fileTools) fileOutlineTool() core.Tool {
 			if err != nil {
 				// A context cancellation during outline is aborted.
 				if ctx.Err() != nil {
-					return core.ErrResult("aborted", "Operation aborted")
+					return core.AbortedResult()
 				}
 				return core.ErrResult("outline_failed", err.Error())
 			}

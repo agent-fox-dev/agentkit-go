@@ -20,7 +20,7 @@ import (
 type referenceCache struct {
 	mu sync.Mutex
 
-	ws *workspace.Workspace
+	// ft is the tool set that owns the cache: its workspace and its index.
 	ft *fileTools
 
 	dirtyPaths           map[string]bool
@@ -42,10 +42,9 @@ type referenceCache struct {
 	importer *workspaceImporter
 }
 
-// newReferenceCache creates an in-memory reference cache for a workspace.
-func newReferenceCache(ws *workspace.Workspace, ft *fileTools) *referenceCache {
+// newReferenceCache creates an in-memory reference cache for ft's workspace.
+func newReferenceCache(ft *fileTools) *referenceCache {
 	return &referenceCache{
-		ws:            ws,
 		ft:            ft,
 		dirtyPaths:    make(map[string]bool),
 		dirtyPackages: make(map[string]bool),
@@ -93,50 +92,9 @@ func (rc *referenceCache) markGoPackageDirty(rel string) {
 	rc.dirtyPackages[pkgDir] = true
 }
 
-// isPathDirty returns true if the workspace-relative path is flagged dirty.
-func (rc *referenceCache) isPathDirty(rel string) bool {
-	rc.mu.Lock()
-	defer rc.mu.Unlock()
-	rel = filepath.ToSlash(filepath.Clean(rel))
-	return rc.dirtyPaths[rel]
-}
-
-// isPackageDirty returns true if the Go package is flagged dirty.
-func (rc *referenceCache) isPackageDirty(pkg string) bool {
-	rc.mu.Lock()
-	defer rc.mu.Unlock()
-	if rc.revalidateAll {
-		return true
-	}
-	clean := filepath.ToSlash(filepath.Clean(pkg))
-	if strings.HasSuffix(clean, ".go") {
-		clean = filepath.Dir(clean)
-	}
-	clean = strings.TrimPrefix(clean, "./")
-	if clean == "." {
-		clean = ""
-	}
-	return rc.dirtyPackages[clean]
-}
-
-// needsRevalidateAll returns true if the reference cache is pending whole-table revalidation.
-func (rc *referenceCache) needsRevalidateAll() bool {
-	rc.mu.Lock()
-	defer rc.mu.Unlock()
-	return rc.revalidateAll
-}
-
-// hasFile returns true if rel is currently tracked in the cache.
-func (rc *referenceCache) hasFile(rel string) bool {
-	rc.mu.Lock()
-	defer rc.mu.Unlock()
-	rel = filepath.ToSlash(filepath.Clean(rel))
-	return rc.files[rel]
-}
-
 // populateInitial scans workspace files to populate the initial file set.
 func (rc *referenceCache) populateInitial(ctx context.Context) {
-	_ = rc.ws.Walk(ctx, "", workspace.WalkOptions{}, func(rel string, d fs.DirEntry) error {
+	_ = rc.ft.ws.Walk(ctx, "", workspace.WalkOptions{}, func(rel string, d fs.DirEntry) error {
 		if !d.IsDir() {
 			rc.files[filepath.ToSlash(rel)] = true
 		}
@@ -156,9 +114,6 @@ func (rc *referenceCache) refresh(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if rc.ws == nil {
-		return nil
-	}
 
 	if len(rc.files) == 0 {
 		rc.populateInitial(ctx)
@@ -174,7 +129,7 @@ func (rc *referenceCache) refresh(ctx context.Context) error {
 	}
 
 	for f := range rc.files {
-		abs := filepath.Join(rc.ws.Root(), filepath.FromSlash(f))
+		abs := filepath.Join(rc.ft.ws.Root(), filepath.FromSlash(f))
 		if fi, err := os.Stat(abs); err != nil || fi.IsDir() {
 			delete(rc.files, f)
 			delete(rc.outlines, f)
@@ -194,7 +149,7 @@ func (rc *referenceCache) refresh(ctx context.Context) error {
 
 	for pkgDir := range rc.dirtyPackages {
 		rc.importer = nil
-		absDir := filepath.Join(rc.ws.Root(), filepath.FromSlash(pkgDir))
+		absDir := filepath.Join(rc.ft.ws.Root(), filepath.FromSlash(pkgDir))
 		for path := range rc.parsed {
 			if filepath.Dir(path) == absDir {
 				delete(rc.parsed, path)
@@ -206,7 +161,7 @@ func (rc *referenceCache) refresh(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		abs := filepath.Join(rc.ws.Root(), filepath.FromSlash(rel))
+		abs := filepath.Join(rc.ft.ws.Root(), filepath.FromSlash(rel))
 		if fi, err := os.Stat(abs); err != nil || fi.IsDir() {
 			delete(rc.files, rel)
 			delete(rc.outlines, rel)
@@ -217,7 +172,7 @@ func (rc *referenceCache) refresh(ctx context.Context) error {
 			continue // outlined on first use
 		}
 		delete(rc.outlines, rel)
-		if ofile, err := outline.Outline(ctx, abs, nil, outline.Options{Root: rc.ws.Root()}); err == nil {
+		if ofile, err := outline.Outline(ctx, abs, nil, outline.Options{Root: rc.ft.ws.Root()}); err == nil {
 			rc.outlines[rel] = &ofile
 		}
 	}
@@ -240,7 +195,7 @@ func (rc *referenceCache) goImporter(ctx context.Context, budget *refBudget) *wo
 	if rc.importer != nil {
 		return rc.importer
 	}
-	imp := newWorkspaceImporter(rc.ws, "")
+	imp := newWorkspaceImporter(rc.ft.ws, "")
 	imp.fset = rc.fset
 	maps.Copy(imp.parsedFiles, rc.parsed)
 	imp.load(ctx, budget)
@@ -260,7 +215,7 @@ func (rc *referenceCache) outlineDecls(ctx context.Context, rel string) []outlin
 	if ok {
 		return cached.Decls
 	}
-	ofile, err := outline.Outline(ctx, filepath.Join(rc.ws.Root(), filepath.FromSlash(rel)), nil, outline.Options{Root: rc.ws.Root()})
+	ofile, err := outline.Outline(ctx, filepath.Join(rc.ft.ws.Root(), filepath.FromSlash(rel)), nil, outline.Options{Root: rc.ft.ws.Root()})
 	if err != nil {
 		return nil
 	}
@@ -280,7 +235,7 @@ func (rc *referenceCache) getCandidateFiles(ctx context.Context, name string, bu
 	}
 	rc.mu.Unlock()
 
-	cands, err := findCandidateFiles(ctx, rc.ws, name, rc.ft.index, budget)
+	cands, err := findCandidateFiles(ctx, rc.ft.ws, name, rc.ft.index, budget)
 	if err != nil {
 		return nil, err
 	}

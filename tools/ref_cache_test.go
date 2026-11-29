@@ -38,7 +38,7 @@ func TestTheReferenceCacheTracksDirtyPathsAndPackages(t *testing.T) {
 	if err := rc.refresh(ctx); err != nil || rc.isPathDirty("pkg/service.go") || rc.isPackageDirty("pkg") || rc.hasFile("deleted.go") || !rc.hasFile("pkg/service.go") {
 		t.Fatalf("the refresh clears the marks and purges a deleted file: %v", err)
 	}
-	ft.markTableRevalidateAll() // what a shell command does
+	ft.markAllChanged() // what a shell command does
 	if !rc.needsRevalidateAll() || !rc.isPackageDirty("anything") {
 		t.Fatal("a shell command marks the whole cache")
 	}
@@ -98,7 +98,7 @@ func TestQueriesReuseTheCacheUntilSomethingChanges(t *testing.T) {
 	}
 	// A shell command can change anything: a file it deleted is gone.
 	_ = os.Remove(abs(ws, "more.go"))
-	ft.markTableRevalidateAll()
+	ft.markAllChanged()
 	if got := sitesOf("Target"); len(got) != 1 {
 		t.Fatalf("after a deletion: %v", got)
 	}

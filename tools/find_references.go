@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/agent-fox-dev/agentkit-go/core"
@@ -20,28 +21,22 @@ func errResult(code, detail string) core.ToolResult {
 	return r
 }
 
+// abortedErrResult is core.AbortedResult with Text populated, as errResult
+// populates it.
+func abortedErrResult() core.ToolResult {
+	r := core.AbortedResult()
+	r.Text = r.Detail
+	return r
+}
+
 // ensureSymbolTable builds or refreshes the shared symbol table if needed.
 func (f *fileTools) ensureSymbolTable(ctx context.Context) error {
-	st := f.getTable()
-	if st == nil {
-		return nil
-	}
+	st := f.table
 	if !st.lock(ctx) {
 		return ctx.Err()
 	}
 	defer st.unlock()
-
-	dirtyPaths, revalAll, gen := st.snapshotMarks()
-	switch {
-	case st.built && st.complete && !revalAll && len(dirtyPaths) == 0:
-		// Table is complete and clean.
-	case st.built && st.complete && !revalAll && len(dirtyPaths) > 0:
-		if !st.refreshDirtyPaths(ctx, f, dirtyPaths) {
-			st.buildOrRefresh(ctx, f, "", true, st.currentGeneration())
-		}
-	default:
-		st.buildOrRefresh(ctx, f, "", revalAll, gen)
-	}
+	st.ensureFresh(ctx, f, "")
 	return nil
 }
 
@@ -54,7 +49,7 @@ func (f *fileTools) ensureSymbolTable(ctx context.Context) error {
 // the name is searched as text. ok is false when ctx ends waiting for the
 // table.
 func (f *fileTools) referenceTarget(ctx context.Context, name, kind, relPath string) (target outline.Decl, targetPath, backend string, ok bool) {
-	st := f.getTable()
+	st := f.table
 	if !st.lock(ctx) {
 		return outline.Decl{}, "", "", false
 	}
@@ -125,7 +120,7 @@ func (f *fileTools) findReferencesTool() core.Tool {
 		},
 		Execute: func(ctx context.Context, in json.RawMessage) core.ToolResult {
 			if ctx.Err() != nil {
-				return errResult("aborted", "Operation aborted")
+				return abortedErrResult()
 			}
 
 			var a struct {
@@ -152,7 +147,7 @@ func (f *fileTools) findReferencesTool() core.Tool {
 			var kind string
 			if a.Kind != "" {
 				k := strings.TrimSpace(strings.ToLower(a.Kind))
-				if !validSymbolKind(k) {
+				if !slices.Contains(validKinds, k) {
 					return errResult("invalid_arguments",
 						fmt.Sprintf("kind must be one of: %s", strings.Join(validKinds, ", ")))
 				}
@@ -190,7 +185,7 @@ func (f *fileTools) findReferencesTool() core.Tool {
 
 			fail := func(err error) core.ToolResult {
 				if ctx.Err() != nil {
-					return errResult("aborted", "Operation aborted")
+					return abortedErrResult()
 				}
 				return errResult("internal_error", err.Error())
 			}
@@ -206,7 +201,7 @@ func (f *fileTools) findReferencesTool() core.Tool {
 
 			target, targetPath, backend, ok := f.referenceTarget(ctx, a.Name, kind, relPath)
 			if !ok {
-				return errResult("aborted", "Operation aborted")
+				return abortedErrResult()
 			}
 
 			opts := ReferenceOptions{Path: a.Path, IncludeTests: includeTests, MaxResults: maxResults}

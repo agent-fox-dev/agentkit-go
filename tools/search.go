@@ -191,7 +191,7 @@ func (f *fileTools) searchFiles() core.Tool {
 			res, err := SearchIn(ctx, root, a, f.ws.Ignore())
 			if err != nil {
 				if ctx.Err() != nil {
-					return core.ErrResult("aborted", "Operation aborted")
+					return core.AbortedResult()
 				}
 				var perr *SearchPatternError
 				if errors.As(err, &perr) {

@@ -40,12 +40,12 @@ func (e *symbolEntry) racy() bool {
 
 // symbolTable is the in-memory per-file store of outline.File, size,
 // modification time and index time behind find_symbol. Invalidation
-// hooks from fileTools (markTableDirty, markTableRevalidateAll) coordinate
+// hooks from fileTools (markChanged, markAllChanged) coordinate
 // dirty state across both symbolTable and referenceCache. It is created empty
 // with the tool set, built on the first find_symbol call and discarded with
 // the tool set.
 type symbolTable struct {
-	// mu guards entries, built, complete and partialReason. It is a
+	// mu guards entries and complete. It is a
 	// buffered channel of size 1 used as a context-abandonable lock:
 	// a waiter whose context ends returns aborted without waiting for
 	// the build. Builds, refreshes and reading the table to answer a
@@ -55,13 +55,9 @@ type symbolTable struct {
 	// entries maps workspace-relative slash paths to their symbol entries.
 	entries map[string]*symbolEntry
 
-	// built is true once at least one build pass has run.
-	built bool
-	// complete is true when the last build pass finished without hitting a bound.
+	// complete is true once a whole-workspace build pass has finished without
+	// hitting a bound.
 	complete bool
-
-	// partialReason records why the last pass was partial ("files" or "time").
-	partialReason string
 
 	// markMu guards the dirty state: dirtyPaths, revalidateAll and
 	// generation. It is separate from mu so that markDirty and
@@ -99,12 +95,6 @@ func (st *symbolTable) lock(ctx context.Context) bool {
 	case <-ctx.Done():
 		return false
 	}
-}
-
-// lockBlocking acquires the table lock unconditionally. It is used by code
-// paths that must not be abandoned (e.g. test helpers inspecting state).
-func (st *symbolTable) lockBlocking() {
-	<-st.mu
 }
 
 // unlock releases the table lock.
@@ -163,22 +153,6 @@ func (st *symbolTable) clearRevalidateAllIfUnchanged(genAtStart uint64) {
 	if st.generation == genAtStart {
 		st.revalidateAll = false
 	}
-}
-
-// needsRefresh returns true if the table needs a build or refresh before
-// answering a query.
-func (st *symbolTable) needsRefresh() bool {
-	st.lockBlocking()
-	built := st.built
-	complete := st.complete
-	st.unlock()
-
-	st.markMu.Lock()
-	revalAll := st.revalidateAll
-	hasDirty := len(st.dirtyPaths) > 0
-	st.markMu.Unlock()
-
-	return !built || !complete || revalAll || hasDirty
 }
 
 // refreshDirtyPaths handles dirty paths without a full walk. It is called
@@ -271,8 +245,8 @@ func (st *symbolTable) refreshDirtyPaths(ctx context.Context, ft *fileTools, pat
 	return true
 }
 
-// computeMetrics returns the current table metrics without any walk or outline.
-// The caller must hold st.mu.
+// computeMetrics counts the table's files under scopePrefix, by backend,
+// without any walk or outline. The caller must hold st.mu.
 func (st *symbolTable) computeMetrics(scopePrefix string) buildResult {
 	result := buildResult{
 		backends: make(map[string]int),
@@ -284,21 +258,37 @@ func (st *symbolTable) computeMetrics(scopePrefix string) buildResult {
 		result.filesIndexed++
 		result.backends[string(entry.file.Backend)]++
 	}
-
-	if !st.complete {
-		result.partial = true
-		result.partialReason = st.partialReason
-	}
-
 	return result
 }
 
 // buildResult carries the outcome of a build or refresh pass.
 type buildResult struct {
-	partial       bool
-	partialReason string // "files" or "time"
+	partialReason string // "files" or "time"; empty when the pass was not partial
 	filesIndexed  int
 	backends      map[string]int
+}
+
+// ensureFresh brings the table up to date for a query scoped to scopePrefix
+// (a workspace-relative slash prefix ending in "/", or empty for the whole
+// workspace) and returns its metrics. A complete table with no marks answers
+// from memory, one with only dirty paths refreshes just those paths, and
+// anything else runs a build or revalidation pass. The caller must hold st.mu.
+func (st *symbolTable) ensureFresh(ctx context.Context, ft *fileTools, scopePrefix string) buildResult {
+	// Snapshot the dirty state under markMu (never blocks on a build).
+	dirtyPaths, revalAll, gen := st.snapshotMarks()
+	if !st.complete || revalAll {
+		// Initial build, incomplete table, or revalidation needed.
+		return st.buildOrRefresh(ctx, ft, scopePrefix, revalAll, gen)
+	}
+	if st.refreshDirtyPaths(ctx, ft, dirtyPaths) {
+		return st.computeMetrics(scopePrefix)
+	}
+	// Escalated to revalidation. The escalation marked the whole table, and
+	// that mark predates this pass, which is the revalidation it asks for: the
+	// pass starts from the generation as it is now and so may clear it, where
+	// the pre-escalation snapshot would leave it set and cost the next call a
+	// second walk.
+	return st.buildOrRefresh(ctx, ft, scopePrefix, true, st.currentGeneration())
 }
 
 // defaultMaxFiles is the file-count bound when SymbolOptions.MaxFiles is zero
@@ -325,13 +315,14 @@ var walkFn = func(ctx context.Context, ws *workspace.Workspace, sub string, opts
 // Parameters:
 //   - ctx: the call context; cancellation returns an error
 //   - ft: the fileTools providing workspace and ignore
-//   - scopePath: when non-empty, only files under this directory are indexed
-//     (but the walk starts from the workspace root for ignore layers)
+//   - scopePrefix: when non-empty, only files under this workspace-relative
+//     slash prefix (ending in "/") are indexed (but the walk starts from the
+//     workspace root for ignore layers)
 //   - revalidating: true when the pass is a revalidation (whole-table mark
 //     was set), which enables the racy-mtime window check
 //   - genAtStart: the generation counter value at the start of this pass,
 //     used to decide which marks to clear at the end
-func (st *symbolTable) buildOrRefresh(ctx context.Context, ft *fileTools, scopePath string, revalidating bool, genAtStart uint64) buildResult {
+func (st *symbolTable) buildOrRefresh(ctx context.Context, ft *fileTools, scopePrefix string, revalidating bool, genAtStart uint64) buildResult {
 	maxFiles := ft.symOpts.MaxFiles
 	if maxFiles <= 0 {
 		maxFiles = defaultMaxFiles
@@ -345,17 +336,11 @@ func (st *symbolTable) buildOrRefresh(ctx context.Context, ft *fileTools, scopeP
 	deadlineCtx, cancel := context.WithTimeout(ctx, maxDur)
 	defer cancel()
 
-	result := buildResult{
-		backends: make(map[string]int),
-	}
-
-	// Determine the scope prefix for path filtering.
-	var scopePrefix string
-	if scopePath != "" {
-		// scopePath is an absolute path; convert to workspace-relative.
-		scopePrefix = filepath.ToSlash(ft.ws.Rel(scopePath))
-		if scopePrefix != "" && !strings.HasSuffix(scopePrefix, "/") {
-			scopePrefix += "/"
+	// partialReason is the first bound the pass hit, "time" or "files".
+	var partialReason string
+	stopFor := func(reason string) {
+		if partialReason == "" {
+			partialReason = reason
 		}
 	}
 
@@ -444,23 +429,19 @@ func (st *symbolTable) buildOrRefresh(ctx context.Context, ft *fileTools, scopeP
 
 	// If the caller's context was cancelled, return immediately.
 	if walkErr != nil && ctx.Err() != nil {
-		return result
+		return buildResult{backends: make(map[string]int)}
 	}
 
 	// Check if the time bound was hit during the walk.
 	if deadlineCtx.Err() != nil && !hitFileLimit {
-		result.partial = true
-		result.partialReason = "time"
+		stopFor("time")
 	}
 
 	// Process files in batches of outlineBatchSize.
 	for i := 0; i < len(toIndex); i += outlineBatchSize {
 		if deadlineCtx.Err() != nil {
 			// Time bound hit during outlining.
-			if !result.partial {
-				result.partial = true
-				result.partialReason = "time"
-			}
+			stopFor("time")
 			break
 		}
 
@@ -482,10 +463,7 @@ func (st *symbolTable) buildOrRefresh(ctx context.Context, ft *fileTools, scopeP
 		if err != nil {
 			// If the deadline caused the error, mark as partial.
 			if deadlineCtx.Err() != nil {
-				if !result.partial {
-					result.partial = true
-					result.partialReason = "time"
-				}
+				stopFor("time")
 				break
 			}
 			// Other errors: skip this batch.
@@ -510,42 +488,26 @@ func (st *symbolTable) buildOrRefresh(ctx context.Context, ft *fileTools, scopeP
 	}
 
 	if hitFileLimit {
-		result.partial = true
-		result.partialReason = "files"
+		partialReason = "files"
 	}
 
-	// Drop entries for files not seen in a completed walk of the full
-	// workspace. A pass stopped at a bound never drops entries.
-	// A path-scoped pass also never drops entries outside its scope.
-	if !result.partial && scopePrefix == "" {
+	// A completed walk of the full workspace drops the entries for files it
+	// did not see and completes the table. A pass stopped at a bound never
+	// drops entries, and a path-scoped pass never drops entries outside its
+	// scope.
+	if partialReason == "" && scopePrefix == "" {
 		for rel := range st.entries {
 			if !seen[rel] {
 				delete(st.entries, rel)
 			}
 		}
+		st.complete = true
+		// Clear the whole-table mark only when no new marks arrived during
+		// the pass.
+		st.clearRevalidateAllIfUnchanged(genAtStart)
 	}
 
-	st.built = true
-	if !result.partial {
-		if scopePrefix == "" {
-			st.complete = true
-			// Clear the whole-table mark only when the pass covered the
-			// whole workspace and completed within bounds, and no new
-			// marks arrived during the pass.
-			st.clearRevalidateAllIfUnchanged(genAtStart)
-		}
-	}
-	st.partialReason = result.partialReason
-
-	// Compute result metrics from the current table state.
-	for rel, entry := range st.entries {
-		// If scope is set, only count files in scope.
-		if scopePrefix != "" && !strings.HasPrefix(rel, scopePrefix) {
-			continue
-		}
-		result.filesIndexed++
-		result.backends[string(entry.file.Backend)]++
-	}
-
+	result := st.computeMetrics(scopePrefix)
+	result.partialReason = partialReason
 	return result
 }
