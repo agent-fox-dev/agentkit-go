@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/agent-fox-dev/agentkit-go/catalog"
 	"github.com/agent-fox-dev/agentkit-go/core"
 	"github.com/agent-fox-dev/agentkit-go/prompt"
 	"github.com/agent-fox-dev/agentkit-go/provider"
@@ -421,24 +420,15 @@ func (a *Agent) priced(u core.Usage) core.Usage {
 
 // costUnknown reports whether a turn that cost nothing is one whose cost no one
 // could say: the resolved row has no price and the provider would not have said
-// otherwise. Anthropic reports no cost of its own, so a row with no price is all
-// there is to go on; OpenRouter's reported cost is authoritative, so only a
-// response that left it out is unknown; on Ollama, which runs on the embedder's
-// hardware, zero is the price. It follows the resolved provider's name, so a
-// client given in Config.Client is judged as the provider it stands in for.
+// otherwise (see wiring.zeroCostUnknown). It follows the resolved provider's
+// name, so a client given in Config.Client is judged as the provider it stands
+// in for.
 func (a *Agent) costUnknown(vendorReported bool) bool {
-	m := &a.model
-	if m.InputCostPerMillion != 0 || m.OutputCostPerMillion != 0 ||
-		m.CacheReadCostPerMillion != 0 || m.CacheWriteCostPerMillion != 0 {
+	if provider.HasPrice(&a.model) {
 		return false
 	}
-	switch a.res.Provider {
-	case catalog.ProviderAnthropic:
-		return true
-	case catalog.ProviderOpenRouter:
-		return !vendorReported
-	}
-	return false
+	w, ok := providers[a.res.Provider]
+	return ok && w.zeroCostUnknown != nil && w.zeroCostUnknown(vendorReported)
 }
 
 // turnError is the error of a run that ended on a failed turn. Its text is the
