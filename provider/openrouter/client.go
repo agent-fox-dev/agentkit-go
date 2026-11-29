@@ -17,6 +17,7 @@ import (
 
 	"github.com/agent-fox-dev/agentkit-go/core"
 	"github.com/agent-fox-dev/agentkit-go/internal/envlookup"
+	"github.com/agent-fox-dev/agentkit-go/provider"
 )
 
 // client is the provider for one model. Nothing in it changes after New, so
@@ -31,6 +32,9 @@ type client struct {
 	warnf      func(format string, args ...any)
 	// sleep waits between attempts; a test replaces it.
 	sleep func(ctx context.Context, d time.Duration) error
+	// tools caches each tool's encoded parameters, so an unchanged tool list
+	// is not re-serialized on every turn.
+	tools *provider.ToolPrefix
 }
 
 // New builds a provider for one model. It resolves the API key and the base
@@ -72,6 +76,7 @@ func New(m core.Model, opts Options) (core.ProviderClient, error) {
 		redactor:   redactor,
 		maxRetries: DefaultMaxRetries,
 		now:        opts.Now,
+		tools:      &provider.ToolPrefix{},
 	}
 	if opts.MaxRetries != nil {
 		c.maxRetries = max(*opts.MaxRetries, 0)
