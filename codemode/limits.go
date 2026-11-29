@@ -34,7 +34,8 @@ func (r *runner) ctxHalt() *halt {
 		return &halt{code: "timeout",
 			detail: fmt.Sprintf("the script ran past its %s time limit (MaxTimeout)", r.opts.MaxTimeout)}
 	}
-	return &halt{code: "aborted", detail: "Operation aborted"}
+	aborted := core.AbortedResult()
+	return &halt{code: aborted.Error, detail: aborted.Detail}
 }
 
 // takeCalls checks that n more nested calls fit in MaxCalls, counting the
