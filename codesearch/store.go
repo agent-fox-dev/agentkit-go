@@ -142,7 +142,7 @@ func (idx *Index) writeStore(runDir string, out *buildOutput) error {
 		return fail(err)
 	}
 	m := storeManifest{FormatVersion: storeFormatVersion, Root: idx.ws.Root(), Index: name,
-		Partial: out.partial, PartialReason: out.partialReason}
+		Partial: out.partialReason != "", PartialReason: out.partialReason}
 	if err := writeJSON(filepath.Join(storeDir, "manifest.json"), m); err != nil {
 		_ = os.RemoveAll(final)
 		return err

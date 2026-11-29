@@ -5,7 +5,9 @@ package codesearch
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -124,7 +126,7 @@ type codeSearchArgs struct {
 func (idx *Index) executeCodeSearch(ctx context.Context, in json.RawMessage) core.ToolResult {
 	// Check for cancelled context early.
 	if err := ctx.Err(); err != nil {
-		return core.ErrResult("aborted", "Operation aborted")
+		return core.AbortedResult()
 	}
 
 	// Parse arguments.
@@ -196,7 +198,7 @@ func (idx *Index) executeCodeSearch(ctx context.Context, in json.RawMessage) cor
 
 	// Check for cancelled context again before building.
 	if err := ctx.Err(); err != nil {
-		return core.ErrResult("aborted", "Operation aborted")
+		return core.AbortedResult()
 	}
 
 	// Check if closed.
@@ -207,40 +209,23 @@ func (idx *Index) executeCodeSearch(ctx context.Context, in json.RawMessage) cor
 		return core.ErrResult("index_closed", "index has been closed")
 	}
 
-	// Ensure the index is built (lazy build on first call).
-	if err := idx.ensureBuilt(ctx); err != nil {
-		if ctx.Err() != nil {
-			return core.ErrResult("aborted", "Operation aborted")
-		}
-		errStr := err.Error()
-		if strings.HasPrefix(errStr, "index_failed:") || strings.HasPrefix(errStr, "index_closed") {
-			code := "index_failed"
-			detail := strings.TrimPrefix(errStr, "index_failed: ")
-			if strings.HasPrefix(errStr, "index_closed") {
-				code = "index_closed"
-				detail = "index has been closed"
-			}
-			return core.ErrResult(code, detail)
-		}
-		return core.ErrResult("index_failed", errStr)
+	// Ensure the index is built (lazy build on first call). A partial index is
+	// not retried; only the dirty-threshold rebuild replaces it. A call
+	// arriving during the first build waits for it and abandons the wait when
+	// ctx ends.
+	if err := idx.buildOrLoad(ctx, true, false); err != nil {
+		return buildErrResult(ctx, err)
 	}
 
 	// Handle dirty files: revalidation and dirty-path processing. A call whose
 	// context ends during the walk is aborted.
 	if err := idx.handleDirty(ctx); err != nil {
-		return core.ErrResult("aborted", "Operation aborted")
+		return core.AbortedResult()
 	}
 
 	// Check if a rebuild is needed (>5% dirty) or in progress.
 	if err := idx.waitForRebuildIfNeeded(ctx); err != nil {
-		if ctx.Err() != nil {
-			return core.ErrResult("aborted", "Operation aborted")
-		}
-		errStr := err.Error()
-		if strings.HasPrefix(errStr, "index_closed") {
-			return core.ErrResult("index_closed", "index has been closed")
-		}
-		return core.ErrResult("index_failed", errStr)
+		return buildErrResult(ctx, err)
 	}
 
 	// Keep the run directory young for a sibling index's sweep.
@@ -282,41 +267,28 @@ func (idx *Index) executeCodeSearch(ctx context.Context, in json.RawMessage) cor
 	// the same set.
 	dirtySet := idx.dirty.dirtyPathSet()
 
+	// Search with the test hook or the real zoekt searcher.
+	var searchErr error
 	if idx.testSearchHook != nil {
-		hookResult, err := idx.testSearchHook(searchCtx, trimmed)
-		if err != nil {
-			if searchCtx.Err() != nil && ctx.Err() == nil {
-				// The search timed out but the parent context is still alive.
-				return core.ErrResult("search_failed",
-					"query timed out; narrow the query or add a path constraint")
-			}
-			if ctx.Err() != nil {
-				return core.ErrResult("aborted", "Operation aborted")
-			}
-			return core.ErrResult("search_failed", err.Error())
-		}
-		if hookResult != nil {
+		var hookResult *searchHookResult
+		hookResult, searchErr = idx.testSearchHook(searchCtx, trimmed)
+		if searchErr == nil && hookResult != nil {
 			resultFiles = hookResult.files
-			totalFiles = hookResult.totalFiles
-			if totalFiles < len(resultFiles) {
-				totalFiles = len(resultFiles)
-			}
+			totalFiles = max(hookResult.totalFiles, len(resultFiles))
 		}
 	} else {
-		// Real zoekt search.
-		files, total, err := idx.searchZoekt(searchCtx, finalQ, maxFiles, contextLines, dirtySet)
-		if err != nil {
-			if searchCtx.Err() != nil && ctx.Err() == nil {
-				return core.ErrResult("search_failed",
-					"query timed out; narrow the query or add a path constraint")
-			}
-			if ctx.Err() != nil {
-				return core.ErrResult("aborted", "Operation aborted")
-			}
-			return core.ErrResult("search_failed", err.Error())
+		resultFiles, totalFiles, searchErr = idx.searchZoekt(searchCtx, finalQ, maxFiles, contextLines, dirtySet)
+	}
+	if searchErr != nil {
+		if searchCtx.Err() != nil && ctx.Err() == nil {
+			// The search timed out but the parent context is still alive.
+			return core.ErrResult("search_failed",
+				"query timed out; narrow the query or add a path constraint")
 		}
-		resultFiles = files
-		totalFiles = total
+		if ctx.Err() != nil {
+			return core.AbortedResult()
+		}
+		return core.ErrResult("search_failed", searchErr.Error())
 	}
 
 	// Remove dirty paths from indexed results and search dirty files.
@@ -329,12 +301,20 @@ func (idx *Index) executeCodeSearch(ctx context.Context, in json.RawMessage) cor
 	return idx.buildResult(resultFiles, maxFiles, totalFiles, overlayNote)
 }
 
-// ensureBuilt triggers a lazy build if the index has not been built yet.
-// A partial index is not retried; only the dirty-threshold rebuild replaces it.
-// A call arriving during the first build waits for it and abandons the wait
-// when ctx ends.
-func (idx *Index) ensureBuilt(ctx context.Context) error {
-	return idx.build(ctx, true)
+// buildErrResult is the result for an error from a build, a rebuild or a
+// wait for one.
+func buildErrResult(ctx context.Context, err error) core.ToolResult {
+	if ctx.Err() != nil {
+		return core.AbortedResult()
+	}
+	if errors.Is(err, errIndexClosed) {
+		return core.ErrResult("index_closed", "index has been closed")
+	}
+	var failed *indexFailedError
+	if errors.As(err, &failed) {
+		return core.ErrResult("index_failed", failed.err.Error())
+	}
+	return core.ErrResult("index_failed", err.Error())
 }
 
 // handleDirty runs revalidation if needed. It checks whether a revalidation
@@ -384,7 +364,7 @@ func (idx *Index) waitForRebuildIfNeeded(ctx context.Context) error {
 		idx.mu.Lock()
 		if idx.closed {
 			idx.mu.Unlock()
-			return fmt.Errorf("index_closed")
+			return errIndexClosed
 		}
 
 		// If a rebuild is already in progress, wait for it.
@@ -396,7 +376,7 @@ func (idx *Index) waitForRebuildIfNeeded(ctx context.Context) error {
 				// Rebuild finished; loop to re-check state.
 				continue
 			case <-ctx.Done():
-				return fmt.Errorf("aborted: %w", ctx.Err())
+				return aborted(ctx.Err())
 			}
 		}
 
@@ -430,10 +410,7 @@ func (idx *Index) waitForRebuildIfNeeded(ctx context.Context) error {
 		close(idx.rebuildDone)
 		idx.mu.Unlock()
 
-		if err != nil {
-			return err
-		}
-		return nil
+		return err
 	}
 }
 
@@ -455,10 +432,10 @@ func (idx *Index) rebuild(ctx context.Context, oldRunDir string, oldOverlay *ove
 
 	hashDir := idx.hashDirPath()
 	if err := os.MkdirAll(hashDir, 0o700); err != nil {
-		return fmt.Errorf("index_failed: %w", err)
+		return indexFailed(err)
 	}
 	if err := os.Mkdir(rebuildRunDir, 0o700); err != nil {
-		return fmt.Errorf("index_failed: %w", err)
+		return indexFailed(err)
 	}
 
 	// Walk, outline and build — all without holding the main lock.
@@ -475,18 +452,10 @@ func (idx *Index) rebuild(ctx context.Context, oldRunDir string, oldOverlay *ove
 	if idx.closed {
 		idx.mu.Unlock()
 		os.RemoveAll(rebuildRunDir)
-		return fmt.Errorf("index_closed")
+		return errIndexClosed
 	}
 	idx.runID = rebuildRunID
-	idx.runDir = rebuildRunDir
-	idx.lastTouch = time.Now()
-	idx.indexedFiles = result.indexedFiles
-	idx.outlineFiles = result.outlineFiles
-	idx.stats = result.stats
-	idx.fileInfos = result.fileInfos
-	idx.built = true
-	idx.partial = result.partial
-	idx.partialReason = result.partialReason
+	idx.publish(rebuildRunDir, result)
 	idx.overlay = nil
 	idx.buildCount.Add(1)
 	idx.mu.Unlock()
@@ -560,7 +529,7 @@ func (idx *Index) filterAndSearchDirty(
 	}
 	idx.mu.Lock()
 	ov := idx.overlay
-	reusable := ov != nil && dirtySetEqual(ov.dirtySet, dirtySet)
+	reusable := ov != nil && maps.Equal(ov.dirtySet, dirtySet)
 	if reusable {
 		defer idx.leaseDir(ov.runDir)()
 		defer idx.leaseDir(ov.dir)()

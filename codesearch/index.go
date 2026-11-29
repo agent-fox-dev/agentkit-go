@@ -232,7 +232,8 @@ type Index struct {
 	// built is true after a successful or partial build.
 	built bool
 
-	// partial is true when the build was stopped by a bound.
+	// partial is true when the build was stopped by a bound; publish sets it
+	// from partialReason.
 	partial bool
 
 	// partialReason is the bound that stopped the build ("files", "bytes"
@@ -564,13 +565,49 @@ type fileEntry struct {
 
 // buildOutput holds the results of a doBuild call.
 type buildOutput struct {
-	indexedFiles  map[string]bool
-	outlineFiles  map[string]outline.File
-	stats         BuildStatsResult
-	fileInfos     map[string]indexedFileInfo
-	partial       bool
+	indexedFiles map[string]bool
+	outlineFiles map[string]outline.File
+	stats        BuildStatsResult
+	fileInfos    map[string]indexedFileInfo
+	// partialReason is the bound that stopped the build, "" for a complete
+	// one.
 	partialReason string
 }
+
+// publish swaps a build's output in as the index's state. The caller holds
+// idx.mu.
+func (idx *Index) publish(runDir string, out *buildOutput) {
+	idx.runDir = runDir
+	idx.lastTouch = time.Now()
+	idx.indexedFiles = out.indexedFiles
+	idx.outlineFiles = out.outlineFiles
+	idx.stats = out.stats
+	idx.fileInfos = out.fileInfos
+	idx.built = true
+	idx.partial = out.partialReason != ""
+	idx.partialReason = out.partialReason
+}
+
+// errIndexClosed is returned by a build, a rebuild or a wait for one on an
+// index that has been closed.
+var errIndexClosed = errors.New("index_closed")
+
+// errAborted wraps the context error of a build or a wait that the caller's
+// context ended.
+var errAborted = errors.New("aborted")
+
+// aborted is the error of a build or a wait abandoned because of err.
+func aborted(err error) error { return fmt.Errorf("%w: %w", errAborted, err) }
+
+// indexFailedError is a build that failed; err is its cause, which the tool
+// reports as the detail of an index_failed result.
+type indexFailedError struct{ err error }
+
+func (e *indexFailedError) Error() string { return "index_failed: " + e.err.Error() }
+func (e *indexFailedError) Unwrap() error { return e.err }
+
+// indexFailed is the error of a build that failed because of err.
+func indexFailed(err error) error { return &indexFailedError{err: err} }
 
 // Build triggers the index build. It walks the workspace, collects files,
 // outlines them, and builds a zoekt index. Three bounds apply: MaxFiles,
@@ -583,15 +620,7 @@ type buildOutput struct {
 // when ctx ends first it returns an "aborted" error without waiting for the
 // build to finish. The lock is not held during the build.
 func (idx *Index) Build(ctx context.Context) error {
-	return idx.build(ctx, false)
-}
-
-// build runs a build, or waits for the one in progress. With onlyIfUnbuilt it
-// returns nil as soon as the index is built, whether by this call or by the
-// one it waited for; a build that failed or was cancelled leaves the waiter
-// free to build for itself.
-func (idx *Index) build(ctx context.Context, onlyIfUnbuilt bool) error {
-	return idx.buildOrLoad(ctx, onlyIfUnbuilt, false)
+	return idx.buildOrLoad(ctx, false, false)
 }
 
 // loadStored loads a complete stored index into an index that has none
@@ -601,15 +630,18 @@ func (idx *Index) loadStored(ctx context.Context) error {
 	return idx.buildOrLoad(ctx, true, true)
 }
 
-// buildOrLoad is build, which with loadOnly loads a stored index or does
-// nothing.
+// buildOrLoad runs a build, or waits for the one in progress. With
+// onlyIfUnbuilt it returns nil as soon as the index is built, whether by this
+// call or by the one it waited for; a build that failed or was cancelled
+// leaves the waiter free to build for itself. With loadOnly it loads a stored
+// index or does nothing.
 func (idx *Index) buildOrLoad(ctx context.Context, onlyIfUnbuilt, loadOnly bool) error {
 	// Claim the build slot, waiting abandonably while another call holds it.
 	for {
 		idx.mu.Lock()
 		if idx.closed {
 			idx.mu.Unlock()
-			return errors.New("index_closed")
+			return errIndexClosed
 		}
 		if onlyIfUnbuilt && idx.built {
 			idx.mu.Unlock()
@@ -624,7 +656,7 @@ func (idx *Index) buildOrLoad(ctx context.Context, onlyIfUnbuilt, loadOnly bool)
 		case <-done:
 			// The build finished; loop to re-check the state.
 		case <-ctx.Done():
-			return fmt.Errorf("aborted: %w", ctx.Err())
+			return aborted(ctx.Err())
 		}
 	}
 	idx.building = true
@@ -649,10 +681,10 @@ func (idx *Index) buildOrLoad(ctx context.Context, onlyIfUnbuilt, loadOnly bool)
 	hashDir := idx.hashDirPath()
 
 	if err := os.MkdirAll(hashDir, 0o700); err != nil {
-		return fmt.Errorf("index_failed: %w", err)
+		return indexFailed(err)
 	}
 	if err := os.Mkdir(runDir, 0o700); err != nil {
-		return fmt.Errorf("index_failed: %w", err)
+		return indexFailed(err)
 	}
 
 	// Sweep old sibling run directories.
@@ -666,7 +698,7 @@ func (idx *Index) buildOrLoad(ctx context.Context, onlyIfUnbuilt, loadOnly bool)
 		unlock, held, err := idx.lockStore(ctx)
 		if err != nil {
 			os.RemoveAll(runDir)
-			return fmt.Errorf("aborted: %w", err)
+			return aborted(err)
 		}
 		if held {
 			defer unlock()
@@ -679,15 +711,7 @@ func (idx *Index) buildOrLoad(ctx context.Context, onlyIfUnbuilt, loadOnly bool)
 	if storing {
 		if out, err := idx.load(runDir); err == nil {
 			idx.mu.Lock()
-			idx.runDir = runDir
-			idx.lastTouch = time.Now()
-			idx.indexedFiles = out.indexedFiles
-			idx.outlineFiles = out.outlineFiles
-			idx.stats = out.stats
-			idx.fileInfos = out.fileInfos
-			idx.built = true
-			idx.partial = false
-			idx.partialReason = ""
+			idx.publish(runDir, out)
 			idx.mu.Unlock()
 			idx.dirty.markRevalidateAll()
 			return nil
@@ -711,15 +735,7 @@ func (idx *Index) buildOrLoad(ctx context.Context, onlyIfUnbuilt, loadOnly bool)
 
 	// Publish the new state under the lock.
 	idx.mu.Lock()
-	idx.runDir = runDir
-	idx.lastTouch = time.Now()
-	idx.indexedFiles = result.indexedFiles
-	idx.outlineFiles = result.outlineFiles
-	idx.stats = result.stats
-	idx.fileInfos = result.fileInfos
-	idx.built = true
-	idx.partial = result.partial
-	idx.partialReason = result.partialReason
+	idx.publish(runDir, result)
 	idx.buildCount.Add(1)
 	idx.mu.Unlock()
 
@@ -740,8 +756,16 @@ func (idx *Index) buildOrLoad(ctx context.Context, onlyIfUnbuilt, loadOnly bool)
 func (idx *Index) doBuild(buildCtx, callerCtx context.Context, runDir string) (*buildOutput, error) {
 	var files []fileEntry
 	var stats BuildStatsResult
+	// partialReason is the first bound that stopped the build; a later one
+	// does not replace it.
 	var partialReason string
+	stop := func(reason string) {
+		if partialReason == "" {
+			partialReason = reason
+		}
+	}
 
+	sniff := make([]byte, binarySniffSize) // the walk calls back one file at a time
 	err := idx.ws.Walk(buildCtx, "", workspace.WalkOptions{}, func(rel string, d fs.DirEntry) error {
 		if d.IsDir() {
 			return nil
@@ -767,10 +791,9 @@ func (idx *Index) doBuild(buildCtx, callerCtx context.Context, runDir string) (*
 		if err != nil {
 			return nil
 		}
-		buf := make([]byte, binarySniffSize)
-		n, _ := f.Read(buf)
+		n, _ := f.Read(sniff)
 		_ = f.Close()
-		if bytes.IndexByte(buf[:n], 0) >= 0 {
+		if bytes.IndexByte(sniff[:n], 0) >= 0 {
 			stats.BinarySkipped++
 			return nil
 		}
@@ -786,12 +809,12 @@ func (idx *Index) doBuild(buildCtx, callerCtx context.Context, runDir string) (*
 	})
 	if err != nil && err != errBoundReached {
 		if callerCtx.Err() != nil {
-			return nil, fmt.Errorf("aborted: %w", callerCtx.Err())
+			return nil, aborted(callerCtx.Err())
 		}
 		if buildCtx.Err() != nil && callerCtx.Err() == nil {
 			partialReason = "time"
 		} else {
-			return nil, fmt.Errorf("index_failed: walk error: %w", err)
+			return nil, indexFailed(fmt.Errorf("walk error: %w", err))
 		}
 	}
 
@@ -813,14 +836,12 @@ func (idx *Index) doBuild(buildCtx, callerCtx context.Context, runDir string) (*
 		// The deadline stops the build whatever bound stopped an earlier
 		// stage; the first reason is kept.
 		if buildCtx.Err() != nil && callerCtx.Err() == nil {
-			if partialReason == "" {
-				partialReason = "time"
-			}
+			stop("time")
 			timeCut = true
 			break
 		}
 		if callerCtx.Err() != nil {
-			return nil, fmt.Errorf("aborted: %w", callerCtx.Err())
+			return nil, aborted(callerCtx.Err())
 		}
 
 		end := i + outlineBatchSize
@@ -841,12 +862,10 @@ func (idx *Index) doBuild(buildCtx, callerCtx context.Context, runDir string) (*
 		outFiles, err := outline.OutlineMany(buildCtx, srcs, outlineOpts)
 		if err != nil {
 			if callerCtx.Err() != nil {
-				return nil, fmt.Errorf("aborted: %w", callerCtx.Err())
+				return nil, aborted(callerCtx.Err())
 			}
 			if buildCtx.Err() != nil && callerCtx.Err() == nil {
-				if partialReason == "" {
-					partialReason = "time"
-				}
+				stop("time")
 				timeCut = true
 				break
 			}
@@ -882,7 +901,7 @@ func (idx *Index) doBuild(buildCtx, callerCtx context.Context, runDir string) (*
 
 	builder, err := zoektindex.NewBuilder(builderOpts)
 	if err != nil {
-		return nil, fmt.Errorf("index_failed: builder: %w", err)
+		return nil, indexFailed(fmt.Errorf("builder: %w", err))
 	}
 
 	indexedFiles := make(map[string]bool, len(files))
@@ -893,15 +912,13 @@ func (idx *Index) doBuild(buildCtx, callerCtx context.Context, runDir string) (*
 	for _, fe := range files {
 		if callerCtx.Err() != nil {
 			_ = builder.Finish()
-			return nil, fmt.Errorf("aborted: %w", callerCtx.Err())
+			return nil, aborted(callerCtx.Err())
 		}
 		if timeCut && !time.Now().Before(graceEnd) {
 			break // the grace window is spent; partialReason is already "time"
 		}
 		if !timeCut && buildCtx.Err() != nil && callerCtx.Err() == nil {
-			if partialReason == "" {
-				partialReason = "time"
-			}
+			stop("time")
 			break
 		}
 
@@ -915,9 +932,7 @@ func (idx *Index) doBuild(buildCtx, callerCtx context.Context, runDir string) (*
 		}
 
 		if totalBytes+int64(len(content)) > idx.opts.MaxBytes {
-			if partialReason == "" {
-				partialReason = "bytes"
-			}
+			stop("bytes")
 			break
 		}
 
@@ -946,7 +961,7 @@ func (idx *Index) doBuild(buildCtx, callerCtx context.Context, runDir string) (*
 	}
 
 	if err := builder.Finish(); err != nil {
-		return nil, fmt.Errorf("index_failed: finish: %w", err)
+		return nil, indexFailed(fmt.Errorf("finish: %w", err))
 	}
 
 	stats.FilesIndexed = len(indexedFiles)
@@ -976,7 +991,6 @@ func (idx *Index) doBuild(buildCtx, callerCtx context.Context, runDir string) (*
 		outlineFiles:  outlineResults,
 		stats:         stats,
 		fileInfos:     fileInfos,
-		partial:       partialReason != "",
 		partialReason: partialReason,
 	}, nil
 }
