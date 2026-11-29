@@ -94,6 +94,10 @@ only" exists for tests: it holds only test files, or only test files import it.
 | `wire` | none | |
 | `internal/diag` | none | |
 | `internal/toml` | `internal/diag` | `github.com/pelletier/go-toml/v2/unstable` |
+| `internal/proc` | none | |
+| `internal/envlookup` | none | |
+| `internal/pathutil` | none | |
+| `internal/buildver` | none | |
 | `internal/policy` (tests only) | none | |
 | `internal/testutil` (tests only) | none | |
 | `internal/testkit` (tests only) | `core`, `schema` | |
@@ -106,29 +110,32 @@ only" exists for tests: it holds only test files, or only test files import it.
 | `output` | none | |
 | `provider/faux` | `core` | |
 | `provider` | `core`, `schema` | |
-| `provider/anthropic` | `core`, `provider`, `schema`, `wire` | `github.com/anthropics/anthropic-sdk-go`, `golang.org/x/oauth2`, `github.com/aws/aws-sdk-go-v2` |
-| `provider/openrouter` | `core`, `provider` | `github.com/OpenRouterTeam/go-sdk`, and the `ajson` module it requires |
-| `provider/ollama` | `catalog`, `core`, `provider` | `github.com/ollama/ollama/api` |
-| `workspace` | none | `github.com/bmatcuk/doublestar/v4` |
-| `tools` | `core`, `outline`, `output`, `schema`, `workspace` | `github.com/bmatcuk/doublestar/v4` |
+| `provider/anthropic` | `core`, `provider`, `schema`, `wire`, `internal/envlookup` | `github.com/anthropics/anthropic-sdk-go`, `golang.org/x/oauth2`, `github.com/aws/aws-sdk-go-v2` |
+| `provider/openrouter` | `core`, `provider`, `internal/envlookup` | `github.com/OpenRouterTeam/go-sdk`, and the `ajson` module it requires |
+| `provider/ollama` | `catalog`, `core`, `provider`, `internal/envlookup` | `github.com/ollama/ollama/api` |
+| `workspace` | `internal/pathutil` | `github.com/bmatcuk/doublestar/v4` |
+| `tools` | `core`, `outline`, `output`, `schema`, `workspace`, `internal/proc` | `github.com/bmatcuk/doublestar/v4` |
 | `codemode` | `core`, `output`, `schema` | `go.starlark.net` |
-| `mcp` | `core`, `schema`, `wire`, `internal/diag`, `internal/toml` | `github.com/modelcontextprotocol/go-sdk` |
-| `mcpserve` (nested module) | `core`, `mcp`, `runner`, `wire` | `github.com/modelcontextprotocol/go-sdk` |
-| `cmd/agentkit-tools` (nested module, a program) | `.` (root, `agentkit`), `codemode`, `codesearch`, `core`, `guard`, `mcpserve`, `tools`, `wire`, `workspace` | |
+| `mcp` | `core`, `schema`, `wire`, `internal/diag`, `internal/proc`, `internal/toml` | `github.com/modelcontextprotocol/go-sdk` |
+| `mcpserve` (nested module) | `core`, `mcp`, `runner`, `wire`, `internal/buildver` | `github.com/modelcontextprotocol/go-sdk` |
+| `cmd/agentkit-tools` (nested module, a program) | `.` (root, `agentkit`), `codemode`, `codesearch`, `core`, `guard`, `mcpserve`, `tools`, `wire`, `workspace`, `internal/buildver`, `internal/pathutil` | |
 | `prompt` | `core`, `guard`, `tools` | |
-| `.` (root, `agentkit`) | `core`, `catalog`, `prompt`, `provider`, `provider/anthropic`, `provider/openrouter`, `provider/ollama`, `runner` | |
+| `.` (root, `agentkit`) | `core`, `catalog`, `prompt`, `provider`, `provider/anthropic`, `provider/openrouter`, `provider/ollama`, `runner`, `internal/envlookup` | |
 | `examples/{agentdemo,codemode,codingagent,customtools,mcp}` (programs) | `.`, `codemode`, `core`, `guard`, `mcp`, `provider/anthropic`, `provider/faux`, `schema`, `tools`, `wire`, `workspace`, by program | |
-| `codesearch` (nested module) | `core`, `outline`, `output`, `schema`, `tools`, `workspace` | `github.com/sourcegraph/zoekt` |
+| `codesearch` (nested module) | `core`, `outline`, `output`, `schema`, `tools`, `workspace`, `internal/pathutil` | `github.com/sourcegraph/zoekt` |
 
 What follows from it:
 
 - Every package that handles tools, messages or models imports `core`. The
-  leaves `schema`, `outline`, `wire`, `workspace` and `internal/diag` import
+  leaves `schema`, `outline`, `wire`, `internal/diag`, `internal/proc`,
+  `internal/envlookup`, `internal/pathutil` and `internal/buildver` import
   nothing of the module.
 - `core` imports only `schema`. It is the vocabulary and owns the interface
   seams: `Tool`, `ProviderClient`, `NestedCaller`, the interceptor types.
-- `workspace` imports nothing of the module: only the standard library and
-  doublestar, so every package can depend on it.
+- `workspace` imports nothing of the module but the leaf `internal/pathutil`
+  (the containment check it shares with `codesearch` and
+  `cmd/agentkit-tools`): otherwise only the standard library and doublestar,
+  so every package can depend on it.
 - `tools` imports `core`, `outline`, `output`, `schema` and `workspace`.
   `codemode` imports `core` and `schema`, and `output` for its output buffer
   (`output.Accumulator`); it does not import `tools`, which would bring
@@ -168,13 +175,13 @@ What follows from it:
 | `core` | Messages, content blocks, events and their JSON form (`MarshalEvent`), `EventStream`, `Tool`, `ToolResult`, `ToolPolicy`, argument preparation, interceptors, `ProviderClient`, `Request`, `StreamEvent`, `Model`, `Usage`, stop reasons, errors. |
 | `schema` | JSON Schema values and typed combinators; `Parse` decodes a schema document keeping property order; `Validate` and `Coerce` check and repair tool arguments. |
 | `catalog` | The embedded model catalog (`catalog.json`) of the three providers, `anthropic`, `openrouter` and `ollama`: context window, output cap, prices and thinking kind per row, with a per-provider default for an unlisted id, and a fixed tier table (SIMPLE, STANDARD, ADVANCED) per vendor that `Parse` checks against its rows. `Lookup` resolves a Claude id, the way `New` does; `Select` resolves a (provider, model, effort) triple for any of the three, offline. It imports `core` and the standard library only. |
-| `provider` | What a wire needs and does not own: cost arithmetic (`ComputeCost`), the per-session tool-schema cache (`ToolPrefix`), deferred-tool splitting, and the tool-pairing repair that the chat-style wires share (`RepairToolPairing`: it never touches thinking, which each wire replays on its own terms). |
+| `provider` | What a wire needs and does not own: cost arithmetic (`ComputeCost`), the per-session tool-schema cache (`ToolPrefix`), the price check (`HasPrice`), the abort text (`AbortText`) and the system-prompt join (`SystemText`), deferred-tool splitting, and the tool-pairing repair that the chat-style wires share (`RepairToolPairing`: it never touches thinking, which each wire replays on its own terms). |
 | `provider/anthropic` | The Anthropic Messages wire over the official SDK, direct, on Vertex AI or on Bedrock, chosen by `Resolve`; send-time transcript repair (`RepairTranscript`) and partial-JSON salvage of streamed tool arguments (`SalvageJSON`). |
 | `provider/openrouter` | The OpenRouter wire: OpenRouter's native Chat Completions through its own Go SDK. `New` resolves the key and base URL, builds one SDK client and makes no request. AgentKit writes the request body itself and the SDK sends it, through an `HTTPClient` that also records each response's status, `Retry-After` and error body, because the SDK's typed errors carry none of them; AgentKit runs its own retry loop, replays reasoning as `reasoning_details` to the model that produced it, nets the usage, prices it from the response's `cost` or the model's row, and keeps the API key out of every error and warning. |
 | `provider/ollama` | The Ollama wire: Ollama's native `/api/chat` through its own Go package. `New` resolves `OLLAMA_HOST` by the ollama CLI's rules (refusing a scheme other than http or https, a bad port, user information and the hosted service), builds one SDK client with `api.NewClient` and makes no request. Every request goes through a layer that deletes `Authorization` and records the response's status, because `Chat` returns no error for an error status with an empty body. It sends `num_ctx` and `truncate: false` on every request, cuts a tool schema to what the SDK's tool type carries, replays thinking to the model that produced it and a call's arguments with their keys in order and their values as written, nets the usage and prices it at zero, and names its failures: `ErrModelNotFound`, `ErrUnreachable`, `ErrContextWindow` and `ErrStreamTruncated`. |
 | `provider/faux` | A scripted provider for offline tests and demos. |
 | `outline` | Declarations of a source file with line ranges. Go uses `go/ast` in every build. With cgo, Python, JavaScript, TypeScript/TSX, Java, Kotlin, C#, Scala, Rust, C, C++, PHP, Ruby, Lua and shell are parsed by tree-sitter grammars; without cgo they are `none`. Each `File` carries the verdict of the parse that produced it: parsed or why not, and the syntax errors found. `CommentAndStringSpans` answers for Go from its tokens in every build, for the other languages from their grammars. `IsTestFile` is the test-file convention the symbol and reference ranking in `tools` uses. |
-| `workspace` | The workspace: the containment boundary (`Open`, `Resolve`, `Rel`, `CheckWriteTarget`), the layered ignore engine (`IgnoreOptions`, `NoGlobalExcludes`, `Ignore`, `Ignored`) and the directory walk (`Walk`), opened once and handed to the tools and the index. It imports only the standard library and doublestar. |
+| `workspace` | The workspace: the containment boundary (`Open`, `Resolve`, `Rel`, `CheckWriteTarget`), the layered ignore engine (`IgnoreOptions`, `NoGlobalExcludes`, `Ignore`, `Ignored`) and the directory walk (`Walk`), opened once and handed to the tools and the index. It imports only the standard library, doublestar and the leaf `internal/pathutil`. |
 | `tools` | The built-in tools (`For`), its names for the output accumulator of `output`, process control and the runner (`Run`, `RunArgv`), glob, the symbol table behind `find_symbol` and the reference engine behind `find_references` (`References`). |
 | `guard` | The shell boundary: `Check` (a pure decision on an argv), `Commands` (the simple commands a shell line runs, read once for every policy), `Restricted` (the interceptor over both), `Allow` (`Restricted` with only the allowlist), `AllowAll`. |
 | `codemode` | The code-mode tool (below). |
@@ -183,6 +190,10 @@ What follows from it:
 | `wire` | A bounded, strict parser for untrusted bytes on `encoding/json/jsontext`, and frame readers. |
 | `internal/toml` | A lenient TOML reader for `mcp.ParseConfig`, over `go-toml/v2/unstable`. |
 | `internal/diag` | The shared non-fatal `Diagnostic`. |
+| `internal/proc` | Starting a child in its own process group and killing the group, for `tools` and `mcp`. |
+| `internal/envlookup` | The order the root and every provider read their variables in: a set value, then `Config.Getenv`, then the process environment. |
+| `internal/pathutil` | Path containment (`Within`, `ResolveExisting`), shared by `workspace`, `codesearch` and `cmd/agentkit-tools`. |
+| `internal/buildver` | A module's version from a binary's build information, for `mcpserve` and `cmd/agentkit-tools`. |
 | `internal/policy` | Tests only: the cross-target and host build gates. |
 | `internal/testutil` | The shared test helpers that need nothing of the module (file trees, a hermetic git environment, polling, JSON, golden files, `go run`). |
 | `internal/testkit` | Test doubles over `core`: the scripted provider and tools. |

@@ -495,6 +495,12 @@ type Model struct {
     Model is a catalog row: what a request to the model may ask for and what it
     costs. Prices are USD per million tokens.
 
+func (m Model) Clone() Model
+    Clone returns m sharing nothing with it: the effort map, the values it
+    points to and the capability bytes are copied. A present-nil effort stays
+    present: it means "explicitly unsupported", which is runtime-identical to
+    absent but survives the copy so a catalog diff can still see it.
+
 type NestedCaller interface {
 	Call(ctx context.Context, calls ...ToolUseBlock) ([]ToolResult, error)
 }

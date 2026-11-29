@@ -200,6 +200,7 @@ package, and so links no model provider's SDK.
 | `openrouter.New` | `New(m core.Model, opts Options) (core.ProviderClient, error)`: fails with `ErrNoAPIKey` before any request |
 | `ollama.New` | `New(m core.Model, opts Options) (*Client, error)`: fails with `ErrInvalidHost` before any request |
 | `core.ProviderClient` | `Stream(ctx, Request) (<-chan StreamEvent, error)`: implement it to add a provider |
+| `core.Model` | a catalog row: `ID`, `ContextWindow`, `MaxOutputTokens`, the four per-million prices, `ThinkingKind`, `Efforts`, `Compat`; `Clone()` returns a deep copy that shares nothing with it |
 
 ### Shared vocabulary
 

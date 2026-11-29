@@ -27,7 +27,7 @@ const API core.API = "anthropic-messages"
 const APIVersion = "2023-06-01"
     APIVersion is the anthropic-version the SDK sends.
 
-const AbortText = "Request was aborted"
+const AbortText = provider.AbortText
     AbortText is the one error string that means "the caller stopped this".
     It is matched by text because it has to survive a round trip through an
     AssistantMessage's ErrorMessage.
@@ -49,7 +49,7 @@ const DefaultMaxTokens = 4096
 const DefaultVertexRegion = "global"
     DefaultVertexRegion is the Vertex location when CLOUD_ML_REGION is unset.
 
-const SyntheticResultText = "No result provided"
+const SyntheticResultText = provider.SyntheticResultText
     SyntheticResultText is the content of a tool result invented by rule 6.
     It is model-visible, so it is pinned here rather than formatted at the call
     site.
