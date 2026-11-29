@@ -775,7 +775,6 @@ func (idx *Index) buildResult(files []searchResultFile, maxFiles, totalFiles int
 func (idx *Index) gatherResultInfo(stats BuildStatsResult) resultInfo {
 	idx.mu.RLock()
 	outlineFiles := idx.outlineFiles
-	partial := idx.partial
 	partialReason := idx.partialReason
 	idx.mu.RUnlock()
 
@@ -822,7 +821,7 @@ func (idx *Index) gatherResultInfo(stats BuildStatsResult) resultInfo {
 		filesIndexed:   stats.FilesIndexed,
 		indexSizeBytes: indexSize,
 		symbolSources:  symbolSources,
-		partial:        partial,
+		partial:        partialReason != "",
 		partialReason:  partialReason,
 		dirtyFiles:     dirtyCount,
 	}

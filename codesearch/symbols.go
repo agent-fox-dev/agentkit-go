@@ -33,7 +33,7 @@ func (idx *Index) Symbols(ctx context.Context, q tools.SymbolQuery) (tools.Symbo
 	idx.mu.RLock()
 	closed := idx.closed
 	built := idx.built
-	partial := idx.partial
+	partial := idx.partialReason != ""
 	idx.mu.RUnlock()
 
 	if closed {
@@ -52,7 +52,7 @@ func (idx *Index) Symbols(ctx context.Context, q tools.SymbolQuery) (tools.Symbo
 			return tools.SymbolAnswer{}, false, nil
 		}
 		idx.mu.RLock()
-		partial = idx.partial
+		partial = idx.partialReason != ""
 		idx.mu.RUnlock()
 	}
 

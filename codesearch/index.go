@@ -232,10 +232,6 @@ type Index struct {
 	// built is true after a successful or partial build.
 	built bool
 
-	// partial is true when the build was stopped by a bound; publish sets it
-	// from partialReason.
-	partial bool
-
 	// partialReason is the bound that stopped the build ("files", "bytes"
 	// or "time").
 	partialReason string
@@ -584,7 +580,6 @@ func (idx *Index) publish(runDir string, out *buildOutput) {
 	idx.stats = out.stats
 	idx.fileInfos = out.fileInfos
 	idx.built = true
-	idx.partial = out.partialReason != ""
 	idx.partialReason = out.partialReason
 }
 
