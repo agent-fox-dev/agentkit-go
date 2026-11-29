@@ -125,19 +125,24 @@ func (a *Accumulator) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// appendBounded keeps at most n trailing bytes of dst+src without ever
-// allocating more than n+len(src).
+// appendBounded keeps at most n trailing bytes of dst+src. Once the window is
+// full it slides in place, so a long stream of writes reuses one buffer of
+// capacity n instead of reallocating on nearly every write.
 func appendBounded(dst, src []byte, n int) []byte {
 	if len(src) >= n {
-		out := make([]byte, n)
-		copy(out, src[len(src)-n:])
-		return out
+		if cap(dst) < n {
+			dst = make([]byte, n)
+		}
+		dst = dst[:n]
+		copy(dst, src[len(src)-n:])
+		return dst
 	}
 	if len(dst)+len(src) <= n {
 		return append(dst, src...)
 	}
-	drop := len(dst) + len(src) - n
-	return append(dst[drop:], src...)
+	keep := n - len(src)
+	copy(dst, dst[len(dst)-keep:])
+	return append(dst[:keep], src...)
 }
 
 func (a *Accumulator) writeSpill(p []byte) {
