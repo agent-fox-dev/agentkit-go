@@ -9,10 +9,11 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf16"
@@ -147,10 +148,7 @@ func (f *fileTools) searchFiles() core.Tool {
 			if n <= SearchMatchCap {
 				return args
 			}
-			out := make(map[string]any, len(args))
-			for k, v := range args {
-				out[k] = v
-			}
+			out := maps.Clone(args)
 			out["max_matches"] = SearchMatchCap
 			return out
 		},
@@ -286,12 +284,7 @@ func RenderSearchText(res SearchResult, marker string) string {
 		b.WriteString(f)
 		b.WriteByte('\n')
 		lines := perFile[f]
-		nums := make([]int, 0, len(lines))
-		for n := range lines {
-			nums = append(nums, n)
-		}
-		sort.Ints(nums)
-		for _, n := range nums {
+		for _, n := range slices.Sorted(maps.Keys(lines)) {
 			l := lines[n]
 			sep := '-'
 			if l.match {
@@ -320,10 +313,7 @@ func (e *SearchPatternError) Error() string {
 func (e *SearchPatternError) Unwrap() error { return e.Err }
 
 func effectiveMax(n int) int {
-	if n <= 0 || n > SearchMatchCap {
-		return SearchMatchCap
-	}
-	return n
+	return clampLimit(n, SearchMatchCap, SearchMatchCap)
 }
 
 // Search runs the search.
@@ -536,7 +526,7 @@ func searchFile(abs, rel string, re *regexp.Regexp, contextLines, budget int) (f
 
 	br := textReader(fh)
 	head, err := br.Peek(binarySniffBytes)
-	if err != nil && !errors.Is(err, bufio.ErrBufferFull) && len(head) == 0 && err.Error() != "EOF" {
+	if err != nil && !errors.Is(err, bufio.ErrBufferFull) && len(head) == 0 && !errors.Is(err, io.EOF) {
 		return fileMatches{}, err
 	}
 	if bytes.IndexByte(head, 0) >= 0 {
@@ -567,6 +557,12 @@ func searchFile(abs, rel string, re *regexp.Regexp, contextLines, budget int) (f
 			break // a NUL past the sniff window: the rest is binary (binarySniffBytes)
 		}
 		lineNo++
+		// A line becomes a string only when it is kept: as a match, or as
+		// context. Most lines of most files are neither.
+		matched := re.Match(raw) && len(out.matches) < budget
+		if !matched && contextLines == 0 {
+			continue
+		}
 		line := string(raw)
 
 		for i := 0; i < len(pending); {
@@ -579,7 +575,7 @@ func searchFile(abs, rel string, re *regexp.Regexp, contextLines, budget int) (f
 			pending = append(pending[:i], pending[i+1:]...)
 		}
 
-		if re.MatchString(line) && len(out.matches) < budget {
+		if matched {
 			out.matches = append(out.matches, SearchMatch{
 				File: rel, Line: lineNo, Text: capLine(line),
 				Before: append([]string(nil), before...),

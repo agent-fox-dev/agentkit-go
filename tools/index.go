@@ -64,3 +64,10 @@ func CapMarker(noun, param string, limit, max int, alternative string) string {
 func ClampLimit(n, def, cap int) int {
 	return clampLimit(n, def, cap)
 }
+
+// CapLine is the exported wrapper of capLine. It cuts one returned line to
+// SearchLineChars characters, on a rune boundary, appending "…" when it cut,
+// so that codesearch and search_files bound lines identically.
+func CapLine(s string) string {
+	return capLine(s)
+}
