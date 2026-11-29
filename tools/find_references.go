@@ -113,7 +113,8 @@ func (f *fileTools) findReferencesTool() core.Tool {
 				"not the declaration, falls back to a text search")),
 			schema.Opt("kind", schema.String("Declaration kind filter (func, method, type, class, interface, enum, trait, const, var, module, macro)")),
 			schema.Opt("include_tests", schema.Bool("When false, reference sites in test files are omitted (default true)")),
-			schema.Opt("max_results", schema.Int("Maximum reference sites to return (default 30, cap 100)")),
+			schema.Opt("max_results", schema.Int(fmt.Sprintf("Maximum reference sites to return (default %d, cap %d)",
+				referenceResultDefault, referenceResultCap))),
 		),
 		PromptGuidelines: []string{
 			"Use find_symbol for where a name is declared, find_references for who uses it, and search_files for text.",

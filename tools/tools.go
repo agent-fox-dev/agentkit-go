@@ -21,6 +21,7 @@ import (
 	"hash/fnv"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -712,9 +713,7 @@ func (f *fileTools) editFile() core.Tool {
 // schema itself lie about the contract.
 func repairEditArgs(args map[string]any) map[string]any {
 	out := make(map[string]any, len(args))
-	for k, v := range args {
-		out[k] = v
-	}
+	maps.Copy(out, args)
 
 	// (1) a JSON string where an array belongs — repaired first if it does
 	// not parse as written (repairEditsJSON).
