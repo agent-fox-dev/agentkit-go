@@ -279,7 +279,7 @@ func (s *Schema) Clone() *Schema {
 
 // MarshalJSON emits a fixed keyword order with `properties` written in
 // PropertyList order, then Extra in authored order. Pinned by a golden.
-func (s *Schema) MarshalJSON() ([]byte, error) { return marshalSchema(s) }
+func (s *Schema) MarshalJSON() ([]byte, error) { return marshalSchema(s), nil }
 
 // --- strict subset ---
 

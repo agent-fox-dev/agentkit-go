@@ -24,9 +24,11 @@ var forbiddenStrict = []string{
 	"patternProperties", "prefixItems", "if", "then", "else", "dependentSchemas",
 }
 
-func marshalSchema(s *Schema) ([]byte, error) {
+// marshalSchema cannot fail: every value it writes is either a Go string or
+// number it encodes itself or raw JSON the Schema already holds.
+func marshalSchema(s *Schema) []byte {
 	if s == nil {
-		return []byte("null"), nil
+		return []byte("null")
 	}
 	var b bytes.Buffer
 	b.WriteByte('{')
@@ -62,23 +64,13 @@ func marshalSchema(s *Schema) ([]byte, error) {
 	str("description", s.Description)
 
 	if s.Type == TypeObject || len(s.Properties) > 0 {
-		var pb bytes.Buffer
-		pb.WriteByte('{')
-		for i, name := range s.PropertyList() {
-			if i > 0 {
-				pb.WriteByte(',')
-			}
+		names := s.PropertyList()
+		props := make([][]byte, len(names))
+		for i, name := range names {
 			nm, _ := json.Marshal(name)
-			pb.Write(nm)
-			pb.WriteByte(':')
-			sub, err := marshalSchema(s.Properties[name])
-			if err != nil {
-				return nil, err
-			}
-			pb.Write(sub)
+			props[i] = append(append(nm, ':'), marshalSchema(s.Properties[name])...)
 		}
-		pb.WriteByte('}')
-		kv("properties", pb.Bytes())
+		kv("properties", joinRaw('{', '}', props))
 	}
 	if s.Required != nil {
 		rm, _ := json.Marshal(s.Required)
@@ -86,33 +78,20 @@ func marshalSchema(s *Schema) ([]byte, error) {
 	}
 	if s.AdditionalProperties != nil {
 		if s.AdditionalProperties.Schema != nil {
-			sub, err := marshalSchema(s.AdditionalProperties.Schema)
-			if err != nil {
-				return nil, err
-			}
-			kv("additionalProperties", sub)
+			kv("additionalProperties", marshalSchema(s.AdditionalProperties.Schema))
 		} else {
 			kv("additionalProperties", []byte(strconv.FormatBool(s.AdditionalProperties.Allowed)))
 		}
 	}
 	if s.Items != nil {
-		sub, err := marshalSchema(s.Items)
-		if err != nil {
-			return nil, err
-		}
-		kv("items", sub)
+		kv("items", marshalSchema(s.Items))
 	}
 	if len(s.Enum) > 0 {
-		var eb bytes.Buffer
-		eb.WriteByte('[')
+		enum := make([][]byte, len(s.Enum))
 		for i, e := range s.Enum {
-			if i > 0 {
-				eb.WriteByte(',')
-			}
-			eb.Write(e)
+			enum[i] = e
 		}
-		eb.WriteByte(']')
-		kv("enum", eb.Bytes())
+		kv("enum", joinRaw('[', ']', enum))
 	}
 	if s.HasConst {
 		kv("const", s.Const)
@@ -124,20 +103,11 @@ func marshalSchema(s *Schema) ([]byte, error) {
 		if len(g.v) == 0 {
 			continue
 		}
-		var ab bytes.Buffer
-		ab.WriteByte('[')
+		subs := make([][]byte, len(g.v))
 		for i, a := range g.v {
-			if i > 0 {
-				ab.WriteByte(',')
-			}
-			sub, err := marshalSchema(a)
-			if err != nil {
-				return nil, err
-			}
-			ab.Write(sub)
+			subs[i] = marshalSchema(a)
 		}
-		ab.WriteByte(']')
-		kv(g.k, ab.Bytes())
+		kv(g.k, joinRaw('[', ']', subs))
 	}
 	for _, n := range []struct {
 		k string
@@ -168,7 +138,21 @@ func marshalSchema(s *Schema) ([]byte, error) {
 		kv(m.Key, m.Value)
 	}
 	b.WriteByte('}')
-	return b.Bytes(), nil
+	return b.Bytes()
+}
+
+// joinRaw writes parts between start and end, comma-separated.
+func joinRaw(start, end byte, parts [][]byte) []byte {
+	var b bytes.Buffer
+	b.WriteByte(start)
+	for i, p := range parts {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.Write(p)
+	}
+	b.WriteByte(end)
+	return b.Bytes()
 }
 
 func strictSubset(s *Schema) (*Schema, error) {
