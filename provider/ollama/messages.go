@@ -20,7 +20,7 @@ import (
 // messages are not changed.
 func (c *Client) chatMessages(req core.Request) []api.Message {
 	out := []api.Message{}
-	if sys := systemText(req.System); sys != "" {
+	if sys := provider.SystemText(req.System); sys != "" {
 		out = append(out, api.Message{Role: "system", Content: sys})
 	}
 	history, rep := provider.RepairToolPairing(req.Messages)
@@ -35,17 +35,6 @@ func (c *Client) chatMessages(req core.Request) []api.Message {
 		}
 	}
 	return out
-}
-
-// systemText joins the text blocks of the system prompt with a blank line.
-func systemText(blocks []core.ContentBlock) string {
-	var parts []string
-	for _, blk := range blocks {
-		if t, ok := blk.(core.TextBlock); ok && t.Text != "" {
-			parts = append(parts, t.Text)
-		}
-	}
-	return strings.Join(parts, "\n\n")
 }
 
 // encodeMessage encodes one transcript message. It reports false for a message

@@ -3,7 +3,6 @@ package openrouter
 import (
 	"bytes"
 	"encoding/json"
-	"strings"
 
 	"github.com/agent-fox-dev/agentkit-go/core"
 	"github.com/agent-fox-dev/agentkit-go/provider"
@@ -85,7 +84,7 @@ func (c *client) buildBody(req core.Request) ([]byte, error) {
 		Stream:              true,
 		StreamOptions:       streamOptions{IncludeUsage: true},
 	}
-	if sys := systemText(req.System); sys != "" {
+	if sys := provider.SystemText(req.System); sys != "" {
 		b.Messages = append(b.Messages, bodyMessage{Role: "system", Content: &sys})
 	}
 	for _, part := range []struct {
@@ -131,17 +130,6 @@ func (c *client) buildBody(req core.Request) ([]byte, error) {
 		return nil, err
 	}
 	return bytes.TrimRight(buf.Bytes(), "\n"), nil
-}
-
-// systemText joins the text blocks of the system prompt with a blank line.
-func systemText(blocks []core.ContentBlock) string {
-	var parts []string
-	for _, blk := range blocks {
-		if t, ok := blk.(core.TextBlock); ok && t.Text != "" {
-			parts = append(parts, t.Text)
-		}
-	}
-	return strings.Join(parts, "\n\n")
 }
 
 // completionLimit is max_completion_tokens: the request's bound capped at the

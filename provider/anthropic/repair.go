@@ -5,12 +5,13 @@ import (
 	"strings"
 
 	"github.com/agent-fox-dev/agentkit-go/core"
+	"github.com/agent-fox-dev/agentkit-go/provider"
 )
 
 // SyntheticResultText is the content of a tool result invented by rule 6. It
 // is model-visible, so it is pinned here rather than formatted at the call
 // site.
-const SyntheticResultText = "No result provided"
+const SyntheticResultText = provider.SyntheticResultText
 
 // RepairReport records what a repair pass changed. It is returned rather than
 // logged: a caller diagnosing a 400 needs to know whether the transcript it

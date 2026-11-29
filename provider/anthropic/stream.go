@@ -335,7 +335,7 @@ func vertexAuthNote(status int, dep deployment, env Env) string {
 // AbortText is the one error string that means "the caller stopped this". It
 // is matched by text because it has to survive a round trip through an
 // AssistantMessage's ErrorMessage.
-const AbortText = "Request was aborted"
+const AbortText = provider.AbortText
 
 // ErrStreamTruncated is a stream that ended before message_stop.
 var ErrStreamTruncated = errors.New("agentkit: stream ended before message_stop")

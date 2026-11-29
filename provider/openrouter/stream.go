@@ -10,10 +10,8 @@ import (
 	"github.com/OpenRouterTeam/go-sdk/models/operations"
 
 	"github.com/agent-fox-dev/agentkit-go/core"
+	"github.com/agent-fox-dev/agentkit-go/provider"
 )
-
-// abortText is the ErrorMessage of a turn the caller cancelled.
-const abortText = "Request was aborted"
 
 // Stream sends the request and returns the turn's events. A context that is
 // already done is refused with its error and no channel; every failure after
@@ -43,7 +41,7 @@ func (c *client) run(ctx context.Context, s *core.EventStream, req core.Request,
 			return
 		}
 		if ctx.Err() != nil {
-			d.fail(abortText, core.ErrAborted)
+			d.fail(provider.AbortText, core.ErrAborted)
 			return
 		}
 		if !f.retryable || retries >= c.maxRetries {
@@ -51,7 +49,7 @@ func (c *client) run(ctx context.Context, s *core.EventStream, req core.Request,
 			return
 		}
 		if err := c.sleep(ctx, retryDelay(retries, f.retryAfter, c.now(), rand.Float64)); err != nil {
-			d.fail(abortText, core.ErrAborted)
+			d.fail(provider.AbortText, core.ErrAborted)
 			return
 		}
 		d.reset()
@@ -108,7 +106,7 @@ func (c *client) sendFailure(ctx context.Context, a *attempt, err error) *failur
 // the caller cancelled, otherwise err's text under the package prefix.
 func failureText(caller context.Context, err error) string {
 	if caller.Err() != nil {
-		return abortText
+		return provider.AbortText
 	}
 	if errors.Is(err, ErrStreamTruncated) {
 		return err.Error()
