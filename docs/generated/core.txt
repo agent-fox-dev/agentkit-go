@@ -9,6 +9,10 @@ the root package, which is what keeps anything that needs an *Agent out of core.
 
 CONSTANTS
 
+const AbortedErrorCode = "aborted"
+    AbortedErrorCode is the error code of a tool call cut short because its
+    context ended.
+
 const BlockErrorCode = "blocked_by_policy"
 const MinMaxPendingBytes int64 = 1 << 20
     MinMaxPendingBytes is the floor for StreamOptions.MaxPendingBytes.
@@ -490,6 +494,12 @@ type Model struct {
 }
     Model is a catalog row: what a request to the model may ask for and what it
     costs. Prices are USD per million tokens.
+
+func (m Model) Clone() Model
+    Clone returns m sharing nothing with it: the effort map, the values it
+    points to and the capability bytes are copied. A present-nil effort stays
+    present: it means "explicitly unsupported", which is runtime-identical to
+    absent but survives the copy so a catalog diff can still see it.
 
 type NestedCaller interface {
 	Call(ctx context.Context, calls ...ToolUseBlock) ([]ToolResult, error)
@@ -1002,6 +1012,11 @@ type ToolResult struct {
 	Text string `json:"-"`
 }
     ToolResult is a tool call's output envelope.
+
+func AbortedResult() ToolResult
+    AbortedResult is the result every built-in tool, and the runner, returns
+    for a call cut short because its context ended. The text is visible to the
+    model, so it is defined once.
 
 func CallNested(ctx context.Context, calls ...ToolUseBlock) ([]ToolResult, error)
     CallNested runs calls through the NestedCaller on ctx. With none attached

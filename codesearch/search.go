@@ -4,6 +4,7 @@ package codesearch
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -143,7 +144,7 @@ func chunkFromZoekt(cm zoekt.ChunkMatch, contextLines int) resultChunk {
 		if isMatch || inContext {
 			lines = append(lines, resultLine{
 				lineNo: lineNo,
-				text:   capLineText(text),
+				text:   tools.CapLine(text),
 				match:  isMatch,
 			})
 		}
@@ -223,21 +224,6 @@ func unionChunks(a, b resultChunk) resultChunk {
 		return lines[i].lineNo < lines[j].lineNo
 	})
 	return resultChunk{lines: lines}
-}
-
-// capLineText cuts a line to SearchLineChars runes, appending "…" if truncated.
-func capLineText(s string) string {
-	if len(s) <= tools.SearchLineChars {
-		return s
-	}
-	n := 0
-	for i := range s {
-		if n == tools.SearchLineChars {
-			return s[:i] + "…"
-		}
-		n++
-	}
-	return s
 }
 
 // collectDeclNames collects declaration names for matches that fall on a
@@ -339,12 +325,7 @@ func renderFirstLine(info resultInfo, matched int) string {
 	if len(info.symbolSources) > 0 {
 		var srcParts []string
 		// Sort for deterministic output.
-		var backends []string
-		for b := range info.symbolSources {
-			backends = append(backends, b)
-		}
-		sort.Strings(backends)
-		for _, b := range backends {
+		for _, b := range slices.Sorted(maps.Keys(info.symbolSources)) {
 			srcParts = append(srcParts, fmt.Sprintf("%s: %d", b, info.symbolSources[b]))
 		}
 		parts = append(parts, "symbols: "+strings.Join(srcParts, ", "))

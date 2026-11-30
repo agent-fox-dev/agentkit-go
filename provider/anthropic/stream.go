@@ -288,7 +288,7 @@ func (c *client) run(ctx context.Context, s *core.EventStream, m *core.Model, re
 		d.fail(streamErrorText(caller, ctx, ErrStreamTruncated), ErrStreamTruncated)
 		return
 	}
-	d.finish(m, c.opts.BillingLookup)
+	d.finish()
 }
 
 // vertexAuthNote explains an authentication failure from the Vertex
@@ -335,7 +335,7 @@ func vertexAuthNote(status int, dep deployment, env Env) string {
 // AbortText is the one error string that means "the caller stopped this". It
 // is matched by text because it has to survive a round trip through an
 // AssistantMessage's ErrorMessage.
-const AbortText = "Request was aborted"
+const AbortText = provider.AbortText
 
 // ErrStreamTruncated is a stream that ended before message_stop.
 var ErrStreamTruncated = errors.New("agentkit: stream ended before message_stop")
@@ -416,21 +416,17 @@ type decodeState struct {
 func (d *decodeState) emitStart() { d.s.Push(core.MessageStartEvent{Message: d.partial}) }
 
 func (d *decodeState) event(typ string, data []byte) error {
-	ev := struct {
-		Type string
-		Data []byte
-	}{typ, data}
-	if ev.Type == "ping" || (ev.Type == "" && len(ev.Data) == 0) {
+	if typ == "ping" || (typ == "" && len(data) == 0) {
 		return nil
 	}
 	// Bytes a provider sent are bytes we did not produce. One
 	// linear scan enforces the size, depth and container bounds and rejects
 	// duplicate keys, which is what stops a gateway sending two stop_reasons
 	// and letting last-wins choose which one we act on.
-	if err := wire.Guard(ev.Data, wire.Limits{}); err != nil {
-		return fmt.Errorf("anthropic: %s event: %w", ev.Type, err)
+	if err := wire.Guard(data, wire.Limits{}); err != nil {
+		return fmt.Errorf("anthropic: %s event: %w", typ, err)
 	}
-	if ev.Type == "" {
+	if typ == "" {
 		// No `event:` line. Every Messages payload also names its type in
 		// the JSON, and a gateway that relays data lines without the event
 		// line is a real thing; treating such a stream as a run of pings
@@ -438,16 +434,16 @@ func (d *decodeState) event(typ string, data []byte) error {
 		var probe struct {
 			Type string `json:"type"`
 		}
-		if json.Unmarshal(ev.Data, &probe) != nil || probe.Type == "" || probe.Type == "ping" {
+		if json.Unmarshal(data, &probe) != nil || probe.Type == "" || probe.Type == "ping" {
 			return nil
 		}
-		ev.Type = probe.Type
+		typ = probe.Type
 	}
-	switch ev.Type {
+	switch typ {
 
 	case "error":
 		var we wireError
-		_ = json.Unmarshal(ev.Data, &we)
+		_ = json.Unmarshal(data, &we)
 		msg := we.String()
 		if msg == "" {
 			msg = "anthropic: stream error"
@@ -458,7 +454,7 @@ func (d *decodeState) event(typ string, data []byte) error {
 		var p struct {
 			Message wireResponse `json:"message"`
 		}
-		if err := json.Unmarshal(ev.Data, &p); err != nil {
+		if err := json.Unmarshal(data, &p); err != nil {
 			return fmt.Errorf("anthropic: message_start: %w", err)
 		}
 		d.partial.ResponseID = p.Message.ID
@@ -470,7 +466,7 @@ func (d *decodeState) event(typ string, data []byte) error {
 			Index int             `json:"index"`
 			Block json.RawMessage `json:"content_block"`
 		}
-		if err := json.Unmarshal(ev.Data, &p); err != nil {
+		if err := json.Unmarshal(data, &p); err != nil {
 			return fmt.Errorf("anthropic: content_block_start: %w", err)
 		}
 		acc, err := startFrom(p.Block, false)
@@ -494,7 +490,7 @@ func (d *decodeState) event(typ string, data []byte) error {
 				Signature   string `json:"signature"`
 			} `json:"delta"`
 		}
-		if err := json.Unmarshal(ev.Data, &p); err != nil {
+		if err := json.Unmarshal(data, &p); err != nil {
 			return fmt.Errorf("anthropic: content_block_delta: %w", err)
 		}
 		acc := d.accs[p.Index]
@@ -524,7 +520,7 @@ func (d *decodeState) event(typ string, data []byte) error {
 		var p struct {
 			Index int `json:"index"`
 		}
-		if err := json.Unmarshal(ev.Data, &p); err != nil {
+		if err := json.Unmarshal(data, &p); err != nil {
 			return fmt.Errorf("anthropic: content_block_stop: %w", err)
 		}
 		acc := d.accs[p.Index]
@@ -556,7 +552,7 @@ func (d *decodeState) event(typ string, data []byte) error {
 			} `json:"delta"`
 			Usage wireUsage `json:"usage"`
 		}
-		if err := json.Unmarshal(ev.Data, &p); err != nil {
+		if err := json.Unmarshal(data, &p); err != nil {
 			return fmt.Errorf("anthropic: message_delta: %w", err)
 		}
 		if p.Delta.StopReason != "" {
@@ -577,7 +573,7 @@ func (d *decodeState) event(typ string, data []byte) error {
 }
 
 // finish emits the authoritative phase and ends the stream.
-func (d *decodeState) finish(m *core.Model, lookup func(string) *core.Model) {
+func (d *decodeState) finish() {
 	// Block-end events, in BLOCK ORDER, after the stream has fully ended.
 	// Emitting them from the per-chunk handler produces
 	// duplicate ends and a message end with no usage, because usage arrives
@@ -592,29 +588,36 @@ func (d *decodeState) finish(m *core.Model, lookup func(string) *core.Model) {
 		}
 	}
 
-	final := d.partial
-	final.StopReason = MapStopReason(d.stopRaw)
-	final.RawStopReason = d.stopRaw
-	final.StopDetail = d.stopDetail
-	final.Usage = d.usage
-	final.Usage.BilledModel = ""
-	final.Usage.Requests = 1
-
 	// Bill the model that SERVED the request. Cost is computed
 	// ONCE, here, from the final served name — never accumulated per event.
 	// That is what makes "repriced back" fall out for free when a later event
 	// names the requested model again.
-	d.price(&final, m, lookup)
+	final := d.finalMessage(d.partial.Content)
+	final.StopReason = MapStopReason(d.stopRaw)
+	final.RawStopReason = d.stopRaw
+	final.StopDetail = d.stopDetail
 
 	d.s.Push(core.MessageEndEvent{Message: final})
 	d.s.End(core.StreamResult{Message: &final})
 }
 
-// price bills a message against the model that served it. It is shared by
-// the success and failure paths: a failed turn whose message_start already
-// reported input tokens was billed for them, and a session aggregate that
-// omits it under-reports by exactly the turns that went wrong.
-func (d *decodeState) price(msg *core.AssistantMessage, m *core.Model, lookup func(string) *core.Model) {
+// finalMessage is the partial message with content, its usage for one
+// request, priced. It is shared by the success and failure paths: a failed
+// turn whose message_start already reported input tokens was billed for
+// them, and a session aggregate that omits it under-reports by exactly the
+// turns that went wrong.
+func (d *decodeState) finalMessage(content core.Content) core.AssistantMessage {
+	final := d.partial
+	final.Content = content
+	final.Usage = d.usage
+	final.Usage.Requests = 1
+	price(&final, d.model, d.lookup)
+	return final
+}
+
+// price bills a message against the model that served it, setting its
+// BilledModel and, for reported usage, its cost.
+func price(msg *core.AssistantMessage, m *core.Model, lookup func(string) *core.Model) {
 	billModel, billed := provider.BillingModel(m, msg.ResponseModel, lookup)
 	msg.Usage.BilledModel = billed
 	if msg.Usage.Reported() {
@@ -628,12 +631,7 @@ func (d *decodeState) price(msg *core.AssistantMessage, m *core.Model, lookup fu
 // with a message thrown away — the retry classifier reads the text and session
 // persistence keeps the content, and neither works if the two are separated.
 func (d *decodeState) fail(text string, err error) {
-	final := d.partial
-	final.Content = d.partialContent()
-	final.Usage = d.usage
-	final.Usage.BilledModel = ""
-	final.Usage.Requests = 1
-	d.price(&final, d.model, d.lookup)
+	final := d.finalMessage(d.partialContent())
 	if text == AbortText {
 		final.StopReason = core.StopReasonAborted
 		final.ErrorMessage = text
@@ -701,11 +699,7 @@ func DecodeResponse(m *core.Model, data []byte, lookup func(string) *core.Model)
 	}
 	wr.Usage.Into(&msg.Usage)
 	msg.Usage.Requests = 1
-	billModel, billed := provider.BillingModel(m, wr.Model, lookup)
-	msg.Usage.BilledModel = billed
-	if msg.Usage.Reported() {
-		msg.Usage.SetCost(provider.ComputeCost(billModel, msg.Usage))
-	}
+	price(msg, m, lookup)
 	return msg, nil
 }
 

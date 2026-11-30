@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agent-fox-dev/agentkit-go/internal/proc"
 	"github.com/agent-fox-dev/agentkit-go/wire"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -194,7 +195,7 @@ func (t *commandTransport) Connect(context.Context) (sdk.Connection, error) {
 	// An explicit empty slice, never nil: exec treats a nil Env as "inherit
 	// the parent's", which would hand the child every credential we hold.
 	cmd.Env = append([]string{}, t.env...)
-	setProcessGroup(cmd)
+	proc.SetGroup(cmd)
 
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -233,7 +234,7 @@ func (t *commandTransport) Connect(context.Context) (sdk.Connection, error) {
 		case <-time.After(2 * time.Second):
 			// A server that will not exit on a closed stdin is killed, group
 			// and all; the bounded wait is what stops Close from hanging.
-			killGroup(cmd)
+			proc.KillGroup(cmd)
 			select {
 			case <-exited:
 			case <-time.After(2 * time.Second):

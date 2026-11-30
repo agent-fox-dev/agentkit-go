@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 )
 
 type Type string
@@ -142,20 +143,11 @@ func Object(fields ...Field) *Schema {
 			s.PropertyOrder = append(s.PropertyOrder, f.Name)
 		}
 		s.Properties[f.Name] = f.Schema
-		if f.Required && !contains(s.Required, f.Name) {
+		if f.Required && !slices.Contains(s.Required, f.Name) {
 			s.Required = append(s.Required, f.Name)
 		}
 	}
 	return s
-}
-
-func contains(ss []string, s string) bool {
-	for _, v := range ss {
-		if v == s {
-			return true
-		}
-	}
-	return false
 }
 
 func Prop(name string, s *Schema) Field { return Field{Name: name, Schema: s, Required: true} }
@@ -225,7 +217,7 @@ func (s *Schema) WithExtra(key string, v any) *Schema {
 	return s
 }
 
-func (s *Schema) IsRequired(name string) bool { return contains(s.Required, name) }
+func (s *Schema) IsRequired(name string) bool { return slices.Contains(s.Required, name) }
 
 // PropertyList returns PropertyOrder completed with any property absent from
 // it (appended in sorted order) so a hand-built Schema still marshals
@@ -248,16 +240,8 @@ func (s *Schema) PropertyList() []string {
 			rest = append(rest, k)
 		}
 	}
-	sortStrings(rest)
+	slices.Sort(rest)
 	return append(out, rest...)
-}
-
-func sortStrings(ss []string) {
-	for i := 1; i < len(ss); i++ {
-		for j := i; j > 0 && ss[j] < ss[j-1]; j-- {
-			ss[j], ss[j-1] = ss[j-1], ss[j]
-		}
-	}
 }
 
 // Clone is a full deep copy. It is mandatory rather than convenient: the
@@ -295,7 +279,7 @@ func (s *Schema) Clone() *Schema {
 
 // MarshalJSON emits a fixed keyword order with `properties` written in
 // PropertyList order, then Extra in authored order. Pinned by a golden.
-func (s *Schema) MarshalJSON() ([]byte, error) { return marshalSchema(s) }
+func (s *Schema) MarshalJSON() ([]byte, error) { return marshalSchema(s), nil }
 
 // --- strict subset ---
 

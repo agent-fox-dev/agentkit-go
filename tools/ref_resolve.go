@@ -86,17 +86,7 @@ func resolveSymbolCandidates(st *symbolTable, name, kind, path string) []SymbolM
 				if !matchCandidate(member, d.Name, exactOnly) {
 					continue
 				}
-				res = append(res, SymbolMatch{
-					Path:      rel,
-					Backend:   string(entry.file.Backend),
-					Kind:      string(d.Kind),
-					Name:      d.Name,
-					Container: d.Container,
-					Signature: d.Signature,
-					Exported:  d.Exported,
-					StartLine: d.StartLine,
-					EndLine:   d.EndLine,
-				})
+				res = append(res, symbolMatchOf(rel, entry.file.Backend, d))
 			}
 		}
 		return res

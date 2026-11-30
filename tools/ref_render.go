@@ -60,7 +60,7 @@ func renderReferencesText(name string, res ReferenceResult) string {
 	// Truncation and partial markers on distinct lines at the end.
 	if res.Truncated {
 		b.WriteString("\n")
-		b.WriteString(CapMarker("references", "max_results", clampMaxResults(len(res.Sites)), 100, "narrow with path or kind"))
+		b.WriteString(CapMarker("references", "max_results", clampMaxResults(len(res.Sites)), referenceResultCap, "narrow with path or kind"))
 	}
 	if res.Partial {
 		b.WriteString("\n")

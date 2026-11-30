@@ -15,6 +15,7 @@ import (
 	"github.com/agent-fox-dev/agentkit-go/codesearch"
 	"github.com/agent-fox-dev/agentkit-go/core"
 	"github.com/agent-fox-dev/agentkit-go/guard"
+	"github.com/agent-fox-dev/agentkit-go/internal/pathutil"
 	"github.com/agent-fox-dev/agentkit-go/tools"
 	"github.com/agent-fox-dev/agentkit-go/workspace"
 )
@@ -68,7 +69,7 @@ func (s settings) storeDir(stderr io.Writer) (string, error) {
 	if err != nil {
 		served = s.dir
 	}
-	if rel, err := filepath.Rel(served, resolveExisting(abs)); err == nil && (rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))) {
+	if pathutil.Within(served, pathutil.ResolveExisting(abs)) {
 		return "", &refusal{fmt.Sprintf("agentkit-tools: the index directory %s must be outside the served directory %s", v, s.dir)}
 	}
 	if err := probe(abs); err != nil {
@@ -89,24 +90,6 @@ func probe(dir string) error {
 	}
 	_ = f.Close()
 	return os.Remove(f.Name())
-}
-
-// resolveExisting is abs with the symbolic links of its longest existing
-// prefix resolved, and the rest appended as it is.
-func resolveExisting(abs string) string {
-	rest := ""
-	for p := abs; ; p = filepath.Dir(p) {
-		if _, err := os.Lstat(p); err == nil {
-			if r, err := filepath.EvalSymlinks(p); err == nil {
-				return filepath.Join(r, rest)
-			}
-			return abs
-		}
-		if filepath.Dir(p) == p {
-			return abs
-		}
-		rest = filepath.Join(filepath.Base(p), rest)
-	}
 }
 
 // refusal is a command line the command will not serve: a guard it does not

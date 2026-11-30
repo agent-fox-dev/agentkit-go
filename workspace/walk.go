@@ -6,6 +6,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+
+	"github.com/agent-fox-dev/agentkit-go/internal/pathutil"
 )
 
 // WalkOptions configures Walk.
@@ -61,7 +63,7 @@ func (w *Workspace) walkRoot(sub string) (string, error) {
 		p = filepath.Join(w.root, p)
 	}
 	p = filepath.Clean(p)
-	if !within(w.root, p) {
+	if !pathutil.Within(w.root, p) {
 		return "", fmt.Errorf("%w: %q is outside the workspace root %s"+pathNextStep, ErrPathNotAllowed, sub, w.root)
 	}
 	return p, nil

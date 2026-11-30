@@ -33,10 +33,7 @@ func For(ws *workspace.Workspace, opts Options) ([]core.Tool, error) {
 		orig := t.Execute
 		t.Execute = func(ctx context.Context, in json.RawMessage) core.ToolResult {
 			r := orig(ctx, in)
-			fs.markTableRevalidateAll()
-			if fs.index != nil {
-				fs.index.Invalidate("")
-			}
+			fs.markAllChanged()
 			return r
 		}
 		return t

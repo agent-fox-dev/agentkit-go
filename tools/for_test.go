@@ -101,7 +101,6 @@ func TestChangesInvalidateWhatTheyMayHaveTouched(t *testing.T) {
 	idx := &fakeIndex{}
 	ts := toolSet(t, ws, Options{Index: idx})
 	ft := newFT(ws, Options{Index: idx})
-	ft.getTable()
 	rc := ft.getRefCache()
 	for _, c := range []struct {
 		tool, args string

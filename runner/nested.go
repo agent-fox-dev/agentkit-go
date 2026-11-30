@@ -80,21 +80,10 @@ func (n *nestedCaller) Call(ctx context.Context, calls ...core.ToolUseBlock) ([]
 		return nil, core.ErrTerminated
 	}
 	results := make([]core.ToolResult, len(calls))
-	// A single Sequential tool among the calls demotes the whole group, as
-	// in a direct batch, whether or not that call survives preparation.
-	sequential := false
-	for _, c := range calls {
-		if t, ok := n.tools[c.Name]; ok && t.ExecutionMode == core.Sequential {
-			sequential = true
-		}
-	}
-	type queued struct {
-		i        int
-		call     core.ToolUseBlock
-		tool     core.Tool
-		prepared core.PreparedArguments
-	}
-	var run []queued
+	// queued are the calls that opened on the stream and survived
+	// preparation: those not yet run.
+	var queued []core.ToolUseBlock
+	var run []func()
 	for i, c := range calls {
 		prepared, tool, call, res, ok := n.prepare(ctx, calls, i, c)
 		if !ok {
@@ -105,30 +94,19 @@ func (n *nestedCaller) Call(ctx context.Context, calls ...core.ToolUseBlock) ([]
 			// An interceptor ended the wrapper. The calls already queued
 			// opened on the stream and never ran; they close as aborted,
 			// so every nested call that opened closes exactly once.
-			for _, q := range run {
-				n.closeInline(q.call, abortedResult())
+			for _, q := range queued {
+				n.closeInline(q, abortedResult())
 			}
 			return nil, core.ErrTerminated
 		}
 		if ok {
-			run = append(run, queued{i, call, tool, prepared})
+			queued = append(queued, call)
+			run = append(run, func() { results[i] = n.execute(ctx, call, tool, prepared) })
 		}
 	}
-	if sequential || len(run) <= 1 {
-		for _, q := range run {
-			results[q.i] = n.execute(ctx, q.call, q.tool, q.prepared)
-		}
-	} else {
-		var wg sync.WaitGroup
-		for _, q := range run {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				results[q.i] = n.execute(ctx, q.call, q.tool, q.prepared)
-			}()
-		}
-		wg.Wait()
-	}
+	// A single Sequential tool among the calls demotes the whole group, as
+	// in a direct batch, whether or not that call survives preparation.
+	runAll(len(run) <= 1 || hasSequential(calls, n.tools), run)
 	if n.terminated.Load() {
 		return nil, core.ErrTerminated
 	}
@@ -167,56 +145,35 @@ func (n *nestedCaller) prepare(ctx context.Context, batch []core.ToolUseBlock, i
 			core.ErrResult("invalid_arguments", err.Error()), false
 	}
 
-	var perr error
-	func() {
-		defer func() {
-			if r := recover(); r != nil {
-				perr = fmt.Errorf("argument preparation for %q panicked: %v", c.Name, r)
-				n.env.report(fmt.Errorf("agentkit: panic in PrepareArguments for %q: %v", c.Name, r))
-			}
-		}()
-		prepared, perr = core.PrepareArguments(tool, call)
-	}()
+	prepared, perr := prepareArgs(n.env.report, tool, call)
 	if perr != nil {
 		return prepared, tool, call, core.ErrResult("invalid_arguments", perr.Error()), false
 	}
-
-	if guard := n.env.runner.guard; guard != nil {
-		dec := callBefore(ctx, n.env.report, guard, core.BeforeToolCallContext{
-			ToolName:        call.Name,
-			ToolUseID:       call.ID,
-			ParentToolUseID: n.parentID,
-			ParentToolName:  n.parentName,
-			Tool:            tool,
-			Arguments:       prepared.Args,
-			RawInput:        call.Input,
-			Assistant:       n.env.assistant,
-			Batch:           batch,
-			Index:           i,
-			TurnCount:       n.env.turnCount,
-		})
-		if dec.Block {
-			// A block is a result the wrapper can read and react to, not an
-			// error that aborts it. A block that also votes to terminate ends
-			// the wrapper: the interceptor is the embedder's authority, and the
-			// wrapper must not carry on.
-			if dec.Terminate {
-				n.terminated.Store(true)
-			}
-			reason := dec.Reason
-			if reason == "" {
-				reason = "blocked by policy"
-			}
-			return prepared, tool, call, core.ErrResult(core.BlockErrorCode, reason), false
+	prepared, stop := authorize(ctx, n.env.report, n.env.runner.guard, core.BeforeToolCallContext{
+		ToolName:        call.Name,
+		ToolUseID:       call.ID,
+		ParentToolUseID: n.parentID,
+		ParentToolName:  n.parentName,
+		Tool:            tool,
+		Arguments:       prepared.Args,
+		RawInput:        call.Input,
+		Assistant:       n.env.assistant,
+		Batch:           batch,
+		Index:           i,
+		TurnCount:       n.env.turnCount,
+	}, prepared)
+	if stop != nil {
+		// A block is a result the wrapper can read and react to, not an
+		// error that aborts it. A block that also votes to terminate ends
+		// the wrapper: the interceptor is the embedder's authority, and the
+		// wrapper must not carry on. The vote is the wrapper's, not the
+		// result's.
+		res := *stop
+		if res.Terminate {
+			n.terminated.Store(true)
+			res.Terminate = false
 		}
-		if dec.Arguments != nil {
-			next, err := prepared.TryWithArgs(dec.Arguments)
-			if err != nil {
-				return prepared, tool, call, core.ErrResult("invalid_arguments",
-					"BeforeToolCall returned arguments that are not JSON: "+err.Error()), false
-			}
-			prepared = next
-		}
+		return prepared, tool, call, res, false
 	}
 	return prepared, tool, call, core.ToolResult{}, true
 }

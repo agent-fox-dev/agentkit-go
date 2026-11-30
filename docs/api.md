@@ -200,13 +200,14 @@ package, and so links no model provider's SDK.
 | `openrouter.New` | `New(m core.Model, opts Options) (core.ProviderClient, error)`: fails with `ErrNoAPIKey` before any request |
 | `ollama.New` | `New(m core.Model, opts Options) (*Client, error)`: fails with `ErrInvalidHost` before any request |
 | `core.ProviderClient` | `Stream(ctx, Request) (<-chan StreamEvent, error)`: implement it to add a provider |
+| `core.Model` | a catalog row: `ID`, `ContextWindow`, `MaxOutputTokens`, the four per-million prices, `ThinkingKind`, `Efforts`, `Compat`; `Clone()` returns a deep copy that shares nothing with it |
 
 ### Shared vocabulary
 
 | Identifier | Shape |
 |---|---|
 | `core.Tool` | `Name`, `Description`, `InputSchema`, `OutputSchema`, `ReachableTools`, `Terminating`, `Handler` or `Execute`, `Label`, `Builtin`, `ExecutionMode`, `PrepareArguments`, `PromptGuidelines` |
-| `core.ToolResult` | `OK`, `Data`, `Error`, `Detail`, `Terminate`, `Metadata`, `Blocks`, `Text`; `LLMText()`; built with `core.OKResult` and `core.ErrResult` |
+| `core.ToolResult` | `OK`, `Data`, `Error`, `Detail`, `Terminate`, `Metadata`, `Blocks`, `Text`; `LLMText()`; built with `core.OKResult` and `core.ErrResult`; `core.AbortedResult()` (code `core.AbortedErrorCode`) is the result for a call whose context ended |
 | `core.BeforeToolCall` | `func(ctx, BeforeToolCallContext) BeforeToolCallDecision` (`Block`, `Terminate`, `Reason`, `Arguments`) |
 | `core.AfterToolCall` | `func(ctx, AfterToolCallContext) AfterToolCallDecision` (`Terminate *bool`) |
 | `core.RunResult` | `Messages`, `StopReason`, `LastReason`, `Usage`, `TurnCount`, `Error`; `FinalText()` |

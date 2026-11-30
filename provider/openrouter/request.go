@@ -3,10 +3,10 @@ package openrouter
 import (
 	"bytes"
 	"encoding/json"
-	"strings"
 
 	"github.com/agent-fox-dev/agentkit-go/core"
 	"github.com/agent-fox-dev/agentkit-go/provider"
+	"github.com/agent-fox-dev/agentkit-go/schema"
 )
 
 // chatBody is the request body: OpenRouter's Chat Completions request, written
@@ -69,6 +69,14 @@ type bodyToolSchema struct {
 // emptyParameters declares a tool that has no schema.
 const emptyParameters = `{"type":"object","properties":{}}`
 
+// toolParameters encodes a tool's input schema as its function parameters.
+func toolParameters(s *schema.Schema) (json.RawMessage, error) {
+	if s == nil {
+		return json.RawMessage(emptyParameters), nil
+	}
+	return s.MarshalJSON()
+}
+
 // buildBody encodes the request. The prefix and the history are repaired first
 // (provider.RepairToolPairing) so that every tool call has a result; each part
 // the repair changed is reported through Options.Warnf.
@@ -85,7 +93,7 @@ func (c *client) buildBody(req core.Request) ([]byte, error) {
 		Stream:              true,
 		StreamOptions:       streamOptions{IncludeUsage: true},
 	}
-	if sys := systemText(req.System); sys != "" {
+	if sys := provider.SystemText(req.System); sys != "" {
 		b.Messages = append(b.Messages, bodyMessage{Role: "system", Content: &sys})
 	}
 	for _, part := range []struct {
@@ -102,17 +110,13 @@ func (c *client) buildBody(req core.Request) ([]byte, error) {
 			}
 		}
 	}
-	for _, t := range req.Tools {
-		params := json.RawMessage(emptyParameters)
-		if t.InputSchema != nil {
-			raw, err := t.InputSchema.MarshalJSON()
-			if err != nil {
-				return nil, err
-			}
-			params = raw
-		}
+	params, _, err := c.tools.SyncWith(req.Tools, toolParameters)
+	if err != nil {
+		return nil, err
+	}
+	for i, t := range req.Tools {
 		b.Tools = append(b.Tools, bodyTool{Type: "function", Function: bodyToolSchema{
-			Name: t.Name, Description: t.Description, Parameters: params,
+			Name: t.Name, Description: t.Description, Parameters: params[i],
 		}})
 	}
 	switch req.ToolChoice {
@@ -131,17 +135,6 @@ func (c *client) buildBody(req core.Request) ([]byte, error) {
 		return nil, err
 	}
 	return bytes.TrimRight(buf.Bytes(), "\n"), nil
-}
-
-// systemText joins the text blocks of the system prompt with a blank line.
-func systemText(blocks []core.ContentBlock) string {
-	var parts []string
-	for _, blk := range blocks {
-		if t, ok := blk.(core.TextBlock); ok && t.Text != "" {
-			parts = append(parts, t.Text)
-		}
-	}
-	return strings.Join(parts, "\n\n")
 }
 
 // completionLimit is max_completion_tokens: the request's bound capped at the

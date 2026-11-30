@@ -54,14 +54,7 @@ func AllowAll(context.Context, core.BeforeToolCallContext) core.BeforeToolCallDe
 }
 
 // IsShellTool reports whether name is one of ShellToolNames.
-func IsShellTool(name string) bool {
-	for _, n := range ShellToolNames {
-		if n == name {
-			return true
-		}
-	}
-	return false
-}
+func IsShellTool(name string) bool { return slices.Contains(ShellToolNames, name) }
 
 // Decision is Check's verdict on one command.
 type Decision struct {

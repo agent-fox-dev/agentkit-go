@@ -4,8 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -73,15 +73,13 @@ func (r *Runner) RunTurn(ctx context.Context, emit func(core.Event), assistant *
 	report := func(err error) { emit(core.ErrorEvent{Message: err.Error(), Err: err}) }
 	byName := r.byName
 
-	// started marks calls whose ToolExecutionStartEvent has been emitted, so
-	// the abort path can open the calls the prepare loop never reached and
-	// every call closes exactly once.
-	started := make([]bool, len(calls))
-
 	n := len(calls)
+	// reached counts the calls whose ToolExecutionStartEvent the prepare loop
+	// emitted, so the abort path can open the calls it never reached and every
+	// call closes exactly once.
+	reached := n
 	msgs := make([]core.ToolResultMessage, n)
 	results := make([]core.ToolResult, n)
-	votes := make([]bool, n)
 	// filled marks the slots that hold a result. A call's id cannot: a
 	// provider may send an empty one.
 	filled := make([]bool, n)
@@ -107,7 +105,7 @@ func (r *Runner) RunTurn(ctx context.Context, emit func(core.Event), assistant *
 	// waits for an end that will not come. res.Terminate is the call's vote.
 	finalizeInline := func(i int, c core.ToolUseBlock, res core.ToolResult) {
 		m := toolResultMessage(c, res)
-		msgs[i], results[i], votes[i], filled[i] = m, res, res.Terminate, true
+		msgs[i], results[i], filled[i] = m, res, true
 		emit(core.ToolExecutionEndEvent{ToolUseID: m.ToolUseID, Name: m.ToolName, IsError: m.IsError})
 		emit(core.ToolResultEvent{Message: m})
 	}
@@ -118,6 +116,7 @@ func (r *Runner) RunTurn(ctx context.Context, emit func(core.Event), assistant *
 		// single decision below, and the ones never reached are closed there
 		// as aborted.
 		if ctx.Err() != nil {
+			reached = i
 			break
 		}
 
@@ -132,7 +131,6 @@ func (r *Runner) RunTurn(ctx context.Context, emit func(core.Event), assistant *
 		// and a call finalized inline (blocked, invalid) or aborted before its
 		// handler ran must still have opened.
 		emit(core.ToolExecutionStartEvent{ToolUseID: c.ID, Name: c.Name})
-		started[i] = true
 
 		tool, known := byName[c.Name]
 		if !known {
@@ -140,67 +138,31 @@ func (r *Runner) RunTurn(ctx context.Context, emit func(core.Event), assistant *
 			continue
 		}
 
-		// Argument preparation — the per-tool shim included — runs inside a
-		// panic-recover boundary. Tool.PrepareArguments is user code; a panic
-		// in it is an invalid-arguments result, not a crashed process.
-		var (
-			prepared core.PreparedArguments
-			perr     error
-		)
-		func() {
-			defer func() {
-				if rec := recover(); rec != nil {
-					perr = fmt.Errorf("argument preparation for %q panicked: %v", c.Name, rec)
-					report(fmt.Errorf("agentkit: panic in PrepareArguments for %q: %v", c.Name, rec))
-				}
-			}()
-			prepared, perr = core.PrepareArguments(tool, c)
-		}()
+		prepared, perr := prepareArgs(report, tool, c)
 		if perr != nil {
 			// The error text re-serializes the model's OWN key order, so the
 			// message is self-correcting.
 			finalizeInline(i, c, core.ErrResult("invalid_arguments", perr.Error()))
 			continue
 		}
-
-		if r.guard != nil {
-			dec := callBefore(ctx, report, r.guard, core.BeforeToolCallContext{
-				ToolName:  c.Name,
-				ToolUseID: c.ID,
-				Tool:      tool,
-				Arguments: prepared.Args,
-				RawInput:  c.Input,
-				Assistant: assistant,
-				Batch:     calls,
-				Index:     i,
-				TurnCount: turnCount,
-			})
-			if dec.Block {
-				reason := dec.Reason
-				if reason == "" {
-					reason = "blocked by policy"
-				}
-				// A blocked call casts no vote of its own: its tool never ran.
-				// The Guard may vote instead, with Terminate beside Block —
-				// what lets a permission denial end the run rather than loop
-				// the model into retrying, as it does for a nested call.
-				blocked := core.ErrResult(core.BlockErrorCode, reason)
-				blocked.Terminate = dec.Terminate
-				finalizeInline(i, c, blocked)
-				continue
-			}
-			if dec.Arguments != nil {
-				// The interceptor may widen as well as narrow.
-				// Arguments it returns that JSON cannot carry fail this call
-				// alone, as any other invalid arguments do.
-				next, err := prepared.TryWithArgs(dec.Arguments)
-				if err != nil {
-					finalizeInline(i, c, core.ErrResult("invalid_arguments",
-						"BeforeToolCall returned arguments that are not JSON: "+err.Error()))
-					continue
-				}
-				prepared = next
-			}
+		prepared, stop := authorize(ctx, report, r.guard, core.BeforeToolCallContext{
+			ToolName:  c.Name,
+			ToolUseID: c.ID,
+			Tool:      tool,
+			Arguments: prepared.Args,
+			RawInput:  c.Input,
+			Assistant: assistant,
+			Batch:     calls,
+			Index:     i,
+			TurnCount: turnCount,
+		}, prepared)
+		if stop != nil {
+			// A blocked call casts no vote of its own: its tool never ran.
+			// The Guard may vote instead, with Terminate beside Block —
+			// what lets a permission denial end the run rather than loop
+			// the model into retrying, as it does for a nested call.
+			finalizeInline(i, c, *stop)
+			continue
 		}
 
 		thunks = append(thunks, func() {
@@ -246,7 +208,7 @@ func (r *Runner) RunTurn(ctx context.Context, emit func(core.Event), assistant *
 						out.Terminate = *dec.Terminate
 					}
 				}
-				msgs[i], results[i], votes[i], filled[i] = msg, out, out.Terminate, true
+				msgs[i], results[i], filled[i] = msg, out, true
 				emit(core.ToolExecutionEndEvent{
 					ToolUseID: c.ID, Name: c.Name, IsError: msg.IsError,
 					ElapsedMS: time.Since(start).Milliseconds(),
@@ -275,46 +237,21 @@ func (r *Runner) RunTurn(ctx context.Context, emit func(core.Event), assistant *
 			}
 			// A call the prepare loop never reached still opens, so it can
 			// close.
-			if !started[i] {
+			if i >= reached {
 				emit(core.ToolExecutionStartEvent{ToolUseID: c.ID, Name: c.Name})
-				started[i] = true
 			}
 			finalizeInline(i, c, abortedResult())
 		}
 		// No handler ran, so no tool voted: an aborted batch does not end
 		// the run on a tool's say-so. A Guard's own vote, cast in prepare,
 		// stands.
-		return Outcome{Messages: msgs, Results: results, Terminate: slices.Contains(votes, true)}
+		return Outcome{Messages: msgs, Results: results, Terminate: anyTerminates(results)}
 	}
 
-	sequential := len(thunks) <= 1
-	if !sequential {
-		// A single Sequential tool anywhere in the batch demotes the WHOLE
-		// batch. Tools with process-wide or workspace-wide
-		// side effects ship as Sequential.
-		for _, c := range calls {
-			if t, ok := byName[c.Name]; ok && t.ExecutionMode == core.Sequential {
-				sequential = true
-				break
-			}
-		}
-	}
-
-	if sequential {
-		for _, th := range thunks {
-			th()
-		}
-	} else {
-		var wg sync.WaitGroup
-		for _, th := range thunks {
-			wg.Add(1)
-			go func(f func()) {
-				defer wg.Done()
-				f()
-			}(th)
-		}
-		wg.Wait()
-	}
+	// A single Sequential tool anywhere in the batch demotes the WHOLE
+	// batch. Tools with process-wide or workspace-wide side effects ship as
+	// Sequential.
+	runAll(len(thunks) <= 1 || hasSequential(calls, byName), thunks)
 
 	// Every call in the batch produced a result — a handler error, a panic, an
 	// interceptor block, a validation failure and an abort all become a result
@@ -327,7 +264,85 @@ func (r *Runner) RunTurn(ctx context.Context, emit func(core.Event), assistant *
 			msgs[i], results[i] = toolResultMessage(c, res), res
 		}
 	}
-	return Outcome{Messages: msgs, Results: results, Terminate: slices.Contains(votes, true)}
+	return Outcome{Messages: msgs, Results: results, Terminate: anyTerminates(results)}
+}
+
+// anyTerminates is a batch's termination vote: whether any of its results
+// voted Terminate.
+func anyTerminates(results []core.ToolResult) bool {
+	return slices.ContainsFunc(results, func(r core.ToolResult) bool { return r.Terminate })
+}
+
+// hasSequential reports whether any of calls is to a Sequential tool, which
+// demotes the whole group to running its handlers in call order.
+func hasSequential(calls []core.ToolUseBlock, tools map[string]core.Tool) bool {
+	return slices.ContainsFunc(calls, func(c core.ToolUseBlock) bool {
+		t, ok := tools[c.Name]
+		return ok && t.ExecutionMode == core.Sequential
+	})
+}
+
+// runAll runs fs in order when sequential, else concurrently, one goroutine
+// each, joined by a WaitGroup — never errgroup, which returns the first error
+// and cancels the siblings, when every call needs a result.
+func runAll(sequential bool, fs []func()) {
+	if sequential {
+		for _, f := range fs {
+			f()
+		}
+		return
+	}
+	var wg sync.WaitGroup
+	for _, f := range fs {
+		wg.Go(f)
+	}
+	wg.Wait()
+}
+
+// prepareArgs prepares a call's arguments — the per-tool shim included —
+// inside a panic-recover boundary. Tool.PrepareArguments is user code; a
+// panic in it is an invalid-arguments error, not a crashed process.
+func prepareArgs(report func(error), tool core.Tool, call core.ToolUseBlock) (prepared core.PreparedArguments, err error) {
+	defer func() {
+		if rec := recover(); rec != nil {
+			err = fmt.Errorf("argument preparation for %q panicked: %v", call.Name, rec)
+			report(fmt.Errorf("agentkit: panic in PrepareArguments for %q: %v", call.Name, rec))
+		}
+	}()
+	return core.PrepareArguments(tool, call)
+}
+
+// authorize runs the guard, when there is one, over a prepared call. It
+// returns the arguments the call runs with, or the result that ends the call
+// here: a block, which carries the guard's vote to terminate beside it, or
+// arguments the guard returned that JSON cannot carry, which fail this call
+// alone, as any other invalid arguments do.
+func authorize(ctx context.Context, report func(error), guard core.BeforeToolCall, in core.BeforeToolCallContext,
+	prepared core.PreparedArguments) (core.PreparedArguments, *core.ToolResult) {
+	if guard == nil {
+		return prepared, nil
+	}
+	dec := callBefore(ctx, report, guard, in)
+	if dec.Block {
+		reason := dec.Reason
+		if reason == "" {
+			reason = "blocked by policy"
+		}
+		blocked := core.ErrResult(core.BlockErrorCode, reason)
+		blocked.Terminate = dec.Terminate
+		return prepared, &blocked
+	}
+	if dec.Arguments != nil {
+		// The interceptor may widen as well as narrow.
+		next, err := prepared.TryWithArgs(dec.Arguments)
+		if err != nil {
+			res := core.ErrResult("invalid_arguments",
+				"BeforeToolCall returned arguments that are not JSON: "+err.Error())
+			return prepared, &res
+		}
+		prepared = next
+	}
+	return prepared, nil
 }
 
 // invokeHandler calls the tool, converting every failure mode into a result.
@@ -419,7 +434,7 @@ func toolResultMessage(c core.ToolUseBlock, r core.ToolResult) core.ToolResultMe
 // batch, or the nested group it belonged to, was aborted. Such a call still
 // gets its events and a result, so the transcript stays well-formed and
 // resumable.
-func abortedResult() core.ToolResult { return core.ErrResult("aborted", "Operation aborted") }
+func abortedResult() core.ToolResult { return core.AbortedResult() }
 
 // maxListedTools bounds the tool names an unknown-tool result lists, so a run
 // with hundreds of tools does not answer one wrong call with a page of names.
@@ -432,11 +447,7 @@ func unknownToolMessage(name string, available map[string]core.Tool) string {
 	if len(available) == 0 {
 		return msg + "; no tools are available"
 	}
-	names := make([]string, 0, len(available))
-	for n := range available {
-		names = append(names, n)
-	}
-	sort.Strings(names)
+	names := slices.Sorted(maps.Keys(available))
 	more := ""
 	if len(names) > maxListedTools {
 		more = fmt.Sprintf(" (and %d more)", len(names)-maxListedTools)

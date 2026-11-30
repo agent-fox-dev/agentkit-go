@@ -58,12 +58,6 @@ func nettedUsage(u *components.ChatUsage) core.Usage {
 	return out
 }
 
-// priced reports whether any of the model's prices is non-zero.
-func priced(m *core.Model) bool {
-	return m.InputCostPerMillion != 0 || m.OutputCostPerMillion != 0 ||
-		m.CacheReadCostPerMillion != 0 || m.CacheWriteCostPerMillion != 0
-}
-
 // finalUsage is the usage of the turn: what the response reported, netted;
 // the one request, whatever the number of attempts; the model that served it
 // when that is not the one asked for; and the cost. The cost is the one the
@@ -75,7 +69,7 @@ func (d *decodeState) finalUsage() core.Usage {
 	u.Requests = 1
 	billModel, billed := provider.BillingModel(&d.model, d.responseModel, nil)
 	u.BilledModel = billed
-	if !u.Has(core.UsageCostUSD) && u.Reported() && priced(billModel) {
+	if !u.Has(core.UsageCostUSD) && u.Reported() && provider.HasPrice(billModel) {
 		u.SetCost(provider.ComputeCost(billModel, u))
 	}
 	return u

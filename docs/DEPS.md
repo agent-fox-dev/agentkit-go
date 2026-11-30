@@ -279,7 +279,7 @@ each grammar. Each grammar adds to the binary size.
 ## `github.com/bmatcuk/doublestar/v4`
 
 **Used by.** `tools/glob.go` (`find_files`) and `workspace/glob.go` (the ignore engine, which keeps
-its own error-tolerant wrapper because `workspace` imports nothing of the module).
+its own error-tolerant wrapper because `workspace` imports nothing of the module but the leaf `internal/pathutil`).
 
 **Version.** `v4.10.2`.
 

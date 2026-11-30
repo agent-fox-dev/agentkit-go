@@ -3,7 +3,6 @@ package openrouter
 import (
 	"errors"
 	"net/http"
-	"os"
 	"time"
 
 	"github.com/agent-fox-dev/agentkit-go/core"
@@ -54,23 +53,4 @@ type Options struct {
 	// Warnf receives a warning about a repair the provider made or an input it
 	// could not use. Nil discards warnings.
 	Warnf func(format string, args ...any)
-}
-
-// env resolves the variables the provider reads: Options.Env first, then
-// Options.Getenv (the process environment when nil). An empty value is unset.
-type env struct {
-	set    map[string]string
-	getenv func(string) string
-}
-
-// lookup returns the value of name, or "" when it is unset or empty. It is
-// only ever called with APIKeyVar and BaseURLVar.
-func (e env) lookup(name string) string {
-	if v := e.set[name]; v != "" {
-		return v
-	}
-	if e.getenv != nil {
-		return e.getenv(name)
-	}
-	return os.Getenv(name)
 }

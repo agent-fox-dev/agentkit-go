@@ -5,12 +5,13 @@ import (
 	"strings"
 
 	"github.com/agent-fox-dev/agentkit-go/core"
+	"github.com/agent-fox-dev/agentkit-go/provider"
 )
 
 // SyntheticResultText is the content of a tool result invented by rule 6. It
 // is model-visible, so it is pinned here rather than formatted at the call
 // site.
-const SyntheticResultText = "No result provided"
+const SyntheticResultText = provider.SyntheticResultText
 
 // RepairReport records what a repair pass changed. It is returned rather than
 // logged: a caller diagnosing a 400 needs to know whether the transcript it
@@ -128,7 +129,7 @@ func RepairTranscript(in core.Messages, t Target) (core.Messages, RepairReport) 
 			}
 			// Rule 1.
 			same := v.Model == t.Model
-			c := repairAssistantContent(v.Content, same, t, &rep)
+			c := repairAssistantContent(v.Content, same, &rep)
 			v.Content = c
 			for _, b := range c {
 				if tu, ok := b.(core.ToolUseBlock); ok {
@@ -175,7 +176,7 @@ func RepairTranscript(in core.Messages, t Target) (core.Messages, RepairReport) 
 }
 
 // repairAssistantContent applies rules 3 and 4 to one message's content.
-func repairAssistantContent(c core.Content, sameModel bool, t Target, rep *RepairReport) core.Content {
+func repairAssistantContent(c core.Content, sameModel bool, rep *RepairReport) core.Content {
 	out := make(core.Content, 0, len(c))
 	for _, b := range c {
 		switch v := b.(type) {
