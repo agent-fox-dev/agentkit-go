@@ -5,6 +5,7 @@ package codesearch
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -37,10 +38,12 @@ type overlayState struct {
 // that still exist on disk. It returns the overlay state or nil if no dirty
 // files are searchable.
 func (idx *Index) buildOverlayShard(ctx context.Context, dirtySet map[string]bool) (*overlayState, error) {
-	// Collect dirty files that still exist and are not gone.
+	// Collect dirty files that still exist and are not gone. Each is read
+	// once: the same bytes are checked, outlined and indexed.
 	type fileEntry struct {
-		rel string
-		abs string
+		rel     string
+		abs     string
+		content []byte
 	}
 	var files []fileEntry
 	var check skipCheck
@@ -66,12 +69,12 @@ func (idx *Index) buildOverlayShard(ctx context.Context, dirtySet map[string]boo
 		if err != nil || check.reason(content) != "" {
 			continue
 		}
-		files = append(files, fileEntry{rel: rel, abs: abs})
+		files = append(files, fileEntry{rel: rel, abs: abs, content: content})
 	}
 
 	if len(files) == 0 {
 		return &overlayState{
-			dirtySet:     copyStringBoolMap(dirtySet),
+			dirtySet:     maps.Clone(dirtySet),
 			outlineFiles: make(map[string]outline.File),
 		}, nil
 	}
@@ -81,7 +84,7 @@ func (idx *Index) buildOverlayShard(ctx context.Context, dirtySet map[string]boo
 
 	srcs := make([]outline.Source, len(files))
 	for i, fe := range files {
-		srcs[i] = outline.Source{Abs: fe.abs}
+		srcs[i] = outline.Source{Abs: fe.abs, Src: fe.content}
 	}
 
 	outFiles, err := outline.OutlineMany(ctx, srcs, outlineOpts)
@@ -142,11 +145,7 @@ func (idx *Index) buildOverlayShard(ctx context.Context, dirtySet map[string]boo
 	}
 
 	for _, fe := range files {
-		content, err := os.ReadFile(fe.abs)
-		if err != nil {
-			continue
-		}
-
+		content := fe.content
 		doc := zoektindex.Document{
 			Name:     fe.rel,
 			Content:  content,
@@ -174,7 +173,7 @@ func (idx *Index) buildOverlayShard(ctx context.Context, dirtySet map[string]boo
 	}
 
 	return &overlayState{
-		dirtySet:     copyStringBoolMap(dirtySet),
+		dirtySet:     maps.Clone(dirtySet),
 		dir:          overlayDir,
 		runDir:       runDir,
 		outlineFiles: outlineResults,
@@ -262,26 +261,4 @@ func cleanupOverlay(ov *overlayState) {
 	if ov != nil && ov.dir != "" {
 		os.RemoveAll(ov.dir)
 	}
-}
-
-// copyStringBoolMap returns a copy of a map[string]bool.
-func copyStringBoolMap(m map[string]bool) map[string]bool {
-	out := make(map[string]bool, len(m))
-	for k, v := range m {
-		out[k] = v
-	}
-	return out
-}
-
-// dirtySetEqual returns true if two dirty sets are identical.
-func dirtySetEqual(a, b map[string]bool) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for k := range a {
-		if !b[k] {
-			return false
-		}
-	}
-	return true
 }

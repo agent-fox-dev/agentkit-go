@@ -3,6 +3,11 @@ package provider // import "github.com/agent-fox-dev/agentkit-go/provider"
 
 CONSTANTS
 
+const AbortText = "Request was aborted"
+    AbortText is the ErrorMessage of a turn the caller cancelled, the same on
+    every wire. It is matched by text because it has to survive a round trip
+    through an AssistantMessage's ErrorMessage.
+
 const SyntheticResultText = "No result provided"
     SyntheticResultText is the content of the tool result RepairToolPairing
     invents for a call nothing answered. It is model-visible, so it is pinned
@@ -52,6 +57,14 @@ func ComputeCost(m *core.Model, u core.Usage) float64
         CacheWrite1hTokens is a SUBSET of CacheWriteTokens, so the 5-minute
         portion is the difference. Treating them as separate addends
         double-counts every 1h write.
+
+func HasPrice(m *core.Model) bool
+    HasPrice reports whether any of the model's prices is non-zero. A nil model
+    has none.
+
+func SystemText(blocks []core.ContentBlock) string
+    SystemText joins the non-empty text blocks of a system prompt with a blank
+    line, for a wire that carries the system prompt as one string.
 
 func ToolResultText(v core.ToolResultMessage) string
     ToolResultText renders a tool result as the single string a wire with no

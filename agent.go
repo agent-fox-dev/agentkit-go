@@ -189,7 +189,7 @@ func New(cfg Config) (*Agent, error) {
 // so changing its Model does not change the agent's own row.
 func (a *Agent) Resolution() Resolution {
 	r := a.res
-	r.Model = cloneModel(r.Model)
+	r.Model = r.Model.Clone()
 	return r
 }
 

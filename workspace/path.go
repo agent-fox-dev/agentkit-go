@@ -7,6 +7,8 @@ import (
 	"os/user"
 	"path/filepath"
 	"strings"
+
+	"github.com/agent-fox-dev/agentkit-go/internal/pathutil"
 )
 
 // pathNextStep ends every path_not_allowed message, so the model that reads one
@@ -46,7 +48,7 @@ func (w *Workspace) Resolve(p string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if !within(w.Root(), resolved) {
+	if !pathutil.Within(w.Root(), resolved) {
 		return "", fmt.Errorf("%w: %s resolves outside the workspace root %s"+pathNextStep,
 			ErrPathNotAllowed, p, w.Root())
 	}
@@ -118,7 +120,7 @@ func (w *Workspace) CheckWriteTarget(abs string) error {
 	if err != nil {
 		return err
 	}
-	if within(w.Root(), resolved) {
+	if pathutil.Within(w.Root(), resolved) {
 		return nil
 	}
 	if fi, lerr := os.Lstat(abs); lerr == nil && fi.Mode()&os.ModeSymlink != 0 {
@@ -127,20 +129,6 @@ func (w *Workspace) CheckWriteTarget(abs string) error {
 	}
 	return fmt.Errorf("%w: %s now resolves to %s, outside the workspace root %s"+pathNextStep,
 		ErrPathNotAllowed, w.Rel(abs), resolved, w.Root())
-}
-
-// within reports whether target is root or is inside it. It compares path
-// SEGMENTS, never string prefixes: a prefix test says /work/space is inside
-// /work/s.
-func within(root, target string) bool {
-	rel, err := filepath.Rel(root, target)
-	if err != nil {
-		return false
-	}
-	if rel == "." {
-		return true
-	}
-	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 // Normalize applies the pre-canonicalization rewrites.

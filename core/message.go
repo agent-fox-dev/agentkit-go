@@ -204,7 +204,7 @@ type ToolUseBlock struct {
 // or whitespace-only raw yields {}.
 func NewToolUse(id, name string, raw json.RawMessage) (ToolUseBlock, error) {
 	b := ToolUseBlock{ID: id, Name: name}
-	trimmed := trimSpace(raw)
+	trimmed := bytes.Trim(raw, jsonSpace)
 	if len(trimmed) == 0 {
 		b.Input = json.RawMessage("{}")
 		return b, nil
@@ -240,18 +240,8 @@ func decodeObject(raw []byte) (map[string]any, error) {
 	return m, nil
 }
 
-func trimSpace(b []byte) []byte {
-	i, j := 0, len(b)
-	for i < j && isSpace(b[i]) {
-		i++
-	}
-	for j > i && isSpace(b[j-1]) {
-		j--
-	}
-	return b[i:j]
-}
-
-func isSpace(c byte) bool { return c == ' ' || c == '\t' || c == '\n' || c == '\r' }
+// jsonSpace is the whitespace JSON allows between tokens.
+const jsonSpace = " \t\n\r"
 
 // InputMap decodes lazily for handler and interceptor convenience. The result
 // is NEVER re-encoded back into a request.

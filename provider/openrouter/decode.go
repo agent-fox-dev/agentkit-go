@@ -10,6 +10,7 @@ import (
 	"github.com/OpenRouterTeam/go-sdk/models/components"
 
 	"github.com/agent-fox-dev/agentkit-go/core"
+	"github.com/agent-fox-dev/agentkit-go/provider"
 )
 
 type blockKind int
@@ -378,7 +379,7 @@ func (d *decodeState) fail(text string, err error) {
 	final.ResponseID = d.responseID
 	final.ResponseModel = d.responseModel
 	final.Usage = d.finalUsage()
-	if text == abortText {
+	if text == provider.AbortText {
 		final.StopReason = core.StopReasonAborted
 		final.ErrorMessage = text
 		d.s.Push(core.MessageEndEvent{Message: final})

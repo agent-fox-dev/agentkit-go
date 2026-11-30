@@ -18,6 +18,8 @@ import (
 	"os"
 	"runtime/debug"
 	"strings"
+
+	"github.com/agent-fox-dev/agentkit-go/internal/buildver"
 )
 
 func main() {
@@ -100,30 +102,6 @@ func buildInfo() *debug.BuildInfo {
 	return bi
 }
 
-// versionFrom is the version of this module that bi records: the main
-// module's, when the binary is built from this module, otherwise the
-// dependency's, or its replacement's when it is replaced. It is "(devel)" when
-// there is none.
-func versionFrom(bi *debug.BuildInfo) string {
-	if bi == nil {
-		return "(devel)"
-	}
-	v := ""
-	if bi.Main.Path == selfPath {
-		v = bi.Main.Version
-	} else {
-		for _, d := range bi.Deps {
-			if d.Path != selfPath {
-				continue
-			}
-			v = d.Version
-			if d.Replace != nil {
-				v = d.Replace.Version
-			}
-		}
-	}
-	if v == "" {
-		return "(devel)"
-	}
-	return v
-}
+// versionFrom is the version of this module that bi records; see
+// buildver.Version.
+func versionFrom(bi *debug.BuildInfo) string { return buildver.Version(bi, selfPath) }

@@ -1,6 +1,6 @@
 //go:build windows
 
-package mcp
+package proc
 
 import (
 	"fmt"
@@ -10,19 +10,19 @@ import (
 	"syscall"
 )
 
-// setProcessGroup starts the child in a new process group. Windows has no
-// process groups in the POSIX sense; the tree is killed via taskkill instead.
-func setProcessGroup(cmd *exec.Cmd) {
+// SetGroup starts the child in a new process group. Windows has no process
+// groups in the POSIX sense; the tree is killed via taskkill instead.
+func SetGroup(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: syscall.CREATE_NEW_PROCESS_GROUP}
 }
 
-// killGroup terminates the whole tree with taskkill /F /T, resolved by
+// KillGroup terminates the whole tree with taskkill /F /T, resolved by
 // ABSOLUTE PATH.
 //
 // Resolving it through PATH would let a repository being edited by the agent
 // drop a taskkill.exe into the working directory and have it run as part of
 // killing a timed-out command.
-func killGroup(cmd *exec.Cmd) {
+func KillGroup(cmd *exec.Cmd) {
 	if cmd.Process == nil {
 		return
 	}

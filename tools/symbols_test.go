@@ -413,7 +413,7 @@ func TestAMarkMadeDuringABuildIsNotLost(t *testing.T) {
 	// Marking only sets a flag: it does not wait for the build.
 	mustOK(t, call(ft.writeFile(), `{"path":"c.go","content":"package main\n\nfunc WrittenDuringBuild() {}\n"}`))
 	mustOK(t, call(ft.editFile(), `{"path":"a.go","edits":[{"old_string":"InitialA","new_string":"InitialA2"}]}`))
-	ft.markTableRevalidateAll()
+	ft.markAllChanged()
 	release()
 	mustOK(t, <-done)
 	if dirty, all := marks(ft.table); !all || !dirty["c.go"] {

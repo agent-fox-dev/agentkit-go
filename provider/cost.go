@@ -21,6 +21,13 @@ type ServiceTier struct {
 	Multiplier float64 // 1 for standard, 0.5 flex, 2 priority
 }
 
+// HasPrice reports whether any of the model's prices is non-zero. A nil
+// model has none.
+func HasPrice(m *core.Model) bool {
+	return m != nil && (m.InputCostPerMillion != 0 || m.OutputCostPerMillion != 0 ||
+		m.CacheReadCostPerMillion != 0 || m.CacheWriteCostPerMillion != 0)
+}
+
 // ComputeCost prices a usage against a model's catalog row. Rates are USD per
 // 1M tokens.
 //

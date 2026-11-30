@@ -11,6 +11,7 @@ import (
 	"github.com/ollama/ollama/api"
 
 	"github.com/agent-fox-dev/agentkit-go/core"
+	"github.com/agent-fox-dev/agentkit-go/provider"
 )
 
 type blockKind int
@@ -242,7 +243,7 @@ func (d *decodeState) fail(text string, err error) {
 		}
 	}
 	final.Usage = core.Usage{Requests: 1}
-	if text == abortText {
+	if text == provider.AbortText {
 		final.StopReason = core.StopReasonAborted
 		final.ErrorMessage = text
 		d.s.Push(core.MessageEndEvent{Message: final})

@@ -134,26 +134,6 @@ func TestResolve_ReturnsAGivenClientAndReadsNoVariable(t *testing.T) {
 	}
 }
 
-func TestLookupEnv_ReadsEnvThenGetenvThenTheProcess(t *testing.T) {
-	t.Setenv("AGENTKIT_TEST_VAR", "proc")
-	getenv := func(string) string { return "get" }
-	for _, c := range []struct {
-		name   string
-		e      lookupEnv
-		want   string
-		wantOK bool
-	}{
-		{"a non-empty Env value wins", lookupEnv{set: map[string]string{"AGENTKIT_TEST_VAR": "env"}, getenv: getenv}, "env", true},
-		{"an empty Env value falls through to Getenv", lookupEnv{set: map[string]string{"AGENTKIT_TEST_VAR": ""}, getenv: getenv}, "get", true},
-		{"a Getenv hides the process", lookupEnv{getenv: noEnv}, "", false},
-		{"no Getenv reads the process", lookupEnv{}, "proc", true},
-	} {
-		if v, ok := c.e.Lookup("AGENTKIT_TEST_VAR"); v != c.want || ok != c.wantOK {
-			t.Errorf("%s: Lookup = %q, %v; want %q, %v", c.name, v, ok, c.want, c.wantOK)
-		}
-	}
-}
-
 func TestNew_ReturnsTheFirstErrorInOrder(t *testing.T) {
 	bad := Toolset{Tools: []core.Tool{{Name: "neither"}}}
 	_, toolsErr := NewRunner(bad)

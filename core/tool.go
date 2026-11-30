@@ -153,6 +153,17 @@ func ErrResult(code, detail string) ToolResult {
 	return ToolResult{OK: false, Error: code, Detail: detail}
 }
 
+// AbortedErrorCode is the error code of a tool call cut short because its
+// context ended.
+const AbortedErrorCode = "aborted"
+
+// AbortedResult is the result every built-in tool, and the runner, returns for
+// a call cut short because its context ended. The text is visible to the
+// model, so it is defined once.
+func AbortedResult() ToolResult {
+	return ErrResult(AbortedErrorCode, "Operation aborted")
+}
+
 // ToLLMMap strips Metadata and Terminate. Providers receive only the payload.
 func (r ToolResult) ToLLMMap() map[string]any {
 	m := map[string]any{"ok": r.OK}

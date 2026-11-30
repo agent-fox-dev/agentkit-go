@@ -13,6 +13,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/agent-fox-dev/agentkit-go/internal/proc"
 )
 
 // fileWriter is what the accumulator's log file writer must satisfy. In
@@ -292,35 +294,31 @@ func openLogFile(opts ExecOptions) (string, *os.File, error) {
 // classifyWait extracts the exit code, signal flag and any non-exit I/O error
 // from the result of cmd.Wait.
 func classifyWait(cmd *exec.Cmd, waitErr error) (exitCode int, signaled bool, waitIOErr error) {
-	var ee *exec.ExitError
-	if errors.As(waitErr, &ee) {
-		exitCode = ee.ExitCode()
-		// A signal-killed child reports 128+signum on unix, the convention
-		// every shell uses, rather than Go's -1 placeholder.
-		// On Windows the wait status carries no signal and signalExitCode
-		// never claims one.
-		if code, ok := signalExitCode(ee); ok {
-			exitCode, signaled = code, true
-		} else if exitCode == -1 {
-			signaled = true
-		}
+	if ee, ok := errors.AsType[*exec.ExitError](waitErr); ok {
+		exitCode, signaled = exitStatus(ee)
 	} else if waitErr != nil {
 		// A Wait error that is neither an *exec.ExitError nor nil is an I/O
 		// completion failure (e.g. exec.ErrWaitDelay). Record it in IOErr
 		// and derive the exit status from ProcessState when available.
 		waitIOErr = waitErr
 		if cmd.ProcessState != nil {
-			exitCode = cmd.ProcessState.ExitCode()
-			if exitCode == -1 {
-				if code, ok := signalExitCode(&exec.ExitError{ProcessState: cmd.ProcessState}); ok {
-					exitCode, signaled = code, true
-				} else {
-					signaled = true
-				}
-			}
+			exitCode, signaled = exitStatus(&exec.ExitError{ProcessState: cmd.ProcessState})
 		}
 	}
 	return exitCode, signaled, waitIOErr
+}
+
+// exitStatus is the exit code of a finished process and whether a signal
+// ended it. A signal-killed child reports 128+signum on unix, the convention
+// every shell uses, rather than Go's -1 placeholder. On Windows the wait
+// status carries no signal and signalExitCode never claims one, so -1 alone
+// says the process did not exit on its own.
+func exitStatus(ee *exec.ExitError) (exitCode int, signaled bool) {
+	if code, ok := signalExitCode(ee); ok {
+		return code, true
+	}
+	exitCode = ee.ExitCode()
+	return exitCode, exitCode == -1
 }
 
 // collectIOErr gathers byte-moving failures from stdin, the log/spill file
@@ -395,7 +393,7 @@ func runArgv(ctx context.Context, argv []string, opts ExecOptions) (ExecResult, 
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Dir = opts.Dir
 	cmd.Env = opts.Env
-	setProcessGroup(cmd)
+	proc.SetGroup(cmd)
 	cmd.WaitDelay = 2 * time.Second // backstop
 
 	acc, err := setupAccumulator(opts)
@@ -460,7 +458,7 @@ func runArgv(ctx context.Context, argv []string, opts ExecOptions) (ExecResult, 
 	go func() { // kill the process GROUP on cancellation or timeout
 		select {
 		case <-runCtx.Done():
-			killGroup(cmd)
+			proc.KillGroup(cmd)
 		case <-done:
 		}
 	}()

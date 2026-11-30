@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -95,12 +96,7 @@ func RunGroup(t *testing.T, id string, build Builder) {
 
 // CaseNames lists the case groups, sorted.
 func CaseNames() []string {
-	names := make([]string, 0, len(groups))
-	for id := range groups {
-		names = append(names, id)
-	}
-	slices.Sort(names)
-	return names
+	return slices.Sorted(maps.Keys(groups))
 }
 
 // unreadable reports whether a mode-0 file can be made unreadable here: not

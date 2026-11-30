@@ -4,10 +4,8 @@ import (
 	"context"
 
 	"github.com/agent-fox-dev/agentkit-go/core"
+	"github.com/agent-fox-dev/agentkit-go/provider"
 )
-
-// abortText is the ErrorMessage of a turn the caller cancelled.
-const abortText = "Request was aborted"
 
 // Stream sends the request and returns the turn's events. A context that is
 // already done is refused with its error and no channel; every failure after
@@ -37,7 +35,7 @@ func (c *Client) run(ctx context.Context, s *core.EventStream, req core.Request)
 		d.finish()
 	case ctx.Err() != nil:
 		// The caller's cancellation takes precedence over every other failure.
-		d.fail(abortText, core.ErrAborted)
+		d.fail(provider.AbortText, core.ErrAborted)
 	default:
 		ferr := c.failureOf(a, err)
 		d.fail(ferr.Error(), ferr)

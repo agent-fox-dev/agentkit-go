@@ -24,6 +24,11 @@ const (
 	// SymbolResultCap is the maximum max_results for find_symbol.
 	SymbolResultCap = 50
 
+	// referenceResultDefault and referenceResultCap are find_references'
+	// default and maximum max_results.
+	referenceResultDefault = 30
+	referenceResultCap     = 100
+
 	// The DEFAULTS for find_files and list_files sit well under their caps.
 	// A model that asks for "everything" almost never wants a thousand paths
 	// in its context; it wants enough to orient and a marker that names the
