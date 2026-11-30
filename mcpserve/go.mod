@@ -6,8 +6,8 @@ module github.com/agent-fox-dev/agentkit-go/mcpserve
 go 1.27
 
 require (
-	github.com/agent-fox-dev/agentkit-go v0.0.0
-	github.com/modelcontextprotocol/go-sdk v1.8.0
+	github.com/agent-fox-dev/agentkit-go v0.11.0
+	github.com/modelcontextprotocol/go-sdk v1.9.0
 )
 
 require (
@@ -48,7 +48,7 @@ require (
 	github.com/ollama/ollama v0.40.7 // indirect
 	github.com/pb33f/ordered-map/v2 v2.3.1 // indirect
 	github.com/pelletier/go-toml/v2 v2.4.3 // indirect
-	github.com/segmentio/asm v1.1.3 // indirect
+	github.com/segmentio/asm v1.2.1 // indirect
 	github.com/segmentio/encoding v0.5.4 // indirect
 	github.com/spyzhov/ajson v0.8.0 // indirect
 	github.com/standard-webhooks/standard-webhooks/libraries v0.0.1 // indirect
@@ -82,9 +82,9 @@ require (
 	go.yaml.in/yaml/v4 v4.0.0-rc.2 // indirect
 	golang.org/x/crypto v0.43.0 // indirect
 	golang.org/x/net v0.46.0 // indirect
-	golang.org/x/oauth2 v0.35.0 // indirect
-	golang.org/x/sync v0.20.0 // indirect
-	golang.org/x/sys v0.47.0 // indirect
+	golang.org/x/oauth2 v0.38.0 // indirect
+	golang.org/x/sync v0.25.0 // indirect
+	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/term v0.41.0 // indirect
 	golang.org/x/text v0.30.0 // indirect
 	golang.org/x/time v0.16.0 // indirect
