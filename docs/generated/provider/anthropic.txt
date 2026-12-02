@@ -24,13 +24,18 @@ const (
 const API core.API = "anthropic-messages"
     API is the wire API id.
 
-const APIVersion = "2023-06-01"
+const APIVersion = "2026-10-21"
     APIVersion is the anthropic-version the SDK sends.
 
 const AbortText = provider.AbortText
     AbortText is the one error string that means "the caller stopped this".
     It is matched by text because it has to survive a round trip through an
     AssistantMessage's ErrorMessage.
+
+const BedrockLegacyAPIVersion = "bedrock-2023-05-31"
+    BedrockLegacyAPIVersion is the anthropic_version a Bedrock request for a
+    model older than Claude 4.7 carries. Bedrock serves those models on this
+    version only, and every later one on APIVersion.
 
 const BetaContextManagement = "context-management-2025-06-27"
     BetaContextManagement is the beta server-side context editing needs
@@ -63,8 +68,9 @@ const SyntheticResultText = provider.SyntheticResultText
     It is model-visible, so it is pinned here rather than formatted at the call
     site.
 
-const VertexAPIVersion = "vertex-2023-10-16"
-    VertexAPIVersion is the anthropic_version a Vertex request body carries.
+const VertexAPIVersion = APIVersion
+    VertexAPIVersion is the anthropic_version a Vertex request body carries:
+    the SDK moves the header's version into the body.
 
 
 VARIABLES

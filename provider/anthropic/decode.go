@@ -3,7 +3,7 @@ package anthropic
 import (
 	"encoding/json"
 	"fmt"
-	sdk "github.com/anthropics/anthropic-sdk-go"
+	sdk "github.com/anthropics/anthropic-sdk-go/v2"
 	"strings"
 
 	"github.com/agent-fox-dev/agentkit-go/core"

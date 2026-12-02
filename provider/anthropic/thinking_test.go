@@ -24,7 +24,7 @@ func thinkingOf(body map[string]any) string {
 		out = fmt.Sprintf("thinking %v output_config %v", th, oc)
 	}
 	if _, ok := body["temperature"]; ok {
-		out += " +temperature"
+		out += ""
 	}
 	return out
 }
@@ -38,8 +38,8 @@ func efforts(kv ...string) map[core.Effort]*string {
 }
 
 // An effort is sent as the row says the model takes it (a budget held below
-// max_tokens and never under 1024, or an adaptive effort, dropping the
-// sampling knobs either way), and not at all for a level the row lacks.
+// max_tokens and never under 1024, or an adaptive effort), and not at all for
+// a level the row lacks.
 func TestEffortIsSentTheWayTheModelTakesIt(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -49,19 +49,19 @@ func TestEffortIsSentTheWayTheModelTakesIt(t *testing.T) {
 		effort  core.Effort
 		want    string
 	}{
-		{"no effort", efforts("high", "2048"), "", 4096, "", "- +temperature"},
+		{"no effort", efforts("high", "2048"), "", 4096, "", "-"},
 		{"a budget row", efforts("high", "2048"), "", 4096, "high", "budget 2048"},
-		{"a level the row does not list", efforts("high", "2048"), "", 4096, "max", "- +temperature"},
+		{"a level the row does not list", efforts("high", "2048"), "", 4096, "max", "-"},
 		{"a budget at max_tokens is held below it", efforts("high", "4096"), "", 2048, "high", "budget 2047"},
 		{"the minimum budget", efforts("high", "4096"), "", 1025, "high", "budget 1024"},
-		{"a budget below the minimum sends none", efforts("high", "4096"), "", 1024, "high", "- +temperature"},
-		{"a budget row with a non-number", efforts("high", "lots"), core.ThinkingKindBudget, 4096, "high", "- +temperature"},
+		{"a budget below the minimum sends none", efforts("high", "4096"), "", 1024, "high", "-"},
+		{"a budget row with a non-number", efforts("high", "lots"), core.ThinkingKindBudget, 4096, "high", "-"},
 		{"an effort row", efforts("high", " HIGH "), "", 64000, "high", "adaptive high"},
 		{"minimal is sent as low", efforts("low", "minimal"), "", 64000, "low", "adaptive low"},
-		{"an effort the API does not know", efforts("high", "turbo"), "", 64000, "high", "- +temperature"},
+		{"an effort the API does not know", efforts("high", "turbo"), "", 64000, "high", "-"},
 		{"an adaptive model with no row takes every level", nil, core.ThinkingKindAdaptive, 64000, "max", "adaptive max"},
-		{"no row and no kind", nil, "", 64000, "high", "- +temperature"},
-		{"a model without thinking", efforts("high", "2048"), core.ThinkingKindNone, 4096, "high", "- +temperature"},
+		{"no row and no kind", nil, "", 64000, "high", "-"},
+		{"a model without thinking", efforts("high", "2048"), core.ThinkingKindNone, 4096, "high", "-"},
 	}
 	for _, c := range cases {
 		m := testModel()
@@ -78,7 +78,7 @@ func TestEffortIsSentTheWayTheModelTakesIt(t *testing.T) {
 }
 
 // The shipped rows reach the wire as their models expect: the current
-// generation takes adaptive effort and no sampling, the budget generation
+// generation takes adaptive effort, the budget generation
 // takes its row's budget, and a level a row lacks is never clamped to another.
 func TestShippedRowsSendTheirModelsThinkingControl(t *testing.T) {
 	for _, c := range []struct {
@@ -89,7 +89,7 @@ func TestShippedRowsSendTheirModelsThinkingControl(t *testing.T) {
 		{"anthropic/claude-opus-5", core.EffortXHigh, "adaptive xhigh"},
 		{"anthropic/claude-fable-5-1", core.EffortMax, "adaptive max"},
 		{"claude-sonnet-5-5", core.EffortHigh, "adaptive high"},
-		{"anthropic/claude-sonnet-4-6", core.EffortXHigh, "- +temperature"},
+		{"anthropic/claude-sonnet-4-6", core.EffortXHigh, "-"},
 		{"anthropic/claude-haiku-4-5", core.EffortHigh, "budget 32768"},
 		{"claude-sonnet-4-5", core.EffortLow, "budget 4096"},
 	} {

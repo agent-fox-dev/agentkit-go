@@ -39,7 +39,17 @@ keeps auth, retries and stream framing.
 
 **Anthropic.**
 
-- The SDK is `anthropic-sdk-go` v1.x. Its Vertex helper panics without
+- The SDK is `anthropic-sdk-go` v2.x, which sends API version `2026-10-21`.
+  That version answers 400 to `temperature` and `top_p` on every model, at
+  their default values too, so the request never carries either, whatever
+  `core.Request` sets. An API key is sent as `Authorization: Bearer`; a
+  gateway that must not receive it deletes `authorization` through
+  `Options.Headers`. On Vertex and Bedrock the SDK moves the version from the
+  header into the body's `anthropic_version`, unless the body has one already.
+  Bedrock serves a model older than Claude 4.7 on `bedrock-2023-05-31` only,
+  so for a Bedrock model id that names such a generation
+  (`claude-<family>-<major>-<minor>` below 4.7, or `claude-3-…`) the provider
+  writes that version into the body itself. Its Vertex helper panics without
   Application Default Credentials, so the client uses `vertex.WithCredentials`
   with a token source that looks the credentials up on the first request;
   `Options.VertexTokenSource` lets an embedder (or a test) supply them.

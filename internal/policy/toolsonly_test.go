@@ -41,7 +41,7 @@ func forbidden(path string) bool {
 	}
 	for _, p := range []string{
 		modulePath + "/provider",
-		"github.com/anthropics/anthropic-sdk-go",
+		"github.com/anthropics/anthropic-sdk-go/v2",
 		"github.com/OpenRouterTeam/go-sdk",
 		"github.com/ollama/ollama",
 	} {

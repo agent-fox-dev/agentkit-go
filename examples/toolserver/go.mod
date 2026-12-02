@@ -16,7 +16,7 @@ require (
 	github.com/agent-fox-dev/agentkit-go/cmd/agentkit-tools v0.0.0 // indirect
 	github.com/agent-fox-dev/agentkit-go/codesearch v0.0.0 // indirect
 	github.com/agent-fox-dev/agentkit-go/mcpserve v0.0.0-00010101000000-000000000000 // indirect
-	github.com/anthropics/anthropic-sdk-go v1.79.1 // indirect
+	github.com/anthropics/anthropic-sdk-go/v2 v2.17.0 // indirect
 	github.com/aws/aws-sdk-go-v2 v1.38.0 // indirect
 	github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.6.3 // indirect
 	github.com/aws/aws-sdk-go-v2/config v1.27.27 // indirect

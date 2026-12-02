@@ -57,7 +57,13 @@ the root module's, and `cmd/agentkit-tools` carries it as codesearch does.
 
 **Used by.** `provider/anthropic`, for every request.
 
-**Version.** `v1.79.1`, pinned and moved deliberately.
+**Version.** `v2.17.0`, pinned and moved deliberately. The module path is
+`github.com/anthropics/anthropic-sdk-go/v2`. Version 2 is the major that sends
+API version `2026-10-21`: it answers 400 to `temperature` and `top_p` on every
+model, so the provider sends neither, and an API key travels as
+`Authorization: Bearer`, not `X-Api-Key`. Bedrock takes that API version only
+for Claude 4.7 and later, so a Bedrock request for an older model carries
+`bedrock-2023-05-31` in its body, which the SDK leaves in place.
 
 **Why this module.** It owns what a hand-rolled wire had to: the HTTP
 transport, retries with `Retry-After`, SSE framing, and the Vertex AI request
@@ -68,7 +74,11 @@ as the model wrote them.
 
 **What is pulled in.** The Vertex option brings `golang.org/x/oauth2` and
 Google's API transport; the module also requires the AWS SDK for its Bedrock
-option.
+option. Since version 2 the SDK's root package imports the OpenTelemetry API
+(`go.opentelemetry.io/otel` `v1.33.0`, with its `metric` and `trace` modules
+and `go.opentelemetry.io/auto/sdk`) for its tracing support, so those are
+linked into `provider/anthropic`; with no tracer provider configured they do
+nothing.
 
 ## `github.com/OpenRouterTeam/go-sdk`
 

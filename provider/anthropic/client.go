@@ -3,7 +3,7 @@ package anthropic
 import (
 	"net/http"
 
-	sdk "github.com/anthropics/anthropic-sdk-go"
+	sdk "github.com/anthropics/anthropic-sdk-go/v2"
 
 	"github.com/agent-fox-dev/agentkit-go/internal/envlookup"
 )

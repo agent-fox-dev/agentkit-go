@@ -5,8 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	sdk "github.com/anthropics/anthropic-sdk-go"
+	sdk "github.com/anthropics/anthropic-sdk-go/v2"
 	"net/http"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,15 +16,48 @@ import (
 	"github.com/agent-fox-dev/agentkit-go/core"
 	"github.com/agent-fox-dev/agentkit-go/provider"
 	"github.com/agent-fox-dev/agentkit-go/wire"
-	"github.com/anthropics/anthropic-sdk-go/option"
+	"github.com/anthropics/anthropic-sdk-go/v2/option"
 	"golang.org/x/oauth2"
 )
 
 // APIVersion is the anthropic-version the SDK sends.
-const APIVersion = "2023-06-01"
+const APIVersion = "2026-10-21"
 
-// VertexAPIVersion is the anthropic_version a Vertex request body carries.
-const VertexAPIVersion = "vertex-2023-10-16"
+// VertexAPIVersion is the anthropic_version a Vertex request body carries:
+// the SDK moves the header's version into the body.
+const VertexAPIVersion = APIVersion
+
+// BedrockLegacyAPIVersion is the anthropic_version a Bedrock request for a
+// model older than Claude 4.7 carries. Bedrock serves those models on this
+// version only, and every later one on APIVersion.
+const BedrockLegacyAPIVersion = "bedrock-2023-05-31"
+
+// claudeVersion finds the generation in a Claude model id of the current
+// naming, claude-<family>-<major>[-<minor>]: claude-opus-4-6,
+// us.anthropic.claude-haiku-4-5-20251001-v1:0.
+var claudeVersion = regexp.MustCompile(`claude-(?:opus|sonnet|haiku)-(\d+)(?:-(\d+))?`)
+
+// bedrockLegacyModel reports whether id names a model Bedrock serves only on
+// BedrockLegacyAPIVersion: one older than Claude 4.7. An id it cannot read a
+// generation from is taken to be current, except the claude-3 ids, whose
+// naming puts the generation before the family.
+func bedrockLegacyModel(id string) bool {
+	if strings.Contains(id, "claude-3-") {
+		return true
+	}
+	m := claudeVersion.FindStringSubmatch(id)
+	if m == nil {
+		return false
+	}
+	major, _ := strconv.Atoi(m[1])
+	// A date follows the family where the id has no minor
+	// (claude-sonnet-4-20250514): eight digits are not a minor.
+	minor := 0
+	if len(m[2]) <= 2 {
+		minor, _ = strconv.Atoi(m[2])
+	}
+	return major < 4 || (major == 4 && minor < 7)
+}
 
 // Options configures the provider. The zero value is usable.
 type Options struct {
@@ -148,7 +182,8 @@ func (o Options) bodyOptions(m *core.Model, prefix *provider.ToolPrefix, src Sou
 	bo := bodyOptions{retention: core.CacheRetentionShort, prefix: prefix, nonStrict: o.NonStrictTools,
 		inlineTools:   firstParty && parseCompat(m).SupportsToolChanges,
 		eagerInput:    firstParty || src == SourceVertex,
-		clearToolUses: o.ClearToolUses}
+		clearToolUses: o.ClearToolUses,
+		bedrockLegacy: src == SourceBedrock && bedrockLegacyModel(m.ID)}
 	if o.EagerToolInput != nil {
 		bo.eagerInput = *o.EagerToolInput
 	}
@@ -818,9 +853,6 @@ func applyThinking(r *request, m *core.Model, effort core.Effort) {
 		}
 		r.Thinking = &thinking{Type: "adaptive"}
 		r.OutputConfig = &outputConfig{Effort: e}
-		// Thinking rejects any explicit temperature or top_p. Dropping them
-		// is the only option that keeps the request valid.
-		r.Temperature, r.TopP = nil, nil
 	}
 }
 
@@ -861,5 +893,4 @@ func applyBudget(r *request, n int) {
 		return
 	}
 	r.Thinking = &thinking{Type: "enabled", BudgetTokens: &n}
-	r.Temperature, r.TopP = nil, nil
 }

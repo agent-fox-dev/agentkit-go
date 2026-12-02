@@ -458,8 +458,13 @@ What the provider sends:
 - A replayed `tool_use` input reaches the wire with the exact bytes it arrived
   with. `anthropic.BuildRequestJSON(req, model)` returns the body as sent to the
   Anthropic API itself.
-- Models whose catalog row sets `compat.supports_sampling: false` get no
-  `temperature` or `top_p`.
+- `temperature` and `top_p` are never sent: the API version the SDK speaks
+  (`2026-10-21`) refuses both on every model.
+- An API key is sent as `Authorization: Bearer`. To keep it from a gateway,
+  set `Headers: {"authorization": nil}`.
+- A Bedrock request for a model older than Claude 4.7 carries
+  `anthropic_version: "bedrock-2023-05-31"` in its body, the only version
+  Bedrock serves those models on.
 
 Each response's `core.Usage` carries input, output, cache-read and
 cache-write tokens and `Requests: 1`; `Usage.Add` sums them.

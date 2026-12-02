@@ -32,26 +32,29 @@ const DefaultMaxTokens = 4096
 // ---------------------------------------------------------------- wire types
 //
 // Every struct below uses `omitzero` with pointers for optional scalars, never
-// `omitempty` on a bare value. The difference is not cosmetic:
-// `omitempty` on a bare float64 DROPS an explicit temperature of 0, turning
-// "be deterministic" into "use the provider default".
+// `omitempty` on a bare value: `omitempty` drops an explicit zero, which is
+// not the same request as an absent key.
+//
+// There is no temperature and no top_p. API version 2026-10-21, which the SDK
+// sends, answers 400 to either on every model, at its default value too, so
+// core.Request's two knobs have no counterpart on this wire.
 
 type request struct {
 	// Model is omitzero because the Vertex deployment names the model in the
 	// URL and REJECTS the body field. Every direct request sets it, so the
 	// key never disappears from a request that needs it.
 	Model string `json:"model,omitzero"`
-	// AnthropicVersion is the Vertex deployment's version, which lives in the
-	// body where the direct API's lives in the anthropic-version header. It is
-	// empty — and therefore absent — on every direct request.
+	// AnthropicVersion is the API version of a Bedrock or Vertex request,
+	// which lives in the body where the direct API's lives in the
+	// anthropic-version header. The SDK writes the version it sends into a
+	// body that has none, so this is set only to send a different one:
+	// BedrockLegacyAPIVersion, for a model Bedrock serves on no later version.
 	AnthropicVersion string      `json:"anthropic_version,omitzero"`
 	MaxTokens        int         `json:"max_tokens"`
 	System           []sysBlock  `json:"system,omitzero"`
 	Messages         []message   `json:"messages"`
 	Tools            []tool      `json:"tools,omitzero"`
 	ToolChoice       *toolChoice `json:"tool_choice,omitzero"`
-	Temperature      *float64    `json:"temperature,omitzero"`
-	TopP             *float64    `json:"top_p,omitzero"`
 	// StopSequences is core.Request.StopSequences. Dropping it silently, as
 	// this did until the request golden test showed the field missing
 	// from the body, means a caller's stop condition never takes effect and
@@ -169,6 +172,8 @@ type bodyOptions struct {
 	eagerInput bool
 	// clearToolUses turns on server-side clearing of old tool results.
 	clearToolUses *ClearToolUses
+	// bedrockLegacy sends BedrockLegacyAPIVersion in the body.
+	bedrockLegacy bool
 }
 
 type thinking struct {
@@ -577,18 +582,11 @@ func buildRequest(m *core.Model, req core.Request, bo bodyOptions) (*request, Re
 	out := &request{
 		Model:         m.ID,
 		prefixEnd:     [2]int{-1, -1},
-		Temperature:   req.Temperature,
-		TopP:          req.TopP,
 		StopSequences: req.StopSequences,
 		Stream:        true,
 	}
-	// The current generation rejects temperature and top_p outright (a 400
-	// naming the field), and the catalog row records that as
-	// compat.supports_sampling: false. Dropping them is the only request that
-	// is not an error; the caller's knob simply has no counterpart on this
-	// model.
-	if !parseCompat(m).supportsSampling() {
-		out.Temperature, out.TopP = nil, nil
+	if bo.bedrockLegacy {
+		out.AnthropicVersion = BedrockLegacyAPIVersion
 	}
 
 	// The caller's max_tokens is an UPPER BOUND, capped at the model's output
@@ -797,9 +795,6 @@ func StampCacheControl(r *request, retention core.CacheRetention, m *core.Model)
 // wholly absent rather than failing the request.
 type compat struct {
 	SupportsLongCacheRetention *bool `json:"supports_long_cache_retention"`
-	// SupportsSampling is false on rows whose model rejects temperature and
-	// top_p (the Claude 4.7+ generation). Absent means true.
-	SupportsSampling *bool `json:"supports_sampling"`
 	// SupportsToolChanges is true on rows whose model takes a tool_addition
 	// block in a system message. Absent means false.
 	SupportsToolChanges bool `json:"supports_tool_changes"`
@@ -814,10 +809,6 @@ func parseCompat(m *core.Model) compat {
 		return compat{}
 	}
 	return c
-}
-
-func (c compat) supportsSampling() bool {
-	return c.SupportsSampling == nil || *c.SupportsSampling
 }
 
 func supportsLongRetention(m *core.Model) bool {
