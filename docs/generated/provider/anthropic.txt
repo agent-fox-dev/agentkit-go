@@ -24,13 +24,27 @@ const (
 const API core.API = "anthropic-messages"
     API is the wire API id.
 
-const APIVersion = "2023-06-01"
+const APIVersion = "2026-10-21"
     APIVersion is the anthropic-version the SDK sends.
 
 const AbortText = provider.AbortText
     AbortText is the one error string that means "the caller stopped this".
     It is matched by text because it has to survive a round trip through an
     AssistantMessage's ErrorMessage.
+
+const BedrockLegacyAPIVersion = "bedrock-2023-05-31"
+    BedrockLegacyAPIVersion is the anthropic_version a Bedrock request for a
+    model older than Claude 4.7 carries. Bedrock serves those models on this
+    version only, and every later one on APIVersion.
+
+const BetaContextManagement = "context-management-2025-06-27"
+    BetaContextManagement is the beta server-side context editing needs
+    (Options.ClearToolUses).
+
+const BetaInlineTools = "inline-tools-2026-09-15"
+    BetaInlineTools is the beta a tool defined in a message needs:
+    the tool_addition block a late-added tool is declared with (see
+    Options.InlineToolChanges).
 
 const BetaOAuth = "oauth-2025-04-20"
     BetaOAuth is the beta the Messages API requires alongside an OAuth bearer
@@ -54,8 +68,9 @@ const SyntheticResultText = provider.SyntheticResultText
     It is model-visible, so it is pinned here rather than formatted at the call
     site.
 
-const VertexAPIVersion = "vertex-2023-10-16"
-    VertexAPIVersion is the anthropic_version a Vertex request body carries.
+const VertexAPIVersion = APIVersion
+    VertexAPIVersion is the anthropic_version a Vertex request body carries:
+    the SDK moves the header's version into the body.
 
 
 VARIABLES
@@ -102,7 +117,10 @@ func BuildRequestJSON(req core.Request, m core.Model) ([]byte, error)
 func BuildRequestJSONWith(req core.Request, m core.Model, opts Options) ([]byte, error)
     BuildRequestJSONWith is BuildRequestJSON for a provider configured
     with opts: the options that shape the request body (CacheRetention,
-    NonStrictTools) apply, and the rest are not read.
+    NonStrictTools, InlineToolChanges, EagerToolInput, ClearToolUses) apply, and
+    the rest are not read. The body is the one sent to the Anthropic API itself,
+    which is what an option left to follow the deployment (InlineToolChanges,
+    EagerToolInput) is decided by.
 
 func DecodeResponse(m *core.Model, data []byte, lookup func(string) *core.Model) (*core.AssistantMessage, error)
     DecodeResponse decodes a NON-streaming Messages response.
@@ -205,6 +223,31 @@ func TranslateUsage(start sdk.Usage, delta sdk.MessageDeltaUsage) core.Usage
 
 TYPES
 
+type ClearToolUses struct {
+	// TriggerInputTokens is the input size past which clearing starts.
+	TriggerInputTokens int
+	// KeepToolUses is how many of the most recent tool uses keep their
+	// results.
+	KeepToolUses int
+	// ClearAtLeastInputTokens is the least a clearing must free; one that
+	// would free less is not made.
+	ClearAtLeastInputTokens int
+	// ExcludeTools names tools whose results are never cleared.
+	ExcludeTools []string
+	// ClearToolInputs also clears the arguments of the cleared calls.
+	ClearToolInputs bool
+}
+    ClearToolUses configures server-side clearing of old tool results (the
+    clear_tool_uses_20250919 context edit). Past the trigger the API replaces
+    the oldest tool results with a placeholder before the model reads the
+    transcript; the transcript the embedder holds, and sends, is unchanged, so
+    nothing is lost from the session log and the edit is not one the API holds
+    against replayed thinking blocks. A zero field leaves the API's default.
+
+    Clearing rewrites the prompt cache from the first cleared result on,
+    so ClearAtLeastInputTokens is how an embedder makes each clearing worth the
+    cache it costs.
+
 type Env interface {
 	Lookup(name string) (string, bool)
 }
@@ -274,6 +317,32 @@ type Options struct {
 	// validated before it runs. A name that is no tool of the request is
 	// ignored.
 	NonStrictTools []string
+	// InlineToolChanges says how a tool that appears mid-session (a tool
+	// result's AddedToolNames) is declared. True declares it in a message, at
+	// the point where it appeared, and leaves the tools array as the session
+	// started with it: the prompt cache of the system prompt and the
+	// transcript survives, and so do earlier thinking blocks on the models
+	// that bind them to the tool set. It needs the BetaInlineTools beta, which
+	// the provider then sends on every request. False appends the tool to the
+	// tools array, which every model and deployment accepts and which rewrites
+	// that cache once per added tool. Nil chooses: true when the provider
+	// resolved the Anthropic API itself, with no base URL override, and the
+	// model's catalog row sets compat.supports_tool_changes; false for Vertex
+	// AI, Bedrock, a gateway and a caller's own Client.
+	InlineToolChanges *bool
+	// EagerToolInput sets eager_input_streaming on every tool: the API
+	// streams a tool's arguments as the model writes them instead of holding
+	// each parameter back until it is complete, so a long argument starts
+	// arriving at once. Nil turns it on for the Anthropic API itself and for
+	// Vertex AI, and leaves it off for Bedrock (whose older deployments
+	// refuse the field), a base URL override and a caller's own Client.
+	// Either way a tool call whose arguments did not arrive as valid JSON is
+	// answered with the truncation notice and never run.
+	EagerToolInput *bool
+	// ClearToolUses turns on server-side clearing of old tool results, which
+	// keeps a long tool loop's input from growing with every result; nil
+	// sends nothing. The provider then sends the BetaContextManagement beta.
+	ClearToolUses *ClearToolUses
 	// Headers merge into every request. A present-nil value is a DELETION
 	// MARKER suppressing a default of that name; no string
 	// value can express that.
@@ -327,7 +396,8 @@ func RepairTranscript(in core.Messages, t Target) (core.Messages, RepairReport)
         1  compute same_model from the model id
         2  drop assistant messages whose stop reason is Error or Aborted
         2b drop tool results orphaned BY rule 2                       <-- see below
-        3  cross-model: downgrade signed thinking, drop redacted, strip signatures
+        3  another vendor's turn: downgrade signed thinking, drop redacted;
+           cross-model: strip thought signatures
         4  demote thinking blocks with no signature to plain text
         5  cross-model: rewrite tool-call ids, remembering the mapping
         6  insert a synthetic result for any tool_use still unanswered
@@ -387,9 +457,9 @@ type Target struct {
 	NormalizeToolCallID func(string) string
 }
     Target describes the model a transcript is being repaired FOR. same_model
-    compares model ids: every turn is Claude over the Messages API, so the
-    model is the whole of a turn's provenance, and getting it wrong silently
-    downgrades every signed thinking block to plain text on the next request.
+    compares model ids; a turn of another Claude model keeps its thinking blocks
+    as they are, and only a turn of another vendor's model has them downgraded
+    to plain text.
 
 func TargetFor(m *core.Model, normalize func(string) string) Target
     TargetFor builds a Target from a resolved model.

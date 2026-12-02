@@ -68,7 +68,7 @@ rules it follows, are here.
 
 - `core.Model` keeps `Efforts` (the wire value per effort; the encoder needs a
   row's budget or effort name to send thinking) and `Compat` (the encoder reads
-  `supports_sampling` from it). Prices are four flat fields; there are no
+  `supports_long_cache_retention` and `supports_tool_changes` from it). Prices are four flat fields; there are no
   price tiers.
 - The catalog keys its file's `thinking_level_map` by string (`off`,
   `minimal`, then the five efforts) and copies the five efforts to

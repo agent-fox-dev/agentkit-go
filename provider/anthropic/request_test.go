@@ -43,7 +43,7 @@ func TestTheProviderSendsTheBuiltRequestBytes(t *testing.T) {
 		t.Fatalf("sent\n%s\nbuilt\n%s", x.body, want)
 	}
 	if x.req.Method != "POST" || x.req.URL.String() != "https://api.anthropic.com/v1/messages" ||
-		x.req.Header.Get("anthropic-version") != anthropic.APIVersion || x.req.Header.Get("x-api-key") != testKey {
+		x.req.Header.Get("anthropic-version") != anthropic.APIVersion || x.req.Header.Get("authorization") != "Bearer "+testKey {
 		t.Fatalf("request = %s %s %v", x.req.Method, x.req.URL, x.req.Header)
 	}
 }
@@ -180,31 +180,24 @@ func TestMaxTokensIsTheRequestBoundCappedAtTheModelsOutputCap(t *testing.T) {
 	}
 }
 
-// Sampling knobs reach the wire as set, an explicit zero included, unless the
-// model's row says it rejects them.
-func TestSamplingReachesTheWireUnlessTheRowRejectsIt(t *testing.T) {
+// The sampling knobs never reach the wire, whatever the row says: the API
+// version the SDK sends answers 400 to either on every model. A stop sequence
+// still does, and the caller's request is not changed.
+func TestSamplingNeverReachesTheWire(t *testing.T) {
 	req := core.Request{Temperature: new(0.0), TopP: new(0.9), StopSequences: []string{"END"}}
-	for _, c := range []struct {
-		compat string
-		sent   bool
-	}{
-		{``, true},
-		{`{"supports_sampling": true}`, true},
-		{`{"supports_long_cache_retention": false}`, true},
-		{`not json`, true},
-		{`{"supports_sampling": false}`, false},
-	} {
+	for _, compat := range []string{``, `{"supports_sampling": true}`, `{"supports_sampling": false}`, `not json`} {
 		m := testModel()
-		m.Compat = json.RawMessage(c.compat)
+		m.Compat = json.RawMessage(compat)
 		body := wireBody(t, m, req, anthropic.Options{})
-		_, hasTemp := body["temperature"]
-		_, hasTopP := body["top_p"]
-		if hasTemp != c.sent || hasTopP != c.sent || (c.sent && (body["temperature"] != 0.0 || body["top_p"] != 0.9)) {
-			t.Errorf("compat %q: temperature/top_p = %v/%v, want sent = %v", c.compat, body["temperature"], body["top_p"], c.sent)
+		if _, ok := body["temperature"]; ok || body["top_p"] != nil {
+			t.Errorf("compat %q: temperature/top_p = %v/%v, want neither", compat, body["temperature"], body["top_p"])
 		}
 		if seq, _ := body["stop_sequences"].([]any); len(seq) != 1 || seq[0] != "END" {
-			t.Errorf("compat %q: stop_sequences = %v", c.compat, body["stop_sequences"])
+			t.Errorf("compat %q: stop_sequences = %v", compat, body["stop_sequences"])
 		}
+	}
+	if *req.Temperature != 0.0 || *req.TopP != 0.9 {
+		t.Error("building the request changed the caller's request")
 	}
 }
 

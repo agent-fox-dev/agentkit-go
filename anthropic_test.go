@@ -69,7 +69,9 @@ func sent(t *testing.T, req core.Request) []byte {
 	t.Helper()
 	m, _ := catalog.Lookup("claude-opus-5-5")
 	var body []byte
-	p := anthropic.Provider(m, anthropic.Options{BaseURL: "https://example.invalid", Getenv: noEnv,
+	// No base URL: the body BuildRequestJSON returns is the one sent to the
+	// Anthropic API itself, and the transport below answers in its place.
+	p := anthropic.Provider(m, anthropic.Options{Getenv: noEnv,
 		Env: map[string]string{"ANTHROPIC_API_KEY": "test-key"}, Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
 			body, _ = io.ReadAll(r.Body)
 			return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader("{}"))}, nil

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	sdk "github.com/anthropics/anthropic-sdk-go"
+	sdk "github.com/anthropics/anthropic-sdk-go/v2"
 
 	"github.com/agent-fox-dev/agentkit-go/core"
 	"github.com/agent-fox-dev/agentkit-go/provider/anthropic"
@@ -189,6 +189,30 @@ func TestTheDecoderSkipsWhatItCannotPlace(t *testing.T) {
 	}
 	if got := eventNames(x.events); got != "message_start,text_start,message_update,text_end,message_end" {
 		t.Errorf("events = %s", got)
+	}
+}
+
+// Arguments that did not arrive as valid JSON are not the call the model
+// made, whatever the stop reason says: the turn is reported as truncated, so
+// the loop runs none of its calls, and the vendor's own stop reason is kept.
+func TestACallWithRepairedArgumentsIsNeverRun(t *testing.T) {
+	for _, stop := range []string{"tool_use", "refusal"} {
+		x := run(t, testModel(), core.Request{}, anthropic.Options{}, 200, sse(
+			"message_start", messageStart("claude-test"),
+			"content_block_start", `{"index":0,"content_block":{"type":"tool_use","id":"toolu_x","name":"edit_file","input":{}}}`,
+			"content_block_delta", `{"index":0,"delta":{"type":"input_json_delta","partial_json":"{\"path\":\"a.go\",\"all\":tru"}}`,
+			"content_block_stop", `{"index":0}`,
+			"message_delta", `{"delta":{"stop_reason":"`+stop+`"},"usage":{"output_tokens":9}}`,
+			"message_stop", `{}`,
+		))
+		if x.err != nil || x.msg.StopReason != core.StopReasonLength || x.msg.RawStopReason != stop {
+			t.Errorf("%s: stop %q (raw %q), err %v; want max_tokens and the raw reason kept",
+				stop, x.msg.StopReason, x.msg.RawStopReason, x.err)
+		}
+	}
+	// A call that arrived whole is untouched.
+	if x := run(t, testModel(), core.Request{}, anthropic.Options{}, 200, streamFixture()); x.msg.StopReason != core.StopReasonToolUse {
+		t.Errorf("a whole call: stop %q", x.msg.StopReason)
 	}
 }
 

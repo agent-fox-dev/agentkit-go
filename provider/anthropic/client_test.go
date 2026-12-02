@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	sdk "github.com/anthropics/anthropic-sdk-go"
-	"github.com/anthropics/anthropic-sdk-go/option"
+	sdk "github.com/anthropics/anthropic-sdk-go/v2"
+	"github.com/anthropics/anthropic-sdk-go/v2/option"
 
 	"github.com/agent-fox-dev/agentkit-go/core"
 	"github.com/agent-fox-dev/agentkit-go/provider/anthropic"
@@ -25,7 +25,7 @@ func TestAProviderGivenAnSDKClientSendsThroughIt(t *testing.T) {
 		}))
 	x := run(t, testModel(), core.Request{Messages: core.Messages{user("hi")}},
 		anthropic.Options{Client: &client, Env: map[string]string{anthropic.APIKeyVar: "sk-ant-ignored"}}, 200, streamFixture())
-	if seen == nil || x.req == nil || x.req.Header.Get("X-Api-Key") != "sk-ant-client" {
+	if seen == nil || x.req == nil || x.req.Header.Get("Authorization") != "Bearer sk-ant-client" {
 		t.Fatalf("middleware saw %v, transport saw %v", seen != nil, x.req)
 	}
 	if x.err != nil || x.msg.StopReason != core.StopReasonToolUse {
@@ -37,9 +37,9 @@ func TestAProviderGivenAnSDKClientSendsThroughIt(t *testing.T) {
 // a header the provider would otherwise send.
 func TestHeadersMergeAndANilValueRemovesADefault(t *testing.T) {
 	x := run(t, testModel(), core.Request{}, anthropic.Options{
-		Headers: map[string]*string{"x-api-key": nil, "x-gateway-key": new("gw-secret")},
+		Headers: map[string]*string{"authorization": nil, "x-gateway-key": new("gw-secret")},
 	}, 200, streamFixture())
-	if x.req.Header.Get("x-api-key") != "" || x.req.Header.Get("x-gateway-key") != "gw-secret" {
+	if x.req.Header.Get("authorization") != "" || x.req.Header.Get("x-gateway-key") != "gw-secret" {
 		t.Fatalf("headers = %v", x.req.Header)
 	}
 }
@@ -97,7 +97,7 @@ func TestTheProvidersEnvironmentIsLayered(t *testing.T) {
 		})
 		c.opts.MaxRetries = new(0)
 		core.EventStreamOf(anthropic.Provider(*testModel(), c.opts).Stream(t.Context(), core.Request{})).Wait()
-		if r == nil || r.Header.Get("X-Api-Key") != c.key || !strings.HasPrefix(r.URL.String(), c.prefix) {
+		if r == nil || r.Header.Get("Authorization") != "Bearer "+c.key || !strings.HasPrefix(r.URL.String(), c.prefix) {
 			t.Errorf("%s: sent %v", c.name, r)
 		}
 	}

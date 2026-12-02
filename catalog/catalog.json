@@ -22,7 +22,7 @@
           "cost": { "input": 10.0, "output": 50.0, "cache_read": 0.25, "cache_write": 12.5 },
           "input": ["text", "image"],
           "reasoning": true,
-          "compat": { "supports_sampling": false },
+          "compat": { "supports_sampling": false, "supports_tool_changes": true },
           "thinking_level_map": {
             "off": null,
             "minimal": "low",
@@ -41,7 +41,7 @@
           "cost": { "input": 10.0, "output": 50.0, "cache_read": 1.0, "cache_write": 12.5 },
           "input": ["text", "image"],
           "reasoning": true,
-          "compat": { "supports_sampling": false },
+          "compat": { "supports_sampling": false, "supports_tool_changes": true },
           "thinking_level_map": {
             "off": null,
             "minimal": "low",
@@ -60,7 +60,7 @@
           "cost": { "input": 4.0, "output": 20.0, "cache_read": 0.2, "cache_write": 5.0 },
           "input": ["text", "image"],
           "reasoning": true,
-          "compat": { "supports_sampling": false },
+          "compat": { "supports_sampling": false, "supports_tool_changes": true },
           "thinking_level_map": {
             "off": null,
             "minimal": "low",
@@ -79,7 +79,7 @@
           "cost": { "input": 5.0, "output": 25.0, "cache_read": 0.5, "cache_write": 6.25 },
           "input": ["text", "image"],
           "reasoning": true,
-          "compat": { "supports_sampling": false },
+          "compat": { "supports_sampling": false, "supports_tool_changes": true },
           "thinking_level_map": {
             "off": "disabled",
             "minimal": "low",
@@ -98,7 +98,7 @@
           "cost": { "input": 5.0, "output": 25.0, "cache_read": 0.5, "cache_write": 6.25 },
           "input": ["text", "image"],
           "reasoning": true,
-          "compat": { "supports_sampling": false },
+          "compat": { "supports_sampling": false, "supports_tool_changes": true },
           "thinking_level_map": {
             "off": "disabled",
             "minimal": "low",
@@ -153,7 +153,7 @@
           "cost": { "input": 2.0, "output": 10.0, "cache_read": 0.2, "cache_write": 2.5 },
           "input": ["text", "image"],
           "reasoning": true,
-          "compat": { "supports_sampling": false },
+          "compat": { "supports_sampling": false, "supports_tool_changes": true },
           "thinking_level_map": {
             "off": "between_tools",
             "minimal": "low",

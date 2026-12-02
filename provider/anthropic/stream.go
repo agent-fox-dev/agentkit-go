@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	sdk "github.com/anthropics/anthropic-sdk-go"
+	sdk "github.com/anthropics/anthropic-sdk-go/v2"
 	"net/http"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -14,15 +16,48 @@ import (
 	"github.com/agent-fox-dev/agentkit-go/core"
 	"github.com/agent-fox-dev/agentkit-go/provider"
 	"github.com/agent-fox-dev/agentkit-go/wire"
-	"github.com/anthropics/anthropic-sdk-go/option"
+	"github.com/anthropics/anthropic-sdk-go/v2/option"
 	"golang.org/x/oauth2"
 )
 
 // APIVersion is the anthropic-version the SDK sends.
-const APIVersion = "2023-06-01"
+const APIVersion = "2026-10-21"
 
-// VertexAPIVersion is the anthropic_version a Vertex request body carries.
-const VertexAPIVersion = "vertex-2023-10-16"
+// VertexAPIVersion is the anthropic_version a Vertex request body carries:
+// the SDK moves the header's version into the body.
+const VertexAPIVersion = APIVersion
+
+// BedrockLegacyAPIVersion is the anthropic_version a Bedrock request for a
+// model older than Claude 4.7 carries. Bedrock serves those models on this
+// version only, and every later one on APIVersion.
+const BedrockLegacyAPIVersion = "bedrock-2023-05-31"
+
+// claudeVersion finds the generation in a Claude model id of the current
+// naming, claude-<family>-<major>[-<minor>]: claude-opus-4-6,
+// us.anthropic.claude-haiku-4-5-20251001-v1:0.
+var claudeVersion = regexp.MustCompile(`claude-(?:opus|sonnet|haiku)-(\d+)(?:-(\d+))?`)
+
+// bedrockLegacyModel reports whether id names a model Bedrock serves only on
+// BedrockLegacyAPIVersion: one older than Claude 4.7. An id it cannot read a
+// generation from is taken to be current, except the claude-3 ids, whose
+// naming puts the generation before the family.
+func bedrockLegacyModel(id string) bool {
+	if strings.Contains(id, "claude-3-") {
+		return true
+	}
+	m := claudeVersion.FindStringSubmatch(id)
+	if m == nil {
+		return false
+	}
+	major, _ := strconv.Atoi(m[1])
+	// A date follows the family where the id has no minor
+	// (claude-sonnet-4-20250514): eight digits are not a minor.
+	minor := 0
+	if len(m[2]) <= 2 {
+		minor, _ = strconv.Atoi(m[2])
+	}
+	return major < 4 || (major == 4 && minor < 7)
+}
 
 // Options configures the provider. The zero value is usable.
 type Options struct {
@@ -76,6 +111,32 @@ type Options struct {
 	// validated before it runs. A name that is no tool of the request is
 	// ignored.
 	NonStrictTools []string
+	// InlineToolChanges says how a tool that appears mid-session (a tool
+	// result's AddedToolNames) is declared. True declares it in a message, at
+	// the point where it appeared, and leaves the tools array as the session
+	// started with it: the prompt cache of the system prompt and the
+	// transcript survives, and so do earlier thinking blocks on the models
+	// that bind them to the tool set. It needs the BetaInlineTools beta, which
+	// the provider then sends on every request. False appends the tool to the
+	// tools array, which every model and deployment accepts and which rewrites
+	// that cache once per added tool. Nil chooses: true when the provider
+	// resolved the Anthropic API itself, with no base URL override, and the
+	// model's catalog row sets compat.supports_tool_changes; false for Vertex
+	// AI, Bedrock, a gateway and a caller's own Client.
+	InlineToolChanges *bool
+	// EagerToolInput sets eager_input_streaming on every tool: the API
+	// streams a tool's arguments as the model writes them instead of holding
+	// each parameter back until it is complete, so a long argument starts
+	// arriving at once. Nil turns it on for the Anthropic API itself and for
+	// Vertex AI, and leaves it off for Bedrock (whose older deployments
+	// refuse the field), a base URL override and a caller's own Client.
+	// Either way a tool call whose arguments did not arrive as valid JSON is
+	// answered with the truncation notice and never run.
+	EagerToolInput *bool
+	// ClearToolUses turns on server-side clearing of old tool results, which
+	// keeps a long tool loop's input from growing with every result; nil
+	// sends nothing. The provider then sends the BetaContextManagement beta.
+	ClearToolUses *ClearToolUses
 	// Headers merge into every request. A present-nil value is a DELETION
 	// MARKER suppressing a default of that name; no string
 	// value can express that.
@@ -114,6 +175,27 @@ type client struct {
 	prefix *provider.ToolPrefix
 }
 
+// bodyOptions are the options that shape a request body for m. src is the
+// deployment the request goes to and firstParty says it is the Anthropic API
+// itself; the two decide the options left nil.
+func (o Options) bodyOptions(m *core.Model, prefix *provider.ToolPrefix, src Source, firstParty bool) bodyOptions {
+	bo := bodyOptions{retention: core.CacheRetentionShort, prefix: prefix, nonStrict: o.NonStrictTools,
+		inlineTools:   firstParty && parseCompat(m).SupportsToolChanges,
+		eagerInput:    firstParty || src == SourceVertex,
+		clearToolUses: o.ClearToolUses,
+		bedrockLegacy: src == SourceBedrock && bedrockLegacyModel(m.ID)}
+	if o.EagerToolInput != nil {
+		bo.eagerInput = *o.EagerToolInput
+	}
+	if o.CacheRetention != "" {
+		bo.retention = o.CacheRetention
+	}
+	if o.InlineToolChanges != nil {
+		bo.inlineTools = *o.InlineToolChanges
+	}
+	return bo
+}
+
 func (c *client) now() time.Time {
 	if c.opts.Now != nil {
 		return c.opts.Now()
@@ -133,12 +215,8 @@ func (c *client) Stream(ctx context.Context, req core.Request) (<-chan core.Stre
 }
 
 func (c *client) stream(ctx context.Context, m *core.Model, req core.Request) *core.EventStream {
-	retention := core.CacheRetentionShort
-	if c.opts.CacheRetention != "" {
-		retention = c.opts.CacheRetention
-	}
-
-	body, rep, sync, err := buildRequest(m, req, retention, c.prefix, c.opts.NonStrictTools)
+	src, firstParty := c.target()
+	body, rep, sync, err := buildRequest(m, req, c.opts.bodyOptions(m, c.prefix, src, firstParty))
 	if err != nil {
 		return core.ErrorStream(nil, fmt.Errorf("anthropic: building request: %w", err))
 	}
@@ -174,13 +252,13 @@ func (c *client) stream(ctx context.Context, m *core.Model, req core.Request) *c
 	}
 
 	s := core.NewEventStream(core.StreamOptions{})
-	go c.run(ctx, s, m, req, raw)
+	go c.run(ctx, s, m, req, raw, body.betas)
 	return s
 }
 
 // requestOptions are the per-request SDK options: the body, then the
 // caller's transport, retry count, headers and response hook.
-func (c *client) requestOptions(m *core.Model, raw []byte) []option.RequestOption {
+func (c *client) requestOptions(m *core.Model, raw []byte, betas []string) []option.RequestOption {
 	// The body is ours: SDK params would re-encode replayed tool_use input,
 	// and its bytes must reach the wire as the model wrote them.
 	opts := []option.RequestOption{option.WithRequestBody("application/json", raw)}
@@ -190,6 +268,13 @@ func (c *client) requestOptions(m *core.Model, raw []byte) []option.RequestOptio
 	// A resolved client already carries MaxRetries; a caller's own does not.
 	if n := c.opts.MaxRetries; n != nil && c.opts.Client != nil {
 		opts = append(opts, option.WithMaxRetries(*n))
+	}
+	// The betas the body needs join the configured ones. They are added, not
+	// set, so a caller's own Client keeps the betas it carries.
+	for _, b := range betas {
+		if !slices.Contains(c.opts.Betas, b) {
+			opts = append(opts, option.WithHeaderAdd("anthropic-beta", b))
+		}
 	}
 	// A request's own headers win, and a present-nil value
 	// removes the header the provider would otherwise send — how a gateway
@@ -218,7 +303,7 @@ func (c *client) requestOptions(m *core.Model, raw []byte) []option.RequestOptio
 }
 
 func (c *client) run(ctx context.Context, s *core.EventStream, m *core.Model, req core.Request,
-	raw []byte) {
+	raw []byte, betas []string) {
 	d := &decodeState{
 		s: s, model: m, lookup: c.opts.BillingLookup,
 		partial: core.AssistantMessage{
@@ -250,7 +335,7 @@ func (c *client) run(ctx context.Context, s *core.EventStream, m *core.Model, re
 		return
 	}
 
-	opts := c.requestOptions(m, raw)
+	opts := c.requestOptions(m, raw, betas)
 
 	stream := sc.Messages.NewStreaming(ctx, sdk.MessageNewParams{}, opts...)
 	defer stream.Close()
@@ -594,6 +679,16 @@ func (d *decodeState) finish() {
 	// names the requested model again.
 	final := d.finalMessage(d.partial.Content)
 	final.StopReason = MapStopReason(d.stopRaw)
+	if d.salvaged > 0 {
+		// A tool call whose arguments had to be repaired is not the call the
+		// model made, whatever the stop reason says: with eager input
+		// streaming the API passes on arguments it has not checked, and a
+		// refusal can cut a call off mid-argument. The loop runs none of a
+		// turn's calls when the turn was truncated, and answers each so the
+		// model can re-issue; a repaired call is the same case. The vendor's
+		// own word stays in RawStopReason.
+		final.StopReason = core.StopReasonLength
+	}
 	final.RawStopReason = d.stopRaw
 	final.StopDetail = d.stopDetail
 
@@ -758,9 +853,6 @@ func applyThinking(r *request, m *core.Model, effort core.Effort) {
 		}
 		r.Thinking = &thinking{Type: "adaptive"}
 		r.OutputConfig = &outputConfig{Effort: e}
-		// Thinking rejects any explicit temperature or top_p. Dropping them
-		// is the only option that keeps the request valid.
-		r.Temperature, r.TopP = nil, nil
 	}
 }
 
@@ -801,5 +893,4 @@ func applyBudget(r *request, n int) {
 		return
 	}
 	r.Thinking = &thinking{Type: "enabled", BudgetTokens: &n}
-	r.Temperature, r.TopP = nil, nil
 }

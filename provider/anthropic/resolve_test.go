@@ -8,9 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	sdk "github.com/anthropics/anthropic-sdk-go"
-	"github.com/anthropics/anthropic-sdk-go/option"
+	sdk "github.com/anthropics/anthropic-sdk-go/v2"
+	"github.com/anthropics/anthropic-sdk-go/v2/option"
 
+	"github.com/agent-fox-dev/agentkit-go/core"
 	"github.com/agent-fox-dev/agentkit-go/internal/testutil"
 	"github.com/agent-fox-dev/agentkit-go/provider/anthropic"
 )
@@ -42,6 +43,11 @@ func TestResolveBuildsTheDeploymentTheEnvSelects(t *testing.T) {
 	header := func(name, want string) func(*http.Request) bool {
 		return func(r *http.Request) bool { return r.Header.Get(name) == want }
 	}
+	// The SDK client carries no Anthropic credential to Vertex: Google's
+	// token is added beneath it, by the transport.
+	noAnthropicKey := func(r *http.Request) bool {
+		return r.Header.Get("X-Api-Key") == "" && r.Header.Get("Authorization") == ""
+	}
 	cases := []struct {
 		name string
 		env  anthropic.MapEnv
@@ -49,9 +55,9 @@ func TestResolveBuildsTheDeploymentTheEnvSelects(t *testing.T) {
 		url  string
 		auth func(*http.Request) bool
 	}{
-		{"an API key", anthropic.MapEnv{"ANTHROPIC_API_KEY": "sk-ant-k"}, anthropic.SourceDirect, direct, header("X-Api-Key", "sk-ant-k")},
+		{"an API key", anthropic.MapEnv{"ANTHROPIC_API_KEY": "sk-ant-k"}, anthropic.SourceDirect, direct, header("Authorization", "Bearer sk-ant-k")},
 		{"a base URL", anthropic.MapEnv{"ANTHROPIC_API_KEY": "k", "ANTHROPIC_BASE_URL": "https://gw.internal/"},
-			anthropic.SourceDirect, "https://gw.internal/v1/messages", header("X-Api-Key", "k")},
+			anthropic.SourceDirect, "https://gw.internal/v1/messages", header("Authorization", "Bearer k")},
 		{"an auth token is a bearer", anthropic.MapEnv{"ANTHROPIC_AUTH_TOKEN": "tok"}, anthropic.SourceDirect, direct,
 			header("Authorization", "Bearer tok")},
 		{"an OAuth token is a bearer with the OAuth beta", anthropic.MapEnv{"ANTHROPIC_OAUTH_TOKEN": "sk-ant-oat01-x"},
@@ -60,22 +66,22 @@ func TestResolveBuildsTheDeploymentTheEnvSelects(t *testing.T) {
 			}},
 		{"the API key outranks the bearers", anthropic.MapEnv{"ANTHROPIC_API_KEY": "key", "ANTHROPIC_AUTH_TOKEN": "tok",
 			"ANTHROPIC_OAUTH_TOKEN": "oa"}, anthropic.SourceDirect, direct, func(r *http.Request) bool {
-			return r.Header.Get("X-Api-Key") == "key" && r.Header.Get("Authorization") == "" && r.Header.Get("anthropic-beta") == ""
+			return r.Header.Get("Authorization") == "Bearer key" && r.Header.Get("anthropic-beta") == ""
 		}},
 		{"the auth token outranks the OAuth token", anthropic.MapEnv{"ANTHROPIC_AUTH_TOKEN": "tok", "ANTHROPIC_OAUTH_TOKEN": "oa"},
 			anthropic.SourceDirect, direct, header("Authorization", "Bearer tok")},
 		{"off flags fall through to direct", anthropic.MapEnv{"CLAUDE_CODE_USE_VERTEX": "0", "GOOGLE_CLOUD_PROJECT": "p",
 			"CLAUDE_CODE_USE_BEDROCK": "false", "AWS_REGION": "us-west-2", "ANTHROPIC_API_KEY": "k"},
-			anthropic.SourceDirect, direct, header("X-Api-Key", "k")},
+			anthropic.SourceDirect, direct, header("Authorization", "Bearer k")},
 		{"Vertex with a proxy", anthropic.MapEnv{"CLAUDE_CODE_USE_VERTEX": "1", "ANTHROPIC_VERTEX_PROJECT_ID": "my-proj",
 			"CLOUD_ML_REGION": "europe-west1", "ANTHROPIC_VERTEX_BASE_URL": "https://proxy.internal",
 			"ANTHROPIC_AUTH_TOKEN": "ya29.tok"}, anthropic.SourceVertex,
 			"https://proxy.internal/v1/projects/my-proj/locations/europe-west1/publishers/anthropic/models/claude-test:rawPredict",
-			header("X-Api-Key", "")},
+			noAnthropicKey},
 		{"Vertex's default location, an API key notwithstanding", anthropic.MapEnv{"CLAUDE_CODE_USE_VERTEX": "true",
 			"GOOGLE_CLOUD_PROJECT": "p1", "ANTHROPIC_AUTH_TOKEN": "ya29.tok", "ANTHROPIC_API_KEY": "sk-ant-x"}, anthropic.SourceVertex,
 			"https://aiplatform.googleapis.com/v1/projects/p1/locations/global/publishers/anthropic/models/claude-test:rawPredict",
-			header("X-Api-Key", "")},
+			noAnthropicKey},
 		{"Bedrock with static keys", anthropic.MapEnv{"CLAUDE_CODE_USE_BEDROCK": "1", "AWS_REGION": "us-west-2",
 			"AWS_ACCESS_KEY_ID": "AKIDTEST", "AWS_SECRET_ACCESS_KEY": "secret"}, anthropic.SourceBedrock,
 			"https://bedrock-runtime.us-west-2.amazonaws.com/model/claude-test/invoke", func(r *http.Request) bool {
@@ -145,5 +151,38 @@ func TestResolveFailsSayingWhatIsMissing(t *testing.T) {
 	_, _, err = anthropic.Resolve(anthropic.MapEnv{"CLAUDE_CODE_USE_VERTEX": "1", "ANTHROPIC_API_KEY": "k"})
 	if err == nil || !strings.Contains(err.Error(), anthropic.VertexProjectVar) || !strings.Contains(err.Error(), anthropic.GoogleProjectVar) {
 		t.Fatalf("Vertex with no project: err = %v", err)
+	}
+}
+
+// Bedrock serves a model older than Claude 4.7 on its earlier API version
+// only, so a request for one carries that version in the body; every later
+// model, and an id no generation can be read from, carries the SDK's.
+func TestBedrockSendsAnOlderModelItsOwnAPIVersion(t *testing.T) {
+	env := map[string]string{anthropic.BedrockEnableVar: "1", "AWS_ACCESS_KEY_ID": "id", "AWS_SECRET_ACCESS_KEY": "secret"}
+	for id, want := range map[string]string{
+		"anthropic.claude-opus-4-6-v1":                 anthropic.BedrockLegacyAPIVersion,
+		"us.anthropic.claude-haiku-4-5-20251001-v1:0":  anthropic.BedrockLegacyAPIVersion,
+		"anthropic.claude-sonnet-4-20250514-v1:0":      anthropic.BedrockLegacyAPIVersion,
+		"anthropic.claude-3-5-sonnet-20241022-v2:0":    anthropic.BedrockLegacyAPIVersion,
+		"anthropic.claude-opus-4-7":                    anthropic.APIVersion,
+		"global.anthropic.claude-sonnet-5-5":           anthropic.APIVersion,
+		"arn:aws:bedrock:us-east-1:1:inference/custom": anthropic.APIVersion,
+	} {
+		m := testModel()
+		m.ID = id
+		x := run(t, m, core.Request{Temperature: new(0.2)}, anthropic.Options{Env: env}, 200, streamFixture())
+		if x.req == nil {
+			t.Fatalf("%s: nothing sent: %v", id, x.err)
+		}
+		if got := x.sent(t)["anthropic_version"]; got != want || x.sent(t)["temperature"] != nil {
+			t.Errorf("%s: anthropic_version = %v (temperature %v), want %s", id, got, x.sent(t)["temperature"], want)
+		}
+	}
+	// The same id on the Anthropic API takes the header's version.
+	m := testModel()
+	m.ID = "claude-opus-4-6"
+	if x := run(t, m, core.Request{}, anthropic.Options{}, 200, streamFixture()); x.sent(t)["anthropic_version"] != nil ||
+		x.req.Header.Get("anthropic-version") != anthropic.APIVersion {
+		t.Errorf("direct: anthropic_version = %v, header %q", x.sent(t)["anthropic_version"], x.req.Header.Get("anthropic-version"))
 	}
 }

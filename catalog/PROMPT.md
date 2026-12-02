@@ -204,7 +204,7 @@ checks Astra does not restate `use_max_tokens`).
 
 | Wire | Adapter struct | Keys |
 |---|---|---|
-| `anthropic-messages` | `provider/anthropic/anthropic.go` `compat` | `supports_sampling` (false → drop `temperature`/`top_p`; set on the Claude 4.7+ generation), `supports_long_cache_retention` |
+| `anthropic-messages` | `provider/anthropic/anthropic.go` `compat` | `supports_sampling` (a record of whether the model takes `temperature`/`top_p`; the adapter reads it no longer, because API version `2026-10-21` refuses both on every model), `supports_long_cache_retention`, `supports_tool_changes` (true → a tool added mid-session is declared by a `tool_addition` block in a `system` message; set on the models the vendor lists for mid-conversation tool changes) |
 | `openai-completions` | `provider/openai/openai.go` `Compat` | `use_max_tokens`, `supports_store`, `supports_developer_role`, `supports_reasoning_effort`, `supports_strict_tools`, `supports_temperature`, `supports_long_cache_retention`, `supports_finish_reason`, `allows_null_assistant_content`, `allows_user_after_tool_result`, `requires_tool_result_name`, `thinking_format`, `thinking_token_budget_field`, `cache_control_format` |
 | `openai-responses` | `provider/openairesponses/responses.go` `Compat` | `use_instructions_field`, `supports_reasoning_items`, `supports_encrypted_reasoning`, `supports_service_tier`, `supports_prompt_cache_key`, `supports_function_strict`, `supports_store_flag`, `supports_reasoning_summary`, `supports_sampling_params` |
 | `google-generative-ai` | `provider/google/google.go` `Compat` | `can_disable_thinking`, `min_thinking_budget`, `max_thinking_budget`, `include_thoughts` |

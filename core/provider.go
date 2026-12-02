@@ -20,10 +20,12 @@ type Request struct {
 	Messages Messages
 	// Tools is []ToolWire, not []Tool, so no provider can reach a handler or
 	// any other field a request body must not carry.
-	Tools         []ToolWire
-	ToolChoice    ToolChoice
-	MaxTokens     *int     // upper bound; capped at the model's output cap
-	Temperature   *float64 // nil is absent; an explicit 0 is sent
+	Tools      []ToolWire
+	ToolChoice ToolChoice
+	MaxTokens  *int // upper bound; capped at the model's output cap
+	// Temperature and TopP are sent by the wires that take them: nil is
+	// absent and an explicit 0 is sent. The Anthropic wire takes neither.
+	Temperature   *float64
 	TopP          *float64
 	StopSequences []string
 	// Effort is the thinking effort; empty sends none.
@@ -134,7 +136,7 @@ type Model struct {
 	// effort is sent by its own name.
 	Efforts map[Effort]*string
 	// Compat is the catalog row's capability object, as JSON (for example
-	// {"supports_sampling": false}).
+	// {"supports_tool_changes": true}).
 	Compat json.RawMessage
 }
 
