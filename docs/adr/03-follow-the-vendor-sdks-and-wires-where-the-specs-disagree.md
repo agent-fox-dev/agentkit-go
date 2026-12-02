@@ -61,6 +61,29 @@ keeps auth, retries and stream framing.
   omits thinking; an effort the row does not list is omitted, not clamped.
   `max_tokens` is capped at the row's output cap. `tool_choice: "none"` is
   sent.
+- **Tools added mid-session.** The wire renders tools, then system, then
+  messages, so any change to the `tools` array, an appended tool included,
+  rewrites the prompt cache of the system prompt and the whole transcript, and
+  on the models that bind a thinking block to the tool set it was produced
+  with, replaying an earlier thinking block after the change is a 400. Where
+  the model's row sets `compat.supports_tool_changes` and the provider
+  resolved the Anthropic API itself, a tool a result's `AddedToolNames` marks
+  is therefore declared by value, in a `tool_addition` block of a `system`
+  message placed after the user turn that holds the marker, and `tools` stays
+  as the session started with it; the request carries the
+  `inline-tools-2026-09-15` beta. Elsewhere (Vertex AI, Bedrock, a base URL
+  override, a caller's own client, a row without the key) the tool is
+  appended after the established ones, which keeps only the cached tool list
+  up to the breakpoint. `Options.InlineToolChanges` decides either way. The
+  provider derives the declarations from the transcript on every request, so
+  a tool the embedder later withdraws takes its declaration with it, which is
+  an edit of the transcript like any other.
+- **Another model's thinking.** A thinking block of another Claude model
+  (an id starting `claude-`, or Bedrock's `anthropic.claude-`) is replayed as
+  it arrived: the API drops, unbilled, a block the target cannot read. Only a
+  turn of another vendor's model, a gateway's `anthropic/claude-…` among
+  them, has its signed thinking sent as text and its redacted thinking
+  dropped.
 - **Strict tools.** The API totals its strict-mode limits over a request (20
   strict tools, 16 union parameters) and answers 400 past either, and the
   strict rewrite widens every optional property into a union with null. So

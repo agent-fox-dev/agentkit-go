@@ -72,6 +72,26 @@ type request struct {
 	// block index), or is {-1, -1} with no prefix. StampCacheControl puts a
 	// breakpoint there.
 	prefixEnd [2]int
+	// betas are the anthropic-beta values this body needs. They travel in a
+	// header, not in the body, so the field is unexported and never
+	// marshalled; Stream sends them beside Options.Betas.
+	betas []string
+}
+
+// BetaInlineTools is the beta a tool defined in a message needs: the
+// tool_addition block a late-added tool is declared with (see
+// Options.InlineToolChanges).
+const BetaInlineTools = "inline-tools-2026-09-15"
+
+// bodyOptions are what the provider's configuration, and the deployment a
+// request goes to, add to a request body.
+type bodyOptions struct {
+	retention core.CacheRetention
+	prefix    *provider.ToolPrefix
+	nonStrict []string
+	// inlineTools declares a late-added tool in a message instead of in
+	// tools.
+	inlineTools bool
 }
 
 type thinking struct {
@@ -98,7 +118,9 @@ type cacheControl struct {
 }
 
 type message struct {
-	Role    string  `json:"role"` // "user" | "assistant"
+	// Role is "user" or "assistant", or "system" for the message a tool
+	// defined mid-conversation is declared in.
+	Role    string  `json:"role"`
 	Content []block `json:"content"`
 }
 
@@ -133,7 +155,17 @@ type block struct {
 	Signature string  `json:"signature,omitzero"`
 	Data      *string `json:"data,omitzero"` // redacted_thinking
 
+	// tool_addition
+	Tool *toolChange `json:"tool,omitzero"`
+
 	CacheControl *cacheControl `json:"cache_control,omitzero"`
+}
+
+// toolChange is what a tool_addition block adds: a tool defined by value,
+// its definition being the same object a tools entry holds.
+type toolChange struct {
+	Type       string `json:"type"` // "tool_definition"
+	Definition *tool  `json:"definition"`
 }
 
 type tool struct {
@@ -147,15 +179,12 @@ type tool struct {
 	// core.ToolWire, so they cannot reach this struct.
 	Strict       bool          `json:"strict"`
 	CacheControl *cacheControl `json:"cache_control,omitzero"`
-	// There is deliberately no defer_loading here. Deferred tool loading on
-	// this wire is ORDER alone: a tool that appeared mid-session is appended
-	// after the established ones so the cached prefix stays byte-identical,
-	// and it carries no cache_control because a breakpoint there would sit
-	// past the prefix it exists to preserve. `defer_loading: true` is a
-	// different feature — it HIDES the tool from the model until a
-	// tool-search server tool finds it — and sending it without declaring that
-	// server tool made every late-added tool invisible for the rest of the
-	// session.
+	// There is deliberately no defer_loading here. `defer_loading: true`
+	// HIDES the tool from the model until a tool-search server tool or a
+	// tool_addition by reference surfaces it, and sending it without either
+	// made every late-added tool invisible for the rest of the session. A
+	// tool that appeared mid-session is declared one of two ways instead; see
+	// buildRequest.
 }
 
 // wireSchema marshals a tool's schema for the wire: in the strict subset
@@ -367,13 +396,11 @@ func BuildRequestJSON(req core.Request, m core.Model) ([]byte, error) {
 
 // BuildRequestJSONWith is BuildRequestJSON for a provider configured with
 // opts: the options that shape the request body (CacheRetention,
-// NonStrictTools) apply, and the rest are not read.
+// NonStrictTools, InlineToolChanges) apply, and the rest are not read. The
+// body is the one sent to the Anthropic API itself, which is what an option
+// left to follow the deployment (InlineToolChanges) is decided by.
 func BuildRequestJSONWith(req core.Request, m core.Model, opts Options) ([]byte, error) {
-	retention := core.CacheRetentionShort
-	if opts.CacheRetention != "" {
-		retention = opts.CacheRetention
-	}
-	body, _, _, err := buildRequest(&m, req, retention, nil, opts.NonStrictTools)
+	body, _, _, err := buildRequest(&m, req, opts.bodyOptions(&m, nil, true))
 	if err != nil {
 		return nil, err
 	}
@@ -437,21 +464,34 @@ func BuildRequest(m *core.Model, req core.Request, retention core.CacheRetention
 // turn, for bytes that did not change.
 func BuildRequestCached(m *core.Model, req core.Request, retention core.CacheRetention,
 	prefix *provider.ToolPrefix) (*request, RepairReport, provider.SyncReport, error) {
-	return buildRequest(m, req, retention, prefix, nil)
+	return buildRequest(m, req, bodyOptions{retention: retention, prefix: prefix})
 }
 
-// buildRequest is BuildRequestCached for a provider that keeps the tools named
-// in nonStrict out of strict mode.
-func buildRequest(m *core.Model, req core.Request, retention core.CacheRetention,
-	prefix *provider.ToolPrefix, nonStrict []string) (*request, RepairReport, provider.SyncReport, error) {
+// buildRequest is BuildRequestCached with the provider's configuration
+// applied.
+//
+// # Tools added mid-session
+//
+// The wire renders tools, then system, then messages, and a cache entry
+// covers everything rendered before its breakpoint. So ANY change to the
+// tools array, an appended tool included, rewrites the cache of the system
+// prompt and of the whole transcript; and on the models that bind a thinking
+// block to the tools it was produced with, it makes every earlier thinking
+// block invalid, which is a 400 when one is replayed.
+//
+// With bo.inlineTools a late-added tool therefore never enters tools: it is
+// declared by a tool_addition block in a system message at the point of the
+// transcript where it appeared, and tools stays byte-identical for the
+// session. Without it (a model or a deployment that has no such block) the
+// tool is appended after the established ones, which keeps only the cached
+// tool list up to the breakpoint on the last of those.
+func buildRequest(m *core.Model, req core.Request, bo bodyOptions) (*request, RepairReport, provider.SyncReport, error) {
 	var sync provider.SyncReport
 	repaired, rep := RepairTranscript(req.Messages, TargetFor(m, NormalizeToolCallID))
-	messages, prefixEnd := encodeWithPrefix(req.Prefix, repaired, m)
 
 	out := &request{
 		Model:         m.ID,
-		Messages:      messages,
-		prefixEnd:     prefixEnd,
+		prefixEnd:     [2]int{-1, -1},
 		Temperature:   req.Temperature,
 		TopP:          req.TopP,
 		StopSequences: req.StopSequences,
@@ -464,13 +504,6 @@ func buildRequest(m *core.Model, req core.Request, retention core.CacheRetention
 	// model.
 	if !parseCompat(m).supportsSampling() {
 		out.Temperature, out.TopP = nil, nil
-	}
-
-	// A nil messages array is not an empty one on the wire: `"messages":null`
-	// is a 400 where `[]` is merely an empty (also rejected, but by a message
-	// that says so) transcript.
-	if out.Messages == nil {
-		out.Messages = []message{}
 	}
 
 	// The caller's max_tokens is an UPPER BOUND, capped at the model's output
@@ -494,17 +527,15 @@ func buildRequest(m *core.Model, req core.Request, retention core.CacheRetention
 		}
 	}
 
-	// Immediate tools first, deferred tools after. The ORDER is
-	// the mechanism — appending late arrivals keeps the cached prefix byte-
-	// identical, where inserting them anywhere else rewrites it and costs the
-	// whole provider-side cache over one added tool.
+	// Immediate tools first, deferred tools after or, with bo.inlineTools,
+	// not in tools at all.
 	split := provider.SplitDeferredTools(req.Tools, req.Messages)
 	out.immediateTools = len(split.Immediate)
 	// ONE Sync over the whole tool list, before the split. Syncing the two
 	// halves separately would make each call see the other half as removed —
 	// reporting a prefix invalidation on every turn and evicting the very
 	// entries the cache exists to keep.
-	schemas, srep, err := prefix.SyncWith(req.Tools, wireSchema)
+	schemas, srep, err := bo.prefix.SyncWith(req.Tools, wireSchema)
 	if err != nil {
 		return nil, rep, sync, nameSchemaFailure(req.Tools, err)
 	}
@@ -513,18 +544,41 @@ func buildRequest(m *core.Model, req core.Request, retention core.CacheRetention
 	for i, tw := range req.Tools {
 		byName[tw.Name] = schemas[i]
 	}
-	// Both halves are declared as ordinary, model-visible tools. The deferred
-	// half differs only in POSITION (after the prefix) and in carrying no
-	// breakpoint; see the tool struct for why it is not marked defer_loading.
-	strict := strictTools(append(slices.Clone(split.Immediate), split.Deferred...), nonStrict)
-	appendTools := func(ts []core.ToolWire) {
-		for _, tw := range ts {
-			out.Tools = append(out.Tools, tool{Name: tw.Name, Description: tw.Description,
-				InputSchema: byName[tw.Name], Strict: strict[tw.Name]})
+	// Both halves are ordinary, model-visible tools, and whether one is strict
+	// does not depend on where it is declared.
+	strict := strictTools(append(slices.Clone(split.Immediate), split.Deferred...), bo.nonStrict)
+	wireTool := func(tw core.ToolWire) tool {
+		return tool{Name: tw.Name, Description: tw.Description,
+			InputSchema: byName[tw.Name], Strict: strict[tw.Name]}
+	}
+	for _, tw := range split.Immediate {
+		out.Tools = append(out.Tools, wireTool(tw))
+	}
+	var additions map[string]tool
+	if bo.inlineTools {
+		out.betas = append(out.betas, BetaInlineTools)
+		additions = make(map[string]tool, len(split.Deferred))
+		for _, tw := range split.Deferred {
+			additions[tw.Name] = wireTool(tw)
 		}
 	}
-	appendTools(split.Immediate)
-	appendTools(split.Deferred)
+
+	var declared map[string]bool
+	out.Messages, out.prefixEnd, declared = encodeWithPrefix(req.Prefix, repaired, m, additions)
+	// A nil messages array is not an empty one on the wire: `"messages":null`
+	// is a 400 where `[]` is merely an empty (also rejected, but by a message
+	// that says so) transcript.
+	if out.Messages == nil {
+		out.Messages = []message{}
+	}
+	// A deferred tool no message declared goes after the established ones:
+	// every one of them without bo.inlineTools, and otherwise one whose marker
+	// the repair pass dropped with its result, which must not lose the tool.
+	for _, tw := range split.Deferred {
+		if !declared[tw.Name] {
+			out.Tools = append(out.Tools, wireTool(tw))
+		}
+	}
 
 	// ToolChoice absent is NOT auto: a provider must not invent a selection
 	// when the field is empty. A forced choice — any, or one named tool — is
@@ -537,7 +591,7 @@ func buildRequest(m *core.Model, req core.Request, retention core.CacheRetention
 		out.ToolChoice = &toolChoice{Type: "none"}
 	}
 
-	StampCacheControl(out, retention, m)
+	StampCacheControl(out, bo.retention, m)
 	// Thinking is part of the request body, not the deployment, so it is
 	// applied here — where BuildRequest, the goldens' and the differential
 	// harness's capture point, sees it — rather than in Stream. The Vertex
@@ -552,22 +606,26 @@ func buildRequest(m *core.Model, req core.Request, retention core.CacheRetention
 // moves between them; when the prefix ends and the history begins with the
 // same role, the history's first message is joined onto the prefix's last,
 // because consecutive turns of one role are one turn on the wire.
-func encodeWithPrefix(prefix, history core.Messages, m *core.Model) ([]message, [2]int) {
+//
+// additions are the tools the history declares in a message (see
+// encodeHistory), and the third result names the ones it did declare.
+func encodeWithPrefix(prefix, history core.Messages, m *core.Model,
+	additions map[string]tool) ([]message, [2]int, map[string]bool) {
 	end := [2]int{-1, -1}
+	rest, declared := encodeHistory(history, additions)
 	if len(prefix) == 0 {
-		return encodeMessages(history), end
+		return rest, end, declared
 	}
 	repairedPrefix, _ := RepairTranscript(prefix, TargetFor(m, NormalizeToolCallID))
 	out := encodeMessages(repairedPrefix)
 	if n := len(out); n > 0 && len(out[n-1].Content) > 0 {
 		end = [2]int{n - 1, len(out[n-1].Content) - 1}
 	}
-	rest := encodeMessages(history)
 	if n := len(out); n > 0 && len(rest) > 0 && out[n-1].Role == rest[0].Role {
 		out[n-1].Content = append(out[n-1].Content, rest[0].Content...)
 		rest = rest[1:]
 	}
-	return append(out, rest...), end
+	return append(out, rest...), end, declared
 }
 
 // StampCacheControl places the prompt-cache breakpoints.
@@ -627,7 +685,14 @@ func StampCacheControl(r *request, retention core.CacheRetention, m *core.Model)
 		// breakpoint the rolling one below moves away from.
 		r.Messages[i].Content[j].CacheControl = prefix
 	}
-	if n := len(r.Messages); n > 0 {
+	// A system message declaring a late-added tool may follow the final user
+	// turn; the rolling breakpoint stays on that turn, and the declaration is
+	// covered from the next request on.
+	n := len(r.Messages)
+	for n > 0 && r.Messages[n-1].Role == "system" {
+		n--
+	}
+	if n > 0 {
 		last := &r.Messages[n-1]
 		if last.Role == "user" && len(last.Content) > 0 {
 			lb := &last.Content[len(last.Content)-1]
@@ -647,6 +712,9 @@ type compat struct {
 	// SupportsSampling is false on rows whose model rejects temperature and
 	// top_p (the Claude 4.7+ generation). Absent means true.
 	SupportsSampling *bool `json:"supports_sampling"`
+	// SupportsToolChanges is true on rows whose model takes a tool_addition
+	// block in a system message. Absent means false.
+	SupportsToolChanges bool `json:"supports_tool_changes"`
 }
 
 func parseCompat(m *core.Model) compat {
@@ -683,7 +751,31 @@ func supportsLongRetention(m *core.Model) bool {
 // produce), begins with another UserMessage. Anthropic rejects two adjacent
 // user turns, so without this the first compacted request 400s.
 func encodeMessages(ms core.Messages) []message {
+	out, _ := encodeHistory(ms, nil)
+	return out
+}
+
+// encodeHistory is encodeMessages for a history that declares tools in
+// messages: additions holds the late-added tools by name, and each is
+// declared where the tool result that marked it (AddedToolNames) sits, by a
+// tool_addition block in a system message. The second result names the tools
+// declared.
+//
+// A system message must follow a user message and be the last message or be
+// followed by an assistant one. A marker is on a tool result, which is a user
+// block, so the declarations it starts are held until the user turn is
+// complete (later results and user messages join it) and written just before
+// the next assistant message, or at the end.
+func encodeHistory(ms core.Messages, additions map[string]tool) ([]message, map[string]bool) {
 	var out []message
+	var pending []block
+	declared := map[string]bool{}
+	flush := func() {
+		if len(pending) > 0 {
+			out = append(out, message{Role: "system", Content: pending})
+			pending = nil
+		}
+	}
 
 	appendTo := func(role string, blocks ...block) {
 		if n := len(out); n > 0 && out[n-1].Role == role {
@@ -713,6 +805,7 @@ func encodeMessages(ms core.Messages) []message {
 				// Anthropic rejects an assistant turn with empty content.
 				continue
 			}
+			flush()
 			appendTo("assistant", b...)
 
 		case core.ToolResultMessage:
@@ -738,9 +831,17 @@ func encodeMessages(ms core.Messages) []message {
 			// identity.
 			n := len(out) - 1
 			out[n].Content = reorderToolResultsFirst(append(out[n].Content, displaced...))
+			for _, name := range v.AddedToolNames {
+				if t, ok := additions[name]; ok && !declared[name] {
+					declared[name] = true
+					pending = append(pending, block{Type: "tool_addition",
+						Tool: &toolChange{Type: "tool_definition", Definition: &t}})
+				}
+			}
 		}
 	}
-	return out
+	flush()
+	return out, declared
 }
 
 // splitResultContent separates content that may nest inside a tool_result from

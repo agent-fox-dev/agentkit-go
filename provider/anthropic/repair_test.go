@@ -107,9 +107,11 @@ func TestRepairAnswersEveryCallInItsPosition(t *testing.T) {
 	}
 }
 
-// Signed thinking is replayed only to the model that signed it; an unsigned
-// block, another model's thinking and its thought signatures cannot be, and
-// become text, or nothing when there is no text to keep.
+// Signed thinking is replayed as it is to the model that signed it and to
+// any other Claude model, since the API drops, unbilled, a block the target
+// cannot read. An unsigned block and another vendor's thinking cannot be
+// replayed and become text, or nothing when there is no text to keep; a
+// thought signature is replayed only to the model that issued it.
 func TestRepairKeepsThinkingOnlyWhereItsSignatureIsValid(t *testing.T) {
 	signed := core.ThinkingBlock{Thinking: "reasoned", Signature: "sig"}
 	redacted := core.ThinkingBlock{Redacted: true, Signature: "opaque"}
@@ -125,7 +127,13 @@ func TestRepairKeepsThinkingOnlyWhereItsSignatureIsValid(t *testing.T) {
 		{"own signed thinking", "claude-test", core.Content{signed, redacted}, core.Content{signed, redacted}, anthropic.RepairReport{}},
 		{"own unsigned thinking", "claude-test", core.Content{core.ThinkingBlock{Thinking: "partial"}, core.ThinkingBlock{}},
 			core.Content{core.TextBlock{Text: "partial"}}, anthropic.RepairReport{DowngradedThinking: 2}},
-		{"another model's", "gpt-x", core.Content{signed, redacted, core.TextBlock{Text: "t"}},
+		{"another Claude model's", "claude-other", core.Content{signed, redacted, core.TextBlock{Text: "t"}},
+			core.Content{signed, redacted, core.TextBlock{Text: "t"}}, anthropic.RepairReport{}},
+		{"another Claude model's, on Bedrock", "us.anthropic.claude-other-v1:0", core.Content{signed, redacted},
+			core.Content{signed, redacted}, anthropic.RepairReport{}},
+		{"a gateway's Claude", "anthropic/claude-other", core.Content{signed, redacted},
+			core.Content{core.TextBlock{Text: "reasoned"}}, anthropic.RepairReport{DowngradedThinking: 1, DroppedRedacted: 1}},
+		{"another vendor's", "gpt-x", core.Content{signed, redacted, core.TextBlock{Text: "t"}},
 			core.Content{core.TextBlock{Text: "reasoned"}, core.TextBlock{Text: "t"}},
 			anthropic.RepairReport{DowngradedThinking: 1, DroppedRedacted: 1}},
 		{"another model's thought signature", "gpt-x", core.Content{sigCall}, core.Content{toolUse("c1", "read", `{}`)},

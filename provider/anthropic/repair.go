@@ -56,9 +56,9 @@ func (r RepairReport) String() string {
 }
 
 // Target describes the model a transcript is being repaired FOR. same_model
-// compares model ids: every turn is Claude over the Messages API, so the
-// model is the whole of a turn's provenance, and getting it wrong silently
-// downgrades every signed thinking block to plain text on the next request.
+// compares model ids; a turn of another Claude model keeps its thinking
+// blocks as they are, and only a turn of another vendor's model has them
+// downgraded to plain text.
 type Target struct {
 	Model string
 	// NormalizeToolCallID rewrites an id into this API's accepted shape. Nil
@@ -86,7 +86,8 @@ func TargetFor(m *core.Model, normalize func(string) string) Target {
 //	1  compute same_model from the model id
 //	2  drop assistant messages whose stop reason is Error or Aborted
 //	2b drop tool results orphaned BY rule 2                       <-- see below
-//	3  cross-model: downgrade signed thinking, drop redacted, strip signatures
+//	3  another vendor's turn: downgrade signed thinking, drop redacted;
+//	   cross-model: strip thought signatures
 //	4  demote thinking blocks with no signature to plain text
 //	5  cross-model: rewrite tool-call ids, remembering the mapping
 //	6  insert a synthetic result for any tool_use still unanswered
@@ -129,7 +130,7 @@ func RepairTranscript(in core.Messages, t Target) (core.Messages, RepairReport) 
 			}
 			// Rule 1.
 			same := v.Model == t.Model
-			c := repairAssistantContent(v.Content, same, &rep)
+			c := repairAssistantContent(v.Content, same, same || isClaudeModel(v.Model), &rep)
 			v.Content = c
 			for _, b := range c {
 				if tu, ok := b.(core.ToolUseBlock); ok {
@@ -175,24 +176,41 @@ func RepairTranscript(in core.Messages, t Target) (core.Messages, RepairReport) 
 	return out, rep
 }
 
+// isClaudeModel reports whether id names a Claude model as this wire's
+// deployments name them: claude-… on the Anthropic API and Vertex AI,
+// ….anthropic.claude-… on Bedrock. A gateway's own spelling (OpenRouter's
+// anthropic/claude-…) is not one: what it returns as a signature need not be
+// what the Messages API issued.
+func isClaudeModel(id string) bool {
+	return strings.HasPrefix(id, "claude-") || strings.Contains(id, "anthropic.claude-")
+}
+
 // repairAssistantContent applies rules 3 and 4 to one message's content.
-func repairAssistantContent(c core.Content, sameModel bool, rep *RepairReport) core.Content {
+// signedHere says the turn's thinking signatures were issued by the Messages
+// API: by the target model, or by another Claude model.
+func repairAssistantContent(c core.Content, sameModel, signedHere bool, rep *RepairReport) core.Content {
 	out := make(core.Content, 0, len(c))
 	for _, b := range c {
 		switch v := b.(type) {
 		case core.ThinkingBlock:
-			// Rule 3: a redacted thinking block is meaningless to another
-			// vendor and is dropped outright.
-			if !sameModel && v.Redacted {
+			// Rule 3 does not touch another CLAUDE model's thinking. The
+			// API drops, unbilled, a block the target model cannot read,
+			// and keeps one it can; a block turned into text here would be
+			// billed as input and read by the target as something the
+			// assistant said.
+			//
+			// Rule 3: a redacted thinking block from another vendor is
+			// meaningless here and is dropped outright.
+			if !signedHere && v.Redacted {
 				rep.DroppedRedacted++
 				continue
 			}
 			// Rule 3 and rule 4 collapse to the same action for different
-			// reasons: cross-model replay of an opaque signature is a hard
+			// reasons: a signature the Messages API did not issue is a hard
 			// 400, and an unsigned block (the residue of an aborted stream)
 			// is rejected too. Signatures are opaque — never parsed,
 			// rewritten or synthesized.
-			if !sameModel || v.Signature == "" {
+			if !signedHere || v.Signature == "" {
 				if v.Thinking == "" {
 					// Nothing to preserve; drop rather than emit an empty
 					// text block, which some providers also reject.

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	sdk "github.com/anthropics/anthropic-sdk-go"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -76,6 +77,19 @@ type Options struct {
 	// validated before it runs. A name that is no tool of the request is
 	// ignored.
 	NonStrictTools []string
+	// InlineToolChanges says how a tool that appears mid-session (a tool
+	// result's AddedToolNames) is declared. True declares it in a message, at
+	// the point where it appeared, and leaves the tools array as the session
+	// started with it: the prompt cache of the system prompt and the
+	// transcript survives, and so do earlier thinking blocks on the models
+	// that bind them to the tool set. It needs the BetaInlineTools beta, which
+	// the provider then sends on every request. False appends the tool to the
+	// tools array, which every model and deployment accepts and which rewrites
+	// that cache once per added tool. Nil chooses: true when the provider
+	// resolved the Anthropic API itself, with no base URL override, and the
+	// model's catalog row sets compat.supports_tool_changes; false for Vertex
+	// AI, Bedrock, a gateway and a caller's own Client.
+	InlineToolChanges *bool
 	// Headers merge into every request. A present-nil value is a DELETION
 	// MARKER suppressing a default of that name; no string
 	// value can express that.
@@ -114,6 +128,21 @@ type client struct {
 	prefix *provider.ToolPrefix
 }
 
+// bodyOptions are the options that shape a request body for m. firstParty
+// says the request goes to the Anthropic API itself, which decides the
+// options left nil.
+func (o Options) bodyOptions(m *core.Model, prefix *provider.ToolPrefix, firstParty bool) bodyOptions {
+	bo := bodyOptions{retention: core.CacheRetentionShort, prefix: prefix, nonStrict: o.NonStrictTools,
+		inlineTools: firstParty && parseCompat(m).SupportsToolChanges}
+	if o.CacheRetention != "" {
+		bo.retention = o.CacheRetention
+	}
+	if o.InlineToolChanges != nil {
+		bo.inlineTools = *o.InlineToolChanges
+	}
+	return bo
+}
+
 func (c *client) now() time.Time {
 	if c.opts.Now != nil {
 		return c.opts.Now()
@@ -133,12 +162,8 @@ func (c *client) Stream(ctx context.Context, req core.Request) (<-chan core.Stre
 }
 
 func (c *client) stream(ctx context.Context, m *core.Model, req core.Request) *core.EventStream {
-	retention := core.CacheRetentionShort
-	if c.opts.CacheRetention != "" {
-		retention = c.opts.CacheRetention
-	}
-
-	body, rep, sync, err := buildRequest(m, req, retention, c.prefix, c.opts.NonStrictTools)
+	_, firstParty := c.target()
+	body, rep, sync, err := buildRequest(m, req, c.opts.bodyOptions(m, c.prefix, firstParty))
 	if err != nil {
 		return core.ErrorStream(nil, fmt.Errorf("anthropic: building request: %w", err))
 	}
@@ -174,13 +199,13 @@ func (c *client) stream(ctx context.Context, m *core.Model, req core.Request) *c
 	}
 
 	s := core.NewEventStream(core.StreamOptions{})
-	go c.run(ctx, s, m, req, raw)
+	go c.run(ctx, s, m, req, raw, body.betas)
 	return s
 }
 
 // requestOptions are the per-request SDK options: the body, then the
 // caller's transport, retry count, headers and response hook.
-func (c *client) requestOptions(m *core.Model, raw []byte) []option.RequestOption {
+func (c *client) requestOptions(m *core.Model, raw []byte, betas []string) []option.RequestOption {
 	// The body is ours: SDK params would re-encode replayed tool_use input,
 	// and its bytes must reach the wire as the model wrote them.
 	opts := []option.RequestOption{option.WithRequestBody("application/json", raw)}
@@ -190,6 +215,13 @@ func (c *client) requestOptions(m *core.Model, raw []byte) []option.RequestOptio
 	// A resolved client already carries MaxRetries; a caller's own does not.
 	if n := c.opts.MaxRetries; n != nil && c.opts.Client != nil {
 		opts = append(opts, option.WithMaxRetries(*n))
+	}
+	// The betas the body needs join the configured ones. They are added, not
+	// set, so a caller's own Client keeps the betas it carries.
+	for _, b := range betas {
+		if !slices.Contains(c.opts.Betas, b) {
+			opts = append(opts, option.WithHeaderAdd("anthropic-beta", b))
+		}
 	}
 	// A request's own headers win, and a present-nil value
 	// removes the header the provider would otherwise send — how a gateway
@@ -218,7 +250,7 @@ func (c *client) requestOptions(m *core.Model, raw []byte) []option.RequestOptio
 }
 
 func (c *client) run(ctx context.Context, s *core.EventStream, m *core.Model, req core.Request,
-	raw []byte) {
+	raw []byte, betas []string) {
 	d := &decodeState{
 		s: s, model: m, lookup: c.opts.BillingLookup,
 		partial: core.AssistantMessage{
@@ -250,7 +282,7 @@ func (c *client) run(ctx context.Context, s *core.EventStream, m *core.Model, re
 		return
 	}
 
-	opts := c.requestOptions(m, raw)
+	opts := c.requestOptions(m, raw, betas)
 
 	stream := sc.Messages.NewStreaming(ctx, sdk.MessageNewParams{}, opts...)
 	defer stream.Close()
