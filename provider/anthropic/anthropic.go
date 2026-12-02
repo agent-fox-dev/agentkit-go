@@ -64,6 +64,9 @@ type request struct {
 	// never alongside a budget: the two are different generations of the
 	// same control, and a model accepts one or the other.
 	OutputConfig *outputConfig `json:"output_config,omitzero"`
+	// ContextManagement asks the API to clear old tool results before the
+	// model reads the transcript (Options.ClearToolUses).
+	ContextManagement *contextManagement `json:"context_management,omitzero"`
 	// immediateTools is the count of leading non-deferred tools. It is
 	// unexported and therefore never marshalled; StampCacheControl reads it to
 	// find the last tool eligible for a breakpoint.
@@ -76,6 +79,76 @@ type request struct {
 	// header, not in the body, so the field is unexported and never
 	// marshalled; Stream sends them beside Options.Betas.
 	betas []string
+}
+
+// BetaContextManagement is the beta server-side context editing needs
+// (Options.ClearToolUses).
+const BetaContextManagement = "context-management-2025-06-27"
+
+// contextManagement is the request's context_management object.
+type contextManagement struct {
+	Edits []contextEdit `json:"edits"`
+}
+
+// contextEdit is one context-editing strategy. An absent key leaves the
+// API's default for it.
+type contextEdit struct {
+	Type            string     `json:"type"` // "clear_tool_uses_20250919"
+	Trigger         *editCount `json:"trigger,omitzero"`
+	Keep            *editCount `json:"keep,omitzero"`
+	ClearAtLeast    *editCount `json:"clear_at_least,omitzero"`
+	ExcludeTools    []string   `json:"exclude_tools,omitzero"`
+	ClearToolInputs bool       `json:"clear_tool_inputs,omitzero"`
+}
+
+// editCount is a threshold of a context edit: a number of input tokens or of
+// tool uses.
+type editCount struct {
+	Type  string `json:"type"` // "input_tokens" | "tool_uses"
+	Value int    `json:"value"`
+}
+
+// ClearToolUses configures server-side clearing of old tool results (the
+// clear_tool_uses_20250919 context edit). Past the trigger the API replaces
+// the oldest tool results with a placeholder before the model reads the
+// transcript; the transcript the embedder holds, and sends, is unchanged, so
+// nothing is lost from the session log and the edit is not one the API holds
+// against replayed thinking blocks. A zero field leaves the API's default.
+//
+// Clearing rewrites the prompt cache from the first cleared result on, so
+// ClearAtLeastInputTokens is how an embedder makes each clearing worth the
+// cache it costs.
+type ClearToolUses struct {
+	// TriggerInputTokens is the input size past which clearing starts.
+	TriggerInputTokens int
+	// KeepToolUses is how many of the most recent tool uses keep their
+	// results.
+	KeepToolUses int
+	// ClearAtLeastInputTokens is the least a clearing must free; one that
+	// would free less is not made.
+	ClearAtLeastInputTokens int
+	// ExcludeTools names tools whose results are never cleared.
+	ExcludeTools []string
+	// ClearToolInputs also clears the arguments of the cleared calls.
+	ClearToolInputs bool
+}
+
+// wire is c as the request's context_management object.
+func (c *ClearToolUses) wire() *contextManagement {
+	count := func(typ string, n int) *editCount {
+		if n <= 0 {
+			return nil
+		}
+		return &editCount{Type: typ, Value: n}
+	}
+	return &contextManagement{Edits: []contextEdit{{
+		Type:            "clear_tool_uses_20250919",
+		Trigger:         count("input_tokens", c.TriggerInputTokens),
+		Keep:            count("tool_uses", c.KeepToolUses),
+		ClearAtLeast:    count("input_tokens", c.ClearAtLeastInputTokens),
+		ExcludeTools:    c.ExcludeTools,
+		ClearToolInputs: c.ClearToolInputs,
+	}}}
 }
 
 // BetaInlineTools is the beta a tool defined in a message needs: the
@@ -92,6 +165,10 @@ type bodyOptions struct {
 	// inlineTools declares a late-added tool in a message instead of in
 	// tools.
 	inlineTools bool
+	// eagerInput streams every tool's arguments as they are generated.
+	eagerInput bool
+	// clearToolUses turns on server-side clearing of old tool results.
+	clearToolUses *ClearToolUses
 }
 
 type thinking struct {
@@ -177,8 +254,15 @@ type tool struct {
 	// arguments match the input schema (see strictTools for the limits). A
 	// tool's output schema, reachable tools and terminating flag are not on
 	// core.ToolWire, so they cannot reach this struct.
-	Strict       bool          `json:"strict"`
-	CacheControl *cacheControl `json:"cache_control,omitzero"`
+	Strict bool `json:"strict"`
+	// EagerInputStreaming has the API stream the tool's arguments as the
+	// model writes them instead of buffering each parameter until it is
+	// whole: the first fragment of a long argument (a file body) arrives at
+	// once instead of after the model has finished it. The API then no longer
+	// checks the arguments are valid JSON, so the decoder does: arguments it
+	// had to repair are never run (see decodeState.finish).
+	EagerInputStreaming bool          `json:"eager_input_streaming,omitzero"`
+	CacheControl        *cacheControl `json:"cache_control,omitzero"`
 	// There is deliberately no defer_loading here. `defer_loading: true`
 	// HIDES the tool from the model until a tool-search server tool or a
 	// tool_addition by reference surfaces it, and sending it without either
@@ -396,11 +480,12 @@ func BuildRequestJSON(req core.Request, m core.Model) ([]byte, error) {
 
 // BuildRequestJSONWith is BuildRequestJSON for a provider configured with
 // opts: the options that shape the request body (CacheRetention,
-// NonStrictTools, InlineToolChanges) apply, and the rest are not read. The
-// body is the one sent to the Anthropic API itself, which is what an option
-// left to follow the deployment (InlineToolChanges) is decided by.
+// NonStrictTools, InlineToolChanges, EagerToolInput, ClearToolUses) apply, and
+// the rest are not read. The body is the one sent to the Anthropic API itself,
+// which is what an option left to follow the deployment (InlineToolChanges,
+// EagerToolInput) is decided by.
 func BuildRequestJSONWith(req core.Request, m core.Model, opts Options) ([]byte, error) {
-	body, _, _, err := buildRequest(&m, req, opts.bodyOptions(&m, nil, true))
+	body, _, _, err := buildRequest(&m, req, opts.bodyOptions(&m, nil, SourceDirect, true))
 	if err != nil {
 		return nil, err
 	}
@@ -549,7 +634,7 @@ func buildRequest(m *core.Model, req core.Request, bo bodyOptions) (*request, Re
 	strict := strictTools(append(slices.Clone(split.Immediate), split.Deferred...), bo.nonStrict)
 	wireTool := func(tw core.ToolWire) tool {
 		return tool{Name: tw.Name, Description: tw.Description,
-			InputSchema: byName[tw.Name], Strict: strict[tw.Name]}
+			InputSchema: byName[tw.Name], Strict: strict[tw.Name], EagerInputStreaming: bo.eagerInput}
 	}
 	for _, tw := range split.Immediate {
 		out.Tools = append(out.Tools, wireTool(tw))
@@ -591,12 +676,15 @@ func buildRequest(m *core.Model, req core.Request, bo bodyOptions) (*request, Re
 		out.ToolChoice = &toolChoice{Type: "none"}
 	}
 
+	if bo.clearToolUses != nil {
+		out.ContextManagement = bo.clearToolUses.wire()
+		out.betas = append(out.betas, BetaContextManagement)
+	}
+
 	StampCacheControl(out, bo.retention, m)
 	// Thinking is part of the request body, not the deployment, so it is
 	// applied here — where BuildRequest, the goldens' and the differential
-	// harness's capture point, sees it — rather than in Stream. The Vertex
-	// body edits and context_management stay in Stream: they follow the
-	// client's configuration, which BuildRequest does not have.
+	// harness's capture point, sees it — rather than in Stream.
 	applyThinking(out, m, req.Effort)
 	return out, rep, sync, nil
 }

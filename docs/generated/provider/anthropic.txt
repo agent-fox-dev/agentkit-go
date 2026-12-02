@@ -32,6 +32,10 @@ const AbortText = provider.AbortText
     It is matched by text because it has to survive a round trip through an
     AssistantMessage's ErrorMessage.
 
+const BetaContextManagement = "context-management-2025-06-27"
+    BetaContextManagement is the beta server-side context editing needs
+    (Options.ClearToolUses).
+
 const BetaInlineTools = "inline-tools-2026-09-15"
     BetaInlineTools is the beta a tool defined in a message needs:
     the tool_addition block a late-added tool is declared with (see
@@ -107,9 +111,10 @@ func BuildRequestJSON(req core.Request, m core.Model) ([]byte, error)
 func BuildRequestJSONWith(req core.Request, m core.Model, opts Options) ([]byte, error)
     BuildRequestJSONWith is BuildRequestJSON for a provider configured
     with opts: the options that shape the request body (CacheRetention,
-    NonStrictTools, InlineToolChanges) apply, and the rest are not read. The
-    body is the one sent to the Anthropic API itself, which is what an option
-    left to follow the deployment (InlineToolChanges) is decided by.
+    NonStrictTools, InlineToolChanges, EagerToolInput, ClearToolUses) apply, and
+    the rest are not read. The body is the one sent to the Anthropic API itself,
+    which is what an option left to follow the deployment (InlineToolChanges,
+    EagerToolInput) is decided by.
 
 func DecodeResponse(m *core.Model, data []byte, lookup func(string) *core.Model) (*core.AssistantMessage, error)
     DecodeResponse decodes a NON-streaming Messages response.
@@ -212,6 +217,31 @@ func TranslateUsage(start sdk.Usage, delta sdk.MessageDeltaUsage) core.Usage
 
 TYPES
 
+type ClearToolUses struct {
+	// TriggerInputTokens is the input size past which clearing starts.
+	TriggerInputTokens int
+	// KeepToolUses is how many of the most recent tool uses keep their
+	// results.
+	KeepToolUses int
+	// ClearAtLeastInputTokens is the least a clearing must free; one that
+	// would free less is not made.
+	ClearAtLeastInputTokens int
+	// ExcludeTools names tools whose results are never cleared.
+	ExcludeTools []string
+	// ClearToolInputs also clears the arguments of the cleared calls.
+	ClearToolInputs bool
+}
+    ClearToolUses configures server-side clearing of old tool results (the
+    clear_tool_uses_20250919 context edit). Past the trigger the API replaces
+    the oldest tool results with a placeholder before the model reads the
+    transcript; the transcript the embedder holds, and sends, is unchanged, so
+    nothing is lost from the session log and the edit is not one the API holds
+    against replayed thinking blocks. A zero field leaves the API's default.
+
+    Clearing rewrites the prompt cache from the first cleared result on,
+    so ClearAtLeastInputTokens is how an embedder makes each clearing worth the
+    cache it costs.
+
 type Env interface {
 	Lookup(name string) (string, bool)
 }
@@ -294,6 +324,19 @@ type Options struct {
 	// model's catalog row sets compat.supports_tool_changes; false for Vertex
 	// AI, Bedrock, a gateway and a caller's own Client.
 	InlineToolChanges *bool
+	// EagerToolInput sets eager_input_streaming on every tool: the API
+	// streams a tool's arguments as the model writes them instead of holding
+	// each parameter back until it is complete, so a long argument starts
+	// arriving at once. Nil turns it on for the Anthropic API itself and for
+	// Vertex AI, and leaves it off for Bedrock (whose older deployments
+	// refuse the field), a base URL override and a caller's own Client.
+	// Either way a tool call whose arguments did not arrive as valid JSON is
+	// answered with the truncation notice and never run.
+	EagerToolInput *bool
+	// ClearToolUses turns on server-side clearing of old tool results, which
+	// keeps a long tool loop's input from growing with every result; nil
+	// sends nothing. The provider then sends the BetaContextManagement beta.
+	ClearToolUses *ClearToolUses
 	// Headers merge into every request. A present-nil value is a DELETION
 	// MARKER suppressing a default of that name; no string
 	// value can express that.

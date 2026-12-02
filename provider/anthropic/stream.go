@@ -90,6 +90,19 @@ type Options struct {
 	// model's catalog row sets compat.supports_tool_changes; false for Vertex
 	// AI, Bedrock, a gateway and a caller's own Client.
 	InlineToolChanges *bool
+	// EagerToolInput sets eager_input_streaming on every tool: the API
+	// streams a tool's arguments as the model writes them instead of holding
+	// each parameter back until it is complete, so a long argument starts
+	// arriving at once. Nil turns it on for the Anthropic API itself and for
+	// Vertex AI, and leaves it off for Bedrock (whose older deployments
+	// refuse the field), a base URL override and a caller's own Client.
+	// Either way a tool call whose arguments did not arrive as valid JSON is
+	// answered with the truncation notice and never run.
+	EagerToolInput *bool
+	// ClearToolUses turns on server-side clearing of old tool results, which
+	// keeps a long tool loop's input from growing with every result; nil
+	// sends nothing. The provider then sends the BetaContextManagement beta.
+	ClearToolUses *ClearToolUses
 	// Headers merge into every request. A present-nil value is a DELETION
 	// MARKER suppressing a default of that name; no string
 	// value can express that.
@@ -128,12 +141,17 @@ type client struct {
 	prefix *provider.ToolPrefix
 }
 
-// bodyOptions are the options that shape a request body for m. firstParty
-// says the request goes to the Anthropic API itself, which decides the
-// options left nil.
-func (o Options) bodyOptions(m *core.Model, prefix *provider.ToolPrefix, firstParty bool) bodyOptions {
+// bodyOptions are the options that shape a request body for m. src is the
+// deployment the request goes to and firstParty says it is the Anthropic API
+// itself; the two decide the options left nil.
+func (o Options) bodyOptions(m *core.Model, prefix *provider.ToolPrefix, src Source, firstParty bool) bodyOptions {
 	bo := bodyOptions{retention: core.CacheRetentionShort, prefix: prefix, nonStrict: o.NonStrictTools,
-		inlineTools: firstParty && parseCompat(m).SupportsToolChanges}
+		inlineTools:   firstParty && parseCompat(m).SupportsToolChanges,
+		eagerInput:    firstParty || src == SourceVertex,
+		clearToolUses: o.ClearToolUses}
+	if o.EagerToolInput != nil {
+		bo.eagerInput = *o.EagerToolInput
+	}
 	if o.CacheRetention != "" {
 		bo.retention = o.CacheRetention
 	}
@@ -162,8 +180,8 @@ func (c *client) Stream(ctx context.Context, req core.Request) (<-chan core.Stre
 }
 
 func (c *client) stream(ctx context.Context, m *core.Model, req core.Request) *core.EventStream {
-	_, firstParty := c.target()
-	body, rep, sync, err := buildRequest(m, req, c.opts.bodyOptions(m, c.prefix, firstParty))
+	src, firstParty := c.target()
+	body, rep, sync, err := buildRequest(m, req, c.opts.bodyOptions(m, c.prefix, src, firstParty))
 	if err != nil {
 		return core.ErrorStream(nil, fmt.Errorf("anthropic: building request: %w", err))
 	}
@@ -626,6 +644,16 @@ func (d *decodeState) finish() {
 	// names the requested model again.
 	final := d.finalMessage(d.partial.Content)
 	final.StopReason = MapStopReason(d.stopRaw)
+	if d.salvaged > 0 {
+		// A tool call whose arguments had to be repaired is not the call the
+		// model made, whatever the stop reason says: with eager input
+		// streaming the API passes on arguments it has not checked, and a
+		// refusal can cut a call off mid-argument. The loop runs none of a
+		// turn's calls when the turn was truncated, and answers each so the
+		// model can re-issue; a repaired call is the same case. The vendor's
+		// own word stays in RawStopReason.
+		final.StopReason = core.StopReasonLength
+	}
 	final.RawStopReason = d.stopRaw
 	final.StopDetail = d.stopDetail
 

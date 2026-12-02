@@ -427,6 +427,8 @@ channel as a `core.EventStream`.
 | `CacheRetention` | `core.CacheRetentionNone`, `CacheRetentionShort` (empty means short) or `CacheRetentionLong` (1-hour TTL on the system and tool breakpoints). |
 | `NonStrictTools` | Names of tools never declared strict (`strict: true`), however well they fit. The API totals its strict-mode limits over a request (20 tools, 16 union parameters, and a compiled-grammar size it does not publish) and refuses the whole request past any. Name the simple tools, a file read, to leave the budget to the complex ones; a named tool spends none of it, and its arguments are still validated before it runs. See [ADR 03](adr/03-follow-the-vendor-sdks-and-wires-where-the-specs-disagree.md). |
 | `InlineToolChanges` | `*bool`; how a tool that appears mid-session (a tool result's `AddedToolNames`) is declared. True declares it in a message, where it appeared, and leaves the `tools` array as the session started with it, so the prompt cache of the system prompt and the transcript survives; the provider then sends the `inline-tools-2026-09-15` beta (`anthropic.BetaInlineTools`) on every request. False appends it to `tools`, which every model and deployment accepts and which rewrites that cache once per added tool. Nil chooses true when the provider resolved the Anthropic API itself (no `Client`, no base URL override, not Vertex AI or Bedrock) and the model's catalog row sets `compat.supports_tool_changes`. See [ADR 03](adr/03-follow-the-vendor-sdks-and-wires-where-the-specs-disagree.md). |
+| `EagerToolInput` | `*bool`; sets `eager_input_streaming` on every tool, so the API streams a tool's arguments as the model writes them instead of holding each parameter back until it is complete. Nil turns it on for the Anthropic API itself and for Vertex AI, and leaves it off for Bedrock (whose older deployments refuse the field), a base URL override and a caller's own `Client`. |
+| `ClearToolUses` | `*anthropic.ClearToolUses`; turns on server-side clearing of old tool results (the `clear_tool_uses_20250919` context edit) and sends the `context-management-2025-06-27` beta (`anthropic.BetaContextManagement`). Fields: `TriggerInputTokens`, `KeepToolUses`, `ClearAtLeastInputTokens`, `ExcludeTools`, `ClearToolInputs`; a zero field leaves the API's default. The transcript the embedder holds and sends is unchanged. Each clearing rewrites the prompt cache from the first cleared result on, so set `ClearAtLeastInputTokens` high enough to be worth it. Nil sends nothing. |
 | `Headers` | `map[string]*string` merged into every request; a nil value deletes that header. |
 | `Timeout` | Bounds each request, independently of the caller's context; zero is none. |
 | `Env` | `map[string]string` consulted before `Getenv` when resolving the deployment. |
@@ -446,6 +448,10 @@ What the provider sends:
 - A tool that appeared mid-session is declared by a `tool_addition` block in
   a `system` message at the point where it appeared, or appended to `tools`
   where that is not available (`InlineToolChanges` above).
+- A tool call whose arguments did not arrive as valid JSON is never run: the
+  turn's `StopReason` is `core.StopReasonLength`, whatever the API's own stop
+  reason (kept in `RawStopReason`), and the agent answers each of its calls
+  with the truncation notice.
 - Another Claude model's thinking blocks are replayed as they arrived; the
   API drops, unbilled, the ones the target model cannot read. Another
   vendor's thinking is sent as text.

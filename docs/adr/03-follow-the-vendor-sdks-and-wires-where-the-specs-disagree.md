@@ -78,6 +78,20 @@ keeps auth, retries and stream framing.
   provider derives the declarations from the transcript on every request, so
   a tool the embedder later withdraws takes its declaration with it, which is
   an edit of the transcript like any other.
+- **Eager tool input.** With `eager_input_streaming` the API streams a tool's
+  arguments unbuffered and no longer checks that they are valid JSON, and a
+  refusal can cut a call off mid-argument. The decoder repairs such
+  arguments so the call stays representable, and a turn with a repaired call
+  ends with `StopReasonLength` whatever the vendor's stop reason, which is the
+  one stop reason the loop runs no tool call for. The field is sent by default
+  only where the deployment is known to take it: the Anthropic API itself and
+  Vertex AI.
+- **Context editing.** `Options.ClearToolUses` sends `context_management`
+  with one `clear_tool_uses_20250919` edit and the
+  `context-management-2025-06-27` beta. The API applies the edit to its own
+  copy of the transcript on every request; the provider keeps sending the
+  transcript whole, and reads nothing of the `applied_edits` the response
+  reports.
 - **Another model's thinking.** A thinking block of another Claude model
   (an id starting `claude-`, or Bedrock's `anthropic.claude-`) is replayed as
   it arrived: the API drops, unbilled, a block the target cannot read. Only a
