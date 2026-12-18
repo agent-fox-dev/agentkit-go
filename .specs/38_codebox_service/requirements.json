@@ -1,0 +1,460 @@
+{
+  "$schema": "https://agent-fox.dev/schemas/requirements.v3.json",
+  "spec_id": "38",
+  "spec_name": "codebox_service",
+  "schema_version": 3,
+  "requirements": [
+    {
+      "id": "REQ-1",
+      "title": "Serve MCP over HTTP on an address, one session at a time",
+      "rationale": "An embedder in a container, codebox first, needs Streamable HTTP on a real address with an optional token and a single session.",
+      "system": "mcpserve",
+      "criteria": [
+        {
+          "id": "REQ-1.1",
+          "pattern": "event_driven",
+          "condition": "an embedder calls Server.ServeListen(ctx, ListenOptions{Addr: \"127.0.0.1:0\", Token: T})",
+          "action": "listen on Addr and serve the runner's tools at /mcp over Streamable HTTP until Endpoint.Close is called or ctx ends",
+          "contract": "it returns an *Endpoint whose URL is http://<listener address>/mcp and whose Token is T, and a nil error; an MCP client sending Authorization: Bearer T initializes a session, lists the tools and calls one",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in mcpserve/listen_test.go, TestServeListenServesASessionWithTheToken: s, rec = serverOf(t, Options{}, echoTool()); ep = must(s.ServeListen(ctx, ListenOptions{Addr: \"127.0.0.1:0\", Token: \"tok\"})); assert ep.URL has prefix http://127.0.0.1: and suffix /mcp and ep.Token == \"tok\"; connect the SDK's client over sdk.StreamableClientTransport with the header and Client.Connect with nil ClientSessionOptions (so it first tries the 2026-07-28 server/discover); assert the connection succeeds with a non-empty session id (ClientSession.ID()), ListTools names echo, a call of echo returns its text and rec saw one call; and a client connected with Client.Connect(ctx, transport, &sdk.ClientSessionOptions{ProtocolVersion: \"2025-06-18\"}) is served the same way after the first session is closed"
+          }
+        },
+        {
+          "id": "REQ-1.2",
+          "pattern": "unwanted",
+          "condition": "a request to a ServeListen endpoint fails one of those checks",
+          "action": "refuse the request without passing it to the SDK, in this order: a missing or wrong token 401 (only when Token is set) before the body is read, a path other than /mcp 404, a body over wire.Defaults().MaxMessageBytes 413, a body wire.Guard refuses 400",
+          "contract": "the status and a one-line text body; the SDK's handler is not called; the Logger gets one request refused record naming the reason",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in mcpserve/listen_test.go, TestServeListenRefusesWhatLoopbackRefuses, extending TestRequestsTheEndpointRefusesNeverReachTheSDK in mcpserve/loopback_test.go into a table run against both ServeLoopback and ServeListen with Token tok: {no Authorization -> 401; Bearer wrong -> 401; /other with the token -> 404; /other with the token and a body of 16 MiB + 1 byte -> 404; a body of 16 MiB + 1 byte -> 413; a body of exactly 16 MiB that is valid JSON -> not 413; a body with a duplicate key -> 400}; count calls of the SDK handler through the newSDKHandler seam (countSDK); assert the status, zero SDK calls for each refused row, one SDK call for the 16 MiB row, and one request refused record per refused row holding peer and reason; the 401 rows use a raw TCP request that declares a 1 GiB Content-Length and sends no body, answered within 2s"
+          }
+        },
+        {
+          "id": "REQ-1.3",
+          "pattern": "optional",
+          "condition": "ListenOptions.Token is empty",
+          "action": "serve every request without an Authorization check",
+          "contract": "a client with no Authorization header initializes a session and calls a tool; a request with any Authorization header is served the same way",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in mcpserve/listen_test.go, TestServeListenWithoutATokenServesAnyClient: ServeListen with Token \"\"; a client with no header lists and calls echo; a client sending Authorization: Bearer x does the same after the first session is deleted"
+          }
+        },
+        {
+          "id": "REQ-1.4",
+          "pattern": "unwanted",
+          "condition": "a client tries to open a second session on a ServeListen endpoint while one is open",
+          "action": "refuse with 409 and the body \"a session is already open\" every request with the token (when one is set) to /mcp that carries no Mcp-Session-Id header while a session is open or opening, and keep serving the open session",
+          "contract": "status 409 with that one-line body; the SDK's handler does not see the request; one request refused record; the first session's next tool call still succeeds",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in mcpserve/listen_test.go, TestServeListenServesOneSessionAtATime: client A initializes; client B's initialize POST -> 409 with body \"a session is already open\", SDK handler count unchanged, one refused record; A calls echo -> ok; while A is open, a POST with no Mcp-Session-Id whose body has a duplicate key -> 409 and one of 16 MiB + 1 byte -> 409 (the slot is checked before the body); and two initialize POSTs sent at once on a fresh endpoint -> exactly one 200 and one 409; and on a fresh endpoint a POST with no session id and a duplicate-key body -> 400, then an initialize -> 200 (a body refusal frees the slot)"
+          }
+        },
+        {
+          "id": "REQ-1.5",
+          "pattern": "event_driven",
+          "condition": "the open session ends because its client deletes it or because no request arrives for IdleTimeout",
+          "action": "free the slot, so the next session is accepted, and call OnSession with the session's id and Open false; call it with Open true when a session opens",
+          "contract": "OnSession receives {ID: <the Mcp-Session-Id>, Open: true} once at open and {ID, Open: false} once at the end; a new client's initialize then succeeds; ServeListen keeps listening",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in mcpserve/listen_test.go, TestServeListenFreesTheSlotWhenTheSessionEnds: OnSession appends to a slice under a mutex; a table over {client A sends DELETE with its session id; IdleTimeout 300ms and client A sends nothing for 1s; client A's DELETE sent by a newSDKHandler wrapper the moment the SDK has answered A's initialize, before the slot's lookup runs}; then client B initializes -> 200; assert the slice == [{idA, true}, {idA, false}, {idB, true}] where idA is the Mcp-Session-Id A received; and with IdleTimeout 300ms, A calling echo every 100ms for 1s keeps the slot (B -> 409)"
+          }
+        },
+        {
+          "id": "REQ-1.6",
+          "pattern": "event_driven",
+          "condition": "ServeListen is called with Addr empty or IdleTimeout zero",
+          "action": "listen on :8080 when Addr is empty, and hand the SDK a SessionTimeout of 30 minutes when IdleTimeout is zero, and of IdleTimeout otherwise",
+          "contract": "the listener's address is :8080; the StreamableHTTPOptions the SDK handler is built with have SessionTimeout 30m, or the given IdleTimeout",
+          "check": {
+            "kind": "unit",
+            "pseudocode": "in mcpserve/listen_test.go, TestServeListenDefaults: replace the listen seam (listenAddr func(addr string) (net.Listener, error)) and the newSDKHandler seam (which now takes *sdk.StreamableHTTPOptions) to record their arguments; a table over {ListenOptions{} -> addr \":8080\", SessionTimeout 30*time.Minute; {Addr: \"127.0.0.1:0\", IdleTimeout: 2*time.Second} -> \"127.0.0.1:0\", 2s}; and ServeLoopback's handler is still built with a nil or zero SessionTimeout"
+          }
+        },
+        {
+          "id": "REQ-1.7",
+          "pattern": "unwanted",
+          "condition": "the listen on Addr fails (the address is in use or cannot be parsed), or ctx is already done",
+          "action": "return a nil Endpoint and an error that begins \"mcpserve: listening on <Addr>: \", serving nothing",
+          "contract": "(nil, error); for a done ctx the error is ctx.Err() and nothing is listened on",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in mcpserve/listen_test.go, TestServeListenFailsWhenItCannotListen: a table over {Addr taken by a net.Listen the test holds -> error prefix \"mcpserve: listening on 127.0.0.1:<port>: \"; Addr \"nope\" -> error prefix \"mcpserve: listening on nope: \"; a cancelled ctx -> context.Canceled}; assert the Endpoint is nil; for the cancelled row the listenAddr seam, replaced by a recorder, was never called"
+          }
+        },
+        {
+          "id": "REQ-1.8",
+          "pattern": "event_driven",
+          "condition": "Endpoint.Close is called or the ctx ServeListen was given ends",
+          "action": "stop accepting connections, let requests in flight finish for up to two seconds, close what remains and cancel the calls still running, and call OnSession with Open false for a session still open",
+          "contract": "a running call sees a cancelled context; OnSession {ID, false} is called once for the open session; Close returns within 3 seconds",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in mcpserve/listen_test.go, TestServeListenStopsLikeLoopback, mirroring TestCloseOrTheEndOfTheContextStopsTheEndpointAndCancelsItsCalls: a table over {ep.Close(); cancel(ctx)} with a blockingTool call in flight; with IdleTimeout zero (30 minutes); assert the tool observed context.Canceled, the stop returned within 3s, the slice already holds {id, false} when the stop returns, a new TCP connection to the endpoint's address is refused, and after a further 1s it still holds exactly one"
+          }
+        }
+      ]
+    },
+    {
+      "id": "REQ-2",
+      "title": "Serve codebox over HTTP",
+      "rationale": "A harness outside the container, and Claude's API connector, reach codebox over Streamable HTTP.",
+      "system": "codebox",
+      "criteria": [
+        {
+          "id": "REQ-2.1",
+          "pattern": "event_driven",
+          "condition": "codebox serve is started with --listen and --token-file",
+          "action": "serve code_mode over Streamable HTTP at /mcp on --listen through mcpserve's ServeListen, write codebox serve: serving MCP at <URL> once listening, and keep running across sessions",
+          "contract": "a client with the token lists code_mode alone and runs a script; after it deletes its session a new client is served; the process is still running",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in cmd/codebox/serve_test.go, TestServeServesOneSessionAfterAnother: start codebox serve --listen 127.0.0.1:0 --token-file <tok> --dir <git fixture>; read the URL from the stderr line \"codebox serve: serving MCP at \"; client A (SDK client over StreamableClientTransport with Authorization: Bearer <token>) lists [code_mode] and runs print(1); A deletes its session; client C initializes and lists [code_mode]; assert the process has not exited"
+          }
+        },
+        {
+          "id": "REQ-2.2",
+          "pattern": "event_driven",
+          "condition": "codebox serve starts",
+          "action": "take the token from --token-file, else from CODEBOX_TOKEN, else serve without one and write codebox serve: no token is set (--token-file, CODEBOX_TOKEN); serving without authentication once",
+          "contract": "with a token a request without it gets 401; without one a client with no header is served and the warning line is written once",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in cmd/codebox/serve_test.go, TestServeTakesItsTokenFromTheFileThenTheVariable: a table over {--token-file f (\"filetok\\n\") and CODEBOX_TOKEN=envtok -> Bearer filetok 200, Bearer envtok 401; CODEBOX_TOKEN=envtok alone -> Bearer envtok 200, no header 401; CODEBOX_TOKEN_FILE=f alone -> Bearer filetok 200; neither -> no header 200 and one warning line}; assert each status of an initialize POST, and the count of lines \"codebox serve: no token is set\" (1 only in the last row)"
+          }
+        },
+        {
+          "id": "REQ-2.3",
+          "pattern": "unwanted",
+          "condition": "--token-file cannot be read or is empty after trimming, or CODEBOX_TOKEN is set to the empty string with no --token-file",
+          "action": "refuse with exit 2 and one line naming the cause, listening on nothing",
+          "contract": "exit 2; stdout empty; stderr one line beginning \"codebox serve: \" naming --token-file or CODEBOX_TOKEN; the token file's content does not appear",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in cmd/codebox/serve_test.go, TestServeRefusesAnUnusableToken: a table over {--token-file missing; a token file holding \"\\n\"; CODEBOX_TOKEN=\"\"}; assert exit 2 within 5s, stdout empty, stderr one line naming the flag or the variable"
+          }
+        },
+        {
+          "id": "REQ-2.4",
+          "pattern": "unwanted",
+          "condition": "--listen names an address that is in use or cannot be listened on",
+          "action": "exit 1 with the line codebox serve: cannot listen on <addr>: <error>, serving nothing",
+          "contract": "exit 1; stderr names the address",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in cmd/codebox/serve_test.go, TestServeFailsOnAnAddressItCannotUse: a table over {--listen 127.0.0.1:<port a net.Listen in the test holds>; --listen nope}; assert exit 1 within 5s and stderr contains \"codebox serve: cannot listen on \" and the address"
+          }
+        },
+        {
+          "id": "REQ-2.5",
+          "pattern": "event_driven",
+          "condition": "codebox serve receives SIGINT or SIGTERM, with or without a session open",
+          "action": "stop serving and exit 130 for SIGINT or 143 for SIGTERM, within 5 seconds of the signal",
+          "contract": "the process exits with status 130 or 143 within 5 seconds",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in cmd/codebox/serve_test.go, TestServeEndsOnASignal (skipped on Windows): a table over {SIGINT, no session -> 130; SIGTERM with a session open and a script running run_command(argv=[\"sleep\", \"30\"]) under --allow sleep -> 143}; assert the status and that it arrived within 5s of the signal"
+          }
+        },
+        {
+          "id": "REQ-2.6",
+          "pattern": "event_driven",
+          "condition": "codebox serve starts with or without --listen",
+          "action": "hand ServeListen the address --listen gives, :8080 when it is absent, and an IdleTimeout of 30 minutes",
+          "contract": "the ListenOptions passed have Addr :8080 when --listen is absent, the flag's value otherwise, and IdleTimeout 30*time.Minute",
+          "check": {
+            "kind": "unit",
+            "pseudocode": "in cmd/codebox/serve_test.go, TestServeListensOnTheDefaultAddress: in-process with runMain and the serveListen seam (a package variable holding the call of Server.ServeListen) replaced by a recorder that returns an error; a table over {no --listen -> \":8080\"; --listen 127.0.0.1:9 -> \"127.0.0.1:9\"; CODEBOX_LISTEN=:7000 -> \":7000\"}; assert the recorded Addr and IdleTimeout == 30*time.Minute"
+          }
+        }
+      ]
+    },
+    {
+      "id": "REQ-3",
+      "title": "Clone the repository at start-up",
+      "rationale": "A pod often starts on an empty volume; codebox clones what it serves, and on a restart serves the clone it already made.",
+      "system": "codebox",
+      "criteria": [
+        {
+          "id": "REQ-3.1",
+          "pattern": "event_driven",
+          "condition": "codebox starts with --clone-url an https URL and a --dir that does not exist or is empty",
+          "action": "clone every branch and tag of the URL into --dir with the token and the CA, check out --ref (default the remote's default branch), write refs/remotes/origin/HEAD as a symbolic reference to the remote default branch, write codebox: cloning <url> into <dir> and codebox: cloned <url> at <sha> (<ref>), then serve the clone",
+          "contract": "--dir holds a repository whose origin is the URL, with every branch of the remote under refs/remotes/origin and every tag; HEAD is at --ref; origin/HEAD points to the default branch; the two lines are on stderr; the served git_status reports the branch",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in cmd/codebox/clone_test.go, TestTheCloneHoldsTheWholeRemote: a testutil.GitServer whose bare repository has trunk (its HEAD, the default branch), main and dev, tags v1 (lightweight) and v2 (annotated), requiring token tok; a table over {no --ref -> on trunk; --ref dev -> on dev; --ref v1 -> detached at v1's commit, line ends \"(v1)\"; --ref v2 -> detached at the commit v2 points to, line ends \"(v2)\"; --ref <dev's full sha> -> detached at it, line ends \"(detached)\"}, each with --dir <tmp>/missing/repo, --git-token-file, --git-ca-file and codebox call running 'print(git_status()[\"branch\"])'; open --dir with go-git and assert, in every row, origin's URL, refs/remotes/origin/trunk, main and dev, tags v1 and v2, HEAD, and that refs/remotes/origin/HEAD is symbolic to refs/remotes/origin/trunk; assert both stderr lines with HEAD's sha"
+          }
+        },
+        {
+          "id": "REQ-3.2",
+          "pattern": "event_driven",
+          "condition": "--dir has a .git entry and the first URL of its remote origin equals --clone-url",
+          "action": "serve --dir as it is, without contacting the remote or checking out --ref, and write codebox: <dir> already holds a clone of <url>; serving it as it is",
+          "contract": "the working tree, HEAD and every ref are unchanged; the server receives no request; the line is written once",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in cmd/codebox/clone_test.go, TestARestartServesTheCloneItMade: clone once as in the first row of TestTheCloneHoldsTheWholeRemote; then check out dev and change a tracked file in --dir; read the server's Requests(); start codebox tools again with --ref main; assert Requests() is unchanged, HEAD is still dev, the file still holds the change, and the line is on stderr"
+          }
+        },
+        {
+          "id": "REQ-3.3",
+          "pattern": "unwanted",
+          "condition": "--clone-url is given and --dir is not empty (an entry other than lost+found) and is not a repository whose origin URL equals it",
+          "action": "refuse with exit 2 and one line naming --dir, leaving it unchanged",
+          "contract": "exit 2; every entry of --dir unchanged; no request reaches the server",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in cmd/codebox/clone_test.go, TestACloneRefusesADirectoryThatHoldsSomethingElse: a table over {--dir with one file a.txt; --dir a repository whose origin is https://other.example/r.git; --dir a repository with no origin}; assert exit 2, stderr names --dir, a snapshot of --dir is unchanged, and the server counter is 0; and a --dir holding only an empty lost+found directory is cloned into, lost+found kept"
+          }
+        },
+        {
+          "id": "REQ-3.4",
+          "pattern": "unwanted",
+          "condition": "--clone-url does not begin with https://, or carries a user name or password, or --ref is given without --clone-url",
+          "action": "refuse with exit 2 and one line, contacting no remote; the line never holds the URL's user information",
+          "contract": "exit 2; stderr one line; --dir unchanged",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in cmd/codebox/clone_test.go, TestACloneURLMustBeHTTPSWithoutCredentials: a table over {http://host.example/r.git; git@host.example:r.git; file:///tmp/r; https://u7xk:s3cret-pass@127.0.0.1:<port>/r.git; https://u7xk@127.0.0.1:<port>/r.git (a user name alone)}; assert exit 2, stderr one line containing neither u7xk nor s3cret-pass, --dir still empty, server counter 0; and --ref main with no --clone-url -> exit 2 and the line \"codebox tools: --ref: needs --clone-url\"; every row also given --index-dir <tmp>/idx, which does not exist afterwards"
+          }
+        },
+        {
+          "id": "REQ-3.5",
+          "pattern": "unwanted",
+          "condition": "the remote cannot be reached, refuses the credential, needs one when none is configured, or --ref names no branch, tag or existing commit",
+          "action": "exit 1 with codebox: cloning <url> failed: <cause>, serving nothing and leaving --dir as it was before the clone",
+          "contract": "exit 1; the cause is \"the remote cannot be reached\", \"the credential was refused\", \"the remote needs a credential\" or \"ref <ref> does not exist\"; --dir holds no entry but those it held before",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in cmd/codebox/clone_test.go, TestAFailedCloneLeavesTheDirectoryAsItWas: a table over {a testutil.GitServer stopped with Close before codebox starts -> the remote cannot be reached; token wrong (401) -> the credential was refused; a testutil.GitServer with ForbiddenToken T2 and --git-token-file holding T2 (answered 403) -> the credential was refused; no --git-token-file -> the remote needs a credential; --ref nope -> ref nope does not exist; --ref <40 hex characters of no commit> -> ref ... does not exist}, each with --dir an empty directory, one with only lost+found, and <tmp>/missing/repo where <tmp>/missing does not exist; assert exit 1, the line, that --dir's entries are exactly those before, and for the missing row that <tmp>/missing does not exist afterwards"
+          }
+        }
+      ]
+    },
+    {
+      "id": "REQ-4",
+      "title": "Write an audit record of every call and every ref change",
+      "rationale": "An unattended agent with push rights needs a trail an operator can read, and the trail must not leak what it records around.",
+      "system": "codebox",
+      "criteria": [
+        {
+          "id": "REQ-4.1",
+          "pattern": "event_driven",
+          "condition": "codebox starts any mode and has built what it serves",
+          "action": "write one JSON line with msg codebox start and the version, mode, dir, tools (the bound tool names in order), allow, protected and remotes",
+          "contract": "exactly one such line, before any session or call record, whose fields are the values codebox serves with",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in cmd/codebox/audit_test.go, TestTheStartRecordSaysWhatIsServed: codebox tools --dir <git fixture with origin and origin/HEAD -> main> --allow echo --protect main,release/* --remotes origin; parse the stderr lines that are JSON objects; assert exactly one has msg \"codebox start\", and it has mode \"tools\", dir == the fixture, tools == the names code_mode's description declares in order, allow [echo], protected [main, release/*], remotes [origin], version == the module's version; and codebox mcp with one session making one call: the codebox start record is the first JSON line, before session open and every tool call record"
+          }
+        },
+        {
+          "id": "REQ-4.2",
+          "pattern": "event_driven",
+          "condition": "a code_mode call finishes, in any mode",
+          "action": "write a tool call record for the code_mode call and for each call its script made, with session, id, parent (empty for the client's call, the code_mode call's id for a nested one), tool, duration_ms, ok, and error when it failed",
+          "contract": "one record per call, nested ones and those refused before their handler included; error is auditError of the tool's error for a call that reached its handler, blocked_by_policy for one the guard blocked, and not_run for any other failed call",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in cmd/codebox/audit_test.go, TestEveryCallIsRecorded: codebox call with a script 'read_file(path=\"a.go\"); read_file(path=\"missing.go\"); git_status()'; parse the JSON lines; and a second script with --allow echo running 'read_file(path=\".git/config\"); run_command(argv=[\"touch\", \"x\"])' -> two nested tool call records, both ok false with error blocked_by_policy; for the first script assert four tool call records: three with parent == the fourth's id and tools read_file (ok true), read_file (ok false, error read_failed), git_status (ok true), and the code_mode record with parent \"\" and session \"call\"; each has duration_ms >= 0; and in-process, the Toolset the function runMain uses builds for the runner has an After that, given an AfterToolCallContext with ToolUseID u1 and ToolResult{OK: false, Error: \"Bad Thing: x\"}, makes the record written for a ToolExecutionEndEvent of u1 carry error other; and a unit table of auditError: {\"read_failed\" -> read_failed; \"blocked_by_policy\" -> blocked_by_policy; 40 a's -> unchanged; 41 a's -> other; \"Bad Thing: x\" -> other; \"\" -> other}"
+          }
+        },
+        {
+          "id": "REQ-4.3",
+          "pattern": "event_driven",
+          "condition": "a session of codebox mcp or codebox serve opens and ends",
+          "action": "write session open with session and transport when a session opens and session close with session when it ends, the session being stdio for mcp and the Mcp-Session-Id for serve, and give every call record the session it ran in",
+          "contract": "session open {session, transport}, then the session's call records with that session, then session close {session}; serve also writes session close for a session still open when the process stops",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in cmd/codebox/audit_test.go, TestSessionsFrameTheirCalls: a table over {codebox mcp: one session, one code_mode call, client closes -> session stdio, transport stdio; codebox serve: session A runs a call and deletes itself, session B runs a call, then SIGTERM -> two open/close pairs with A's and B's Mcp-Session-Id, transport http, B's close written before exit}; assert the order of records and that each call record's session is the session it ran in"
+          }
+        },
+        {
+          "id": "REQ-4.4",
+          "pattern": "event_driven",
+          "condition": "a git tool reports a ref change through OnRefChange",
+          "action": "write a ref change record with session, tool, op, ref, old and new, and remote and forced for a push, before the tool call record of the git call that made it",
+          "contract": "one record per ref change; the next tool call record of the same tool and session is that call's",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in cmd/codebox/audit_test.go, TestRefChangesAreRecorded: a clone from a testutil.GitServer with --protect \"\"; one script: git_branch(action=\"create\", name=\"fix/x\"); git_checkout(target=\"fix/x\"); write_file; git_add; git_commit(message=\"m\"); git_push(); assert ref change records {git_branch, branch_create, refs/heads/fix/x, \"\", C}, {git_checkout, checkout, HEAD, ...}, {git_commit, commit, refs/heads/fix/x, C, N}, {git_push, push, refs/heads/fix/x, \"\", N, remote origin, forced false}, in that order, each with session \"call\" and followed by a tool call record of the same tool"
+          }
+        },
+        {
+          "id": "REQ-4.5",
+          "pattern": "event_driven",
+          "condition": "codebox serve refuses an HTTP request (mcpserve decides the refusal and its reason, REQ-1.2 and REQ-1.4)",
+          "action": "write mcpserve's request refused record into the audit as one JSON line with level WARN, peer and reason",
+          "contract": "one JSON line with msg request refused, level WARN, a peer that is the client's address and a non-empty reason per refused request; it holds no header and none of the body; mcpserve's INFO records are not written",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in cmd/codebox/audit_test.go, TestRefusedRequestsAreRecorded: codebox serve with a token; open a session that makes one code_mode call (so mcpserve writes its INFO tool call record to its Logger), then send a request without the token (401) and one to /x with it (404); assert two request refused records, each with level WARN, peer beginning 127.0.0.1: and a non-empty reason, that neither contains the token or the Authorization header, and that no JSON line has msg \"tool call\" without an id field (mcpserve's INFO tool call record is not written)"
+          }
+        },
+        {
+          "id": "REQ-4.6",
+          "pattern": "ubiquitous",
+          "action": "keep out of every record file contents, a script's text, a tool's arguments and results, HTTP headers, the bearer token and the git credential",
+          "contract": "no stderr line, JSON or text, contains any of those values",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in cmd/codebox/audit_test.go, TestTheAuditLeaksNothing: a clone requiring git token gtok-91c7 and served with bearer token btok-4e2a; a fixture file holding content-marker-5d1; one session runs a script whose text holds script-marker-77a, which reads that file, writes a file named path-marker-9f1.txt with args-marker-2b9 as content, commits with the message msg-marker-3d8, prints result-marker-e30 and pushes; also a refused request carrying header-marker-c44 in an X-Test header; assert no stderr line contains gtok-91c7, btok-4e2a, content-marker-5d1, script-marker-77a, args-marker-2b9, path-marker-9f1, msg-marker-3d8, result-marker-e30 or header-marker-c44, while the records of REQ-4.2 and REQ-4.4 are present"
+          }
+        }
+      ]
+    }
+  ],
+  "execution_paths": [
+    {
+      "id": "PATH-1",
+      "title": "A remote harness works on a fresh clone over HTTP and pushes a branch",
+      "steps": [
+        {
+          "actor": "operator",
+          "action": "starts codebox serve --listen 127.0.0.1:0 --clone-url <https remote> --ref main --dir <empty> --protect main with CODEBOX_TOKEN, --git-token-file, --git-ca-file and the author flags set"
+        },
+        {
+          "actor": "codebox",
+          "action": "clones main from the HTTPS remote, writes origin/HEAD, logs the SHA and the start record, and listens"
+        },
+        {
+          "actor": "harness",
+          "action": "opens a session with the bearer token; a second harness's initialize gets 409"
+        },
+        {
+          "actor": "harness",
+          "action": "runs a script that creates and checks out fix/x, edits a file, and calls git_add, git_commit and git_push"
+        },
+        {
+          "actor": "git tools",
+          "action": "commit with the operator's author and push refs/heads/fix/x over HTTPS with the token"
+        },
+        {
+          "actor": "HTTPS remote",
+          "action": "holds fix/x at the new commit"
+        },
+        {
+          "actor": "harness",
+          "action": "runs a script that commits on main and receives protected_branch"
+        },
+        {
+          "actor": "codebox",
+          "action": "has written the call records and the ref changes of the commit and the push"
+        }
+      ],
+      "smoke": {
+        "real_components": [
+          "the codebox binary built from cmd/codebox",
+          "mcpserve's ServeListen",
+          "the MCP Go SDK client over Streamable HTTP",
+          "code_mode",
+          "gittools over go-git",
+          "go-git's clone",
+          "git http-backend behind testutil.GitServer"
+        ],
+        "setup": [
+          "a testutil.GitServer whose bare repository has main, requires token gtok and is trusted through --git-ca-file",
+          "git on PATH (the test is skipped without it)"
+        ],
+        "end_state": [
+          "the server's fix/x is the commit the script made, with the operator's author",
+          "the server's main is unchanged",
+          "the second harness got 409",
+          "the commit on main returned protected_branch",
+          "stderr holds codebox start, session open, the tool call records, and ref change records for the commit and the push"
+        ],
+        "pseudocode": "in cmd/codebox/serve_test.go, TestAHarnessClonesWorksAndPushesOverHTTP: start the command; read the URL; client A runs the fix/x script; client B's initialize -> 409; A runs 'git_checkout(target=\"main\"); write_file(...); git_add(all=True); r = git_commit(message=\"m\"); print(r.error)' -> protected_branch; read the server's bare repository with go-git; SIGTERM; assert the end state"
+      }
+    }
+  ],
+  "external_apis": [
+    {
+      "package": "github.com/modelcontextprotocol/go-sdk",
+      "version": "v1.9.0",
+      "verified": true,
+      "symbols": [
+        {
+          "name": "mcp.NewStreamableHTTPHandler",
+          "import_path": "github.com/modelcontextprotocol/go-sdk/mcp",
+          "signature": "func NewStreamableHTTPHandler(getServer func(*http.Request) *Server, opts *StreamableHTTPOptions) *StreamableHTTPHandler"
+        },
+        {
+          "name": "StreamableHTTPOptions.SessionTimeout",
+          "import_path": "github.com/modelcontextprotocol/go-sdk/mcp",
+          "signature": "SessionTimeout time.Duration"
+        },
+        {
+          "name": "Server.Sessions",
+          "import_path": "github.com/modelcontextprotocol/go-sdk/mcp",
+          "signature": "func (s *Server) Sessions() iter.Seq[*ServerSession]"
+        },
+        {
+          "name": "ServerSession.ID",
+          "import_path": "github.com/modelcontextprotocol/go-sdk/mcp",
+          "signature": "func (ss *ServerSession) ID() string"
+        },
+        {
+          "name": "ServerSession.Wait",
+          "import_path": "github.com/modelcontextprotocol/go-sdk/mcp",
+          "signature": "func (ss *ServerSession) Wait() error"
+        }
+      ]
+    },
+    {
+      "package": "github.com/go-git/go-git/v5",
+      "version": "v5.19.3",
+      "verified": true,
+      "symbols": [
+        {
+          "name": "PlainCloneContext",
+          "import_path": "github.com/go-git/go-git/v5",
+          "signature": "func PlainCloneContext(ctx context.Context, path string, isBare bool, o *CloneOptions) (*Repository, error)"
+        },
+        {
+          "name": "NewRemote",
+          "import_path": "github.com/go-git/go-git/v5",
+          "signature": "func NewRemote(s storage.Storer, c *config.RemoteConfig) *Remote"
+        },
+        {
+          "name": "Remote.ListContext",
+          "import_path": "github.com/go-git/go-git/v5",
+          "signature": "func (r *Remote) ListContext(ctx context.Context, o *ListOptions) ([]*plumbing.Reference, error)"
+        },
+        {
+          "name": "CloneOptions",
+          "import_path": "github.com/go-git/go-git/v5",
+          "signature": "type CloneOptions struct { URL string; Auth transport.AuthMethod; ReferenceName plumbing.ReferenceName; SingleBranch bool; Depth int; Tags TagMode; CABundle []byte; ... }"
+        },
+        {
+          "name": "ReferenceStorage.SetReference",
+          "import_path": "github.com/go-git/go-git/v5/storage/filesystem",
+          "signature": "func (r *ReferenceStorage) SetReference(ref *plumbing.Reference) error"
+        }
+      ]
+    },
+    {
+      "package": "github.com/agent-fox-dev/agentkit-go/gittools",
+      "version": "package 36 (not yet implemented)",
+      "verified": false,
+      "symbols": [
+        {
+          "name": "Options.OnRefChange",
+          "import_path": "github.com/agent-fox-dev/agentkit-go/gittools",
+          "signature": "OnRefChange func(RefChange)"
+        },
+        {
+          "name": "RefChange",
+          "import_path": "github.com/agent-fox-dev/agentkit-go/gittools",
+          "signature": "type RefChange struct { Tool, Op, Ref, Old, New, Remote string; Forced bool }"
+        }
+      ]
+    }
+  ]
+}
