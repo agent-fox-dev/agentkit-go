@@ -1,0 +1,750 @@
+{
+  "$schema": "https://agent-fox.dev/schemas/requirements.v3.json",
+  "spec_id": "36",
+  "spec_name": "git_tools",
+  "schema_version": 3,
+  "requirements": [
+    {
+      "id": "REQ-1",
+      "title": "Build the git tools over a repository",
+      "rationale": "An embedder, codebox first, needs one call that turns a checkout and a few options into the git tools a runner can serve.",
+      "system": "gittools",
+      "criteria": [
+        {
+          "id": "REQ-1.1",
+          "pattern": "event_driven",
+          "condition": "an embedder calls gittools.New(dir, gittools.Options{}) on a directory that is the root of a git repository and then calls Tools on the result",
+          "action": "return from Repo.Tools the sixteen git tools in this order: git_status, git_diff, git_log, git_show, git_blame, git_add, git_restore, git_commit, git_branch, git_checkout, git_merge, git_reset, git_tag, git_fetch, git_pull, git_push, each with a non-nil InputSchema and OutputSchema, Builtin true and ExecutionMode core.Sequential",
+          "contract": "New returns a non-nil *Repo and a nil error; Tools returns []core.Tool whose Name fields are exactly that list in that order",
+          "check": {
+            "kind": "unit",
+            "pseudocode": "in gittools/repo_test.go, TestTools_ListsTheGitTools: a table over {Options{} -> the sixteen names, Options{ReadOnly: true} -> git_status, git_diff, git_log, git_show, git_blame}; repo = New(fixture repo, opts); assert names(repo.Tools()) == want; for each tool assert InputSchema != nil, OutputSchema != nil, Builtin, ExecutionMode == core.Sequential"
+          }
+        },
+        {
+          "id": "REQ-1.2",
+          "pattern": "optional",
+          "condition": "Options.ReadOnly is true",
+          "action": "return from Repo.Tools only git_status, git_diff, git_log, git_show and git_blame, in that order",
+          "contract": "Tools returns exactly those five tools",
+          "check": {
+            "same_as": "REQ-1.1"
+          }
+        },
+        {
+          "id": "REQ-1.3",
+          "pattern": "unwanted",
+          "condition": "dir is not the root of a git repository (it has no .git entry)",
+          "action": "return a Repo from New and answer every call of every git tool with the error not_a_repository, creating nothing under dir",
+          "contract": "New returns a non-nil *Repo and a nil error; each call returns core.ToolResult{OK: false, Error: \"not_a_repository\"} with a Detail naming dir; dir holds the same entries after the calls as before",
+          "check": {
+            "kind": "unit",
+            "pseudocode": "in gittools/repo_test.go, TestTools_OutsideARepository: dir = t.TempDir() with one file; repo = New(dir, Options{}); for each of the sixteen tools, call its Execute with minimal valid input (git_commit with message, git_branch with action list, the others with no input); assert !r.OK and r.Error == \"not_a_repository\" and strings.Contains(r.Detail, dir); assert the entries of dir are unchanged and no .git exists; and with dir a subdirectory sub/ of a fixture repository (which has no .git of its own) every call also answers not_a_repository naming sub/"
+          }
+        },
+        {
+          "id": "REQ-1.4",
+          "pattern": "event_driven",
+          "condition": "New opens a repository",
+          "action": "take as the allowed remotes origin when the repository has a remote named origin and no remote otherwise, when Options.Remotes is nil, and exactly the names of Options.Remotes when it is not nil, and return them from Repo.Remotes",
+          "contract": "Repo.Remotes() returns the allowed remote names in the order given (nil Remotes: [\"origin\"] or [])",
+          "check": {
+            "kind": "unit",
+            "pseudocode": "in gittools/repo_test.go, TestNew_AllowedRemotes: a table over {repo with https remotes origin and upstream, Remotes nil -> [origin]; same repo, Remotes [upstream] -> [upstream]; same repo, Remotes [] -> []; repo with no remote, Remotes nil -> []}; assert repo.Remotes() == want"
+          }
+        },
+        {
+          "id": "REQ-1.5",
+          "pattern": "unwanted",
+          "condition": "Options.Remotes names a remote the repository does not have",
+          "action": "refuse to build the tools",
+          "contract": "New returns a nil *Repo and an error for which errors.Is(err, gittools.ErrUnknownRemote) holds and whose message names the remote",
+          "check": {
+            "kind": "unit",
+            "pseudocode": "in gittools/repo_test.go, TestNew_RefusesAnUnknownRemote: repo with remote origin only; repo, err = New(dir, Options{Remotes: [\"origin\", \"fork\"]}); assert repo == nil; assert errors.Is(err, ErrUnknownRemote); assert strings.Contains(err.Error(), \"fork\")"
+          }
+        },
+        {
+          "id": "REQ-1.6",
+          "pattern": "unwanted",
+          "condition": "the first URL of an allowed remote does not begin with https://",
+          "action": "refuse to build the tools without putting the remote's URL in the error",
+          "contract": "New returns a nil *Repo and an error for which errors.Is(err, gittools.ErrUnsupportedRemote) holds, whose message names the remote and does not contain its URL",
+          "check": {
+            "kind": "unit",
+            "pseudocode": "in gittools/repo_test.go, TestNew_RefusesARemoteThatIsNotHTTPS: a table over the origin URLs {git@example.com:o/r.git, ssh://example.com/o/r.git, http://user:secret@example.com/o/r.git, /srv/r.git}; repo, err = New(dir, Options{}); assert repo == nil; assert errors.Is(err, ErrUnsupportedRemote); assert strings.Contains(err.Error(), \"origin\"); assert !strings.Contains(err.Error(), url); and the row https://example.com/o/r.git returns a Repo and nil; and a repo with origin https://example.com/o/r.git and upstream git@host:o/r.git, opened with Remotes [origin, upstream], fails with ErrUnsupportedRemote naming upstream, while Remotes [origin] opens"
+          }
+        }
+      ]
+    },
+    {
+      "id": "REQ-2",
+      "title": "Inspect the repository",
+      "rationale": "A model reads state and history before it changes anything, and without a shell the git tools are its only way to.",
+      "system": "gittools",
+      "criteria": [
+        {
+          "id": "REQ-2.1",
+          "pattern": "event_driven",
+          "condition": "a script calls git_status",
+          "action": "return the current branch, HEAD's SHA and one entry per changed path sorted by path, each with git's one-letter porcelain codes for the index and the working tree (' ', M, A, D, R, C, U, ? with ? in both for an untracked path), leaving out ignored paths, and as Text one line \"XY path\" per entry",
+          "contract": "Data {branch: string (\"\" when detached), head: string (40-hex), detached: bool, files: [{path: string, staged: string, worktree: string}]}",
+          "check": {
+            "kind": "unit",
+            "pseudocode": "in gittools/read_test.go, TestStatus_ReportsEachChangedPath: fixture with a committed .gitignore listing build/, a staged edit to a.txt, an unstaged edit to b.txt, an untracked c.txt and an ignored build/x; r = call git_status; assert r.Data.files == [{a.txt, M, ' '}, {b.txt, ' ', M}, {c.txt, ?, ?}]; assert no entry for build/x; assert r.Data.branch == \"main\" and !detached and head == HEAD's SHA; assert r.Text lines == [\"M  a.txt\", \" M b.txt\", \"?? c.txt\"]; then check out HEAD's SHA detached and assert branch == \"\" and detached; and a second fixture with a new file d.txt staged and a tracked e.txt deleted from disk -> entries {d.txt, A, ' '} and {e.txt, ' ', D}"
+          }
+        },
+        {
+          "id": "REQ-2.2",
+          "pattern": "event_driven",
+          "condition": "a script calls git_diff",
+          "action": "return the unified diff, with 3 lines of context, from the side named by from (default \"HEAD\") to the side named by to (default \"worktree\"), where each side is \"worktree\", \"index\" or a ref, one entry per changed file sorted by path, and as Text the patches concatenated",
+          "contract": "Data {files: [{path: string, old_path: string (\"\" unless renamed), status: \"A\"|\"M\"|\"D\"|\"R\", patch: string}], truncated: false}; untracked files are not part of the worktree side; R is reported only between two commits, and a rename involving the index or the worktree shows as D and A",
+          "check": {
+            "kind": "unit",
+            "pseudocode": "in gittools/read_test.go, TestDiff_BetweenTwoSides: a.txt has ten lines l1..l10 and only line 5 differs between the sides: commit C1 has \"old\", commit C2 (HEAD) \"mid\", the index \"idx\" and the working tree \"wt\"; a table over {(no input) -> -mid +wt; (HEAD, index) -> -mid +idx; (index, worktree) -> -idx +wt; (C1, C2) -> -old +mid; (worktree, HEAD) -> -wt +mid}; assert one file a.txt with status M and a patch containing \"--- a/a.txt\", \"+++ b/a.txt\", the hunk header \"@@ -2,7 +2,7 @@\", the context lines l2, l3, l4 before and l6, l7, l8 after, and exactly the expected - and + lines; assert truncated == false and r.Text == the patch; and a second table: a new file staged (HEAD, index) -> status A; a tracked file deleted from disk (HEAD, worktree) -> status D; an untracked file (HEAD, worktree) -> not listed; a file renamed between two commits (C1, C2) -> status R with old_path the old name"
+          }
+        },
+        {
+          "id": "REQ-2.3",
+          "pattern": "event_driven",
+          "condition": "the patches of a git_diff or git_show result together exceed tools.DefaultByteLimit bytes",
+          "action": "keep whole file patches in order while their total stays within tools.DefaultByteLimit bytes, set patch to \"\" on every later file, set truncated to true and end Text with the line \"[diff truncated at N bytes]\" where N is tools.DefaultByteLimit",
+          "contract": "Data.truncated is true; every file is still listed with its path and status; the bytes of the kept patches are at most tools.DefaultByteLimit",
+          "check": {
+            "kind": "unit",
+            "pseudocode": "in gittools/read_test.go, TestDiff_TruncatesAtTheByteLimit: a.txt, b.txt and c.txt are committed empty and the working tree fills them with 400, 360 and 80 lines of 63 'x' and a newline (patches of about 0.50, 0.45 and 0.10 of tools.DefaultByteLimit); r = call git_diff; assert a.txt and b.txt keep their patches, c.txt's patch == \"\" and truncated; assert the kept patches total at most tools.DefaultByteLimit and the three full patches total more, each full patch measured by a git_diff run after the other two files are emptied again (which is not truncated); assert r.Text ends with fmt.Sprintf(\"[diff truncated at %d bytes]\", tools.DefaultByteLimit); and with c.txt left empty assert both patches are kept and truncated == false; and with b.txt at 480 lines (b overflows, c would fit after it) assert b's and c's patches are both \"\" (no file after the first emptied one is kept); and at the boundary: measure len(patch(a.txt)) alone, then give b.txt one line whose length makes len(patch(a))+len(patch(b)) == tools.DefaultByteLimit exactly -> both kept, not truncated; one byte longer -> b emptied, truncated"
+          }
+        },
+        {
+          "id": "REQ-2.4",
+          "pattern": "event_driven",
+          "condition": "a script calls git_log",
+          "action": "return the commits reachable from ref (default HEAD), in committer-time order, newest first (go-git's LogOrderCommitterTime), only those touching path when path is given, at most max_count of them where max_count defaults to 20, a value below 1 is taken as 20 and a value above 500 as 500, with truncated true when more commits matched",
+          "contract": "Data {commits: [{sha: string, author: string, email: string, date: string (RFC 3339), subject: string}], truncated: bool}; Text one line \"<sha first 8> <subject>\" per commit",
+          "check": {
+            "kind": "unit",
+            "pseudocode": "in gittools/read_test.go, TestLog_ListsCommitsNewestFirst: fixture with 600 commits, every tenth touching docs/x.md; a table over {no input -> 20, truncated; max_count 5 -> 5; max_count 1 -> 1; max_count 0 -> 20; max_count -1 -> 20; max_count 501 -> 500, truncated; max_count 500 -> 500, truncated; path docs/x.md, max_count 100 -> 60, not truncated; path docs/x.md, max_count 60 -> 60, not truncated; path docs/x.md, max_count 59 -> 59, truncated}; assert len(commits) and truncated; assert commits[0].sha == HEAD and commits are in descending commit time; assert each commit's subject, author name, email and date (RFC 3339 of its commit time) match the fixture's; assert r.Text's lines are sha[:8] + \" \" + subject for each commit; and on a second fixture where branch b forks from C0 with commits B1 (t=1) and B3 (t=3), main has M2 (t=2) and M4 (t=4), and merge commit M5 (t=5) joins them, git_log {} lists M5, M4, B3, M2, B1, C0, which go-git's default depth-first order does not"
+          }
+        },
+        {
+          "id": "REQ-2.5",
+          "pattern": "event_driven",
+          "condition": "a script calls git_show",
+          "action": "return, without path, the commit ref (default HEAD) with its message, parents and per-file patches truncated as git_diff truncates them, and with path the content of that file at ref, its content as Text",
+          "contract": "without path: Data {sha, author, email, date, message, parents: [string], files: [{path, old_path, status, patch}], truncated} and Text \"commit <sha>\\nAuthor: <author> <<email>>\\nDate: <date>\\n\\n<message>\\n\\n\" followed by the patches; with path: Data {ref: string, path: string, content: string}",
+          "check": {
+            "kind": "unit",
+            "pseudocode": "in gittools/read_test.go, TestShow_ACommitOrAFile: fixture with C1 adding a.txt \"one\\n\" and C2 changing it to \"two\\n\"; r = git_show {ref: C2} -> sha C2, parents [C1], author, email and date (RFC 3339) of C2, message C2's message, one file a.txt status M with -one +two, and r.Text == \"commit \" + C2 + \"\\nAuthor: <name> <<email>>\\nDate: <date>\\n\\n<message>\\n\\n\" followed by the patch; r = git_show {ref: C1, path: a.txt} -> content \"one\\n\" and r.Text == \"one\\n\"; r = git_show {ref: C1} (a root commit) -> parents [], one file a.txt status A with +one; and a commit C3 that adds the three files of TestDiff_TruncatesAtTheByteLimit -> git_show {ref: C3} keeps two patches, empties the third and sets truncated"
+          }
+        },
+        {
+          "id": "REQ-2.6",
+          "pattern": "event_driven",
+          "condition": "a script calls git_blame",
+          "action": "return, for each line of path at ref (default HEAD) from start to end (1-based, inclusive, defaulting to the whole file and clamped to its length), the SHA, the author's name and the date (RFC 3339) of the commit that last changed it and the line's text, and as Text one line \"<sha first 8> <line>\\t<text>\" per line",
+          "contract": "Data {path: string, ref: string, lines: [{line: int, sha: string, author: string, date: string, text: string}]}",
+          "check": {
+            "kind": "unit",
+            "pseudocode": "in gittools/read_test.go, TestBlame_AttributesEachLine: fixture where C1 writes a.txt lines x,y,z and C2 changes y to Y; r = git_blame {path: a.txt} -> lines [(1,C1,x),(2,C2,Y),(3,C1,z)]; assert each line's author == the fixture's author name and date == its commit time in RFC 3339; assert r.Text == C1[:8]+\" 1\\tx\\n\"+C2[:8]+\" 2\\tY\\n\"+C1[:8]+\" 3\\tz\"; r = git_blame {path: a.txt, start: 2, end: 9} -> lines [(2,C2,Y),(3,C1,z)]"
+          }
+        },
+        {
+          "id": "REQ-2.7",
+          "pattern": "unwanted",
+          "condition": "git_show with path or git_blame names a path that is not in the tree at ref",
+          "action": "return the error not_found",
+          "contract": "core.ToolResult{OK: false, Error: \"not_found\"} with a Detail naming the path and the ref",
+          "check": {
+            "kind": "unit",
+            "pseudocode": "in gittools/read_test.go, TestShowAndBlame_RefuseAMissingPath: a table over {git_show {ref: HEAD, path: nope.txt}, git_blame {path: nope.txt}, git_blame {path: a.txt, ref: <commit before a.txt existed>}}; assert !OK, Error == \"not_found\", Detail contains the path and the ref; and git_blame {path: a.txt} at HEAD succeeds"
+          }
+        },
+        {
+          "id": "REQ-2.8",
+          "pattern": "unwanted",
+          "condition": "a ref argument of git_diff (from, to), git_log, git_show or git_blame names no branch, tag, SHA or revision expression the repository resolves",
+          "action": "return the error unknown_ref",
+          "contract": "core.ToolResult{OK: false, Error: \"unknown_ref\"} with a Detail naming the ref",
+          "check": {
+            "kind": "unit",
+            "pseudocode": "in gittools/read_test.go, TestReads_RefuseAnUnknownRef: a table over {git_diff {from: nope}, git_diff {to: nope}, git_log {ref: nope}, git_show {ref: nope}, git_blame {path: a.txt, ref: nope}}; assert !OK, Error == \"unknown_ref\", Detail contains \"nope\"; and each with ref HEAD~1 on a two-commit fixture succeeds"
+          }
+        }
+      ]
+    },
+    {
+      "id": "REQ-3",
+      "title": "Stage, commit, tag and branch",
+      "rationale": "The model records its work as commits on branches it makes, under the operator's name, never its own.",
+      "system": "gittools",
+      "criteria": [
+        {
+          "id": "REQ-3.1",
+          "pattern": "event_driven",
+          "condition": "a script calls git_add",
+          "action": "stage the changes of each path given in paths, deletions included, or of every changed and untracked path that is not ignored when all is true",
+          "contract": "Data {staged: [string]} listing the staged paths sorted; a following git_status shows those paths with a non-blank staged code and a blank worktree code",
+          "check": {
+            "kind": "unit",
+            "pseudocode": "in gittools/write_test.go, TestAdd_StagesPaths: fixture with an edited a.txt, a deleted b.txt, an untracked c.txt and an ignored build/x; a table over {paths [a.txt] -> [a.txt]; paths [b.txt] -> [b.txt] staged D; all true -> [a.txt, b.txt, c.txt]}; assert Data.staged and the following git_status; assert build/x is never staged"
+          }
+        },
+        {
+          "id": "REQ-3.2",
+          "pattern": "event_driven",
+          "condition": "a script calls git_restore with paths",
+          "action": "set each path's index entry back to HEAD's when staged is true, and set each path's working-tree file back to its index entry when staged is false or absent",
+          "contract": "Data {restored: [string]} sorted; with staged the working tree keeps its content, without it the file's bytes equal the index entry's",
+          "check": {
+            "kind": "unit",
+            "pseudocode": "in gittools/write_test.go, TestRestore_UnstagesOrDiscards: fixture where a.txt is committed as \"v1\", staged as \"v2\" and edited to \"v3\"; {paths [a.txt], staged true} -> status (' ', M), file content \"v3\"; on a fresh fixture {paths [a.txt]} -> status (M, ' '), file content \"v2\""
+          }
+        },
+        {
+          "id": "REQ-3.3",
+          "pattern": "event_driven",
+          "condition": "a script calls git_commit with message while the index differs from HEAD's tree",
+          "action": "commit the index on the current branch, or on HEAD when it is detached, with message, author and committer named Options.AuthorName and Options.AuthorEmail, each defaulting to codebox and codebox@localhost on its own when empty, and the time of the call",
+          "contract": "Data {sha: string, branch: string (\"\" when detached), parents: [string]}; Text \"[<branch> <sha first 8>] <first line of message>\", or \"[detached HEAD <sha first 8>] <first line>\" when detached; the branch, or the detached HEAD, now points at sha",
+          "check": {
+            "kind": "unit",
+            "pseudocode": "in gittools/write_test.go, TestCommit_UsesTheOperatorsAuthor: Options from testOptions() (Protect [], so no branch is protected) with a table over {AuthorName Ann, AuthorEmail ann@x -> Ann <ann@x>; both empty -> codebox <codebox@localhost>; only AuthorName Ann -> Ann <codebox@localhost>}; stage a change; r = git_commit {message: \"m\\n\\nbody\"}; assert refs/heads/main == r.Data.sha; the commit's author and committer name and email == want, and both signature times lie between the times taken just before and just after the call; message == \"m\\n\\nbody\"; r.Text == \"[main \" + sha[:8] + \"] m\"; and with HEAD detached at C1, git_commit moves HEAD to a new commit whose parent is C1, leaves every branch unchanged, answers branch \"\" and Text \"[detached HEAD \" + sha[:8] + \"] m\""
+          }
+        },
+        {
+          "id": "REQ-3.4",
+          "pattern": "unwanted",
+          "condition": "git_commit is called while the index equals HEAD's tree",
+          "action": "refuse to commit",
+          "contract": "core.ToolResult{OK: false, Error: \"nothing_to_commit\"}; HEAD and the branch are unchanged",
+          "check": {
+            "kind": "unit",
+            "pseudocode": "in gittools/write_test.go, TestCommit_RefusesAnEmptyIndex: clean fixture, and a fixture with only an unstaged edit; r = git_commit {message: m}; assert !OK, Error == \"nothing_to_commit\", HEAD unchanged; then git_add the edit and git_commit succeeds"
+          }
+        },
+        {
+          "id": "REQ-3.5",
+          "pattern": "event_driven",
+          "condition": "a script calls git_branch",
+          "action": "list the local branches when action is list or absent, create branch name at from (default HEAD) without switching to it when action is create, and delete branch name when action is delete",
+          "contract": "list: Data {branches: [{name: string, head: string, current: bool}]} sorted by name; create: Data {branch: string, head: string}; delete: Data {branch: string, head: string} with the SHA it pointed at",
+          "check": {
+            "kind": "unit",
+            "pseudocode": "in gittools/write_test.go, TestBranch_ListsCreatesAndDeletes: on main with commits C1, C2: create {name: fix/x} -> head C2, HEAD still on main; create {name: old, from: C1} -> head C1; list -> [fix/x C2 false, main C2 true, old C1 false]; delete {name: old} -> head C1 and refs/heads/old is gone"
+          }
+        },
+        {
+          "id": "REQ-3.6",
+          "pattern": "event_driven",
+          "condition": "a script calls git_tag",
+          "action": "list the tags when action is list or absent, create tag name at ref (default HEAD) when action is create, annotated with message and the author identity of REQ-3.3 as tagger when message is given and lightweight otherwise, and delete tag name when action is delete",
+          "contract": "list: Data {tags: [{name: string, target: string, annotated: bool}]} sorted by name; create and delete: Data {tag: string, target: string} where target is the commit SHA",
+          "check": {
+            "kind": "unit",
+            "pseudocode": "in gittools/write_test.go, TestTag_ListsCreatesAndDeletes: Options testOptions() with AuthorName Ann and AuthorEmail ann@x; create {name: v1} -> lightweight at HEAD; create {name: v2, ref: HEAD~1, message: rel} -> annotated tag object with message rel and tagger name Ann and email ann@x, target HEAD~1; list -> [v1 target HEAD annotated false, v2 target HEAD~1's commit (not the tag object) annotated true]; delete {name: v1} -> refs/tags/v1 gone"
+          }
+        },
+        {
+          "id": "REQ-3.7",
+          "pattern": "unwanted",
+          "condition": "git_branch or git_tag creates a name that already exists, or deletes a name that does not exist",
+          "action": "refuse the change and leave every ref as it was",
+          "contract": "core.ToolResult{OK: false} with Error \"branch_exists\" (branch create), \"tag_exists\" (tag create) or \"not_found\" (either delete), and a Detail naming the name; no ref changes",
+          "check": {
+            "kind": "unit",
+            "pseudocode": "in gittools/write_test.go, TestBranchAndTag_RefuseNameConflicts: a table over {git_branch create main -> branch_exists; git_tag create v1 (existing) -> tag_exists; git_branch delete nope -> not_found; git_tag delete nope -> not_found}; assert Error and Detail; assert every ref's SHA equals its value before the call"
+          }
+        },
+        {
+          "id": "REQ-3.8",
+          "pattern": "unwanted",
+          "condition": "git_branch deletes the branch HEAD is on",
+          "action": "refuse to delete the branch",
+          "contract": "core.ToolResult{OK: false, Error: \"current_branch\"} with a Detail naming the branch; the branch still exists at the same SHA",
+          "check": {
+            "kind": "unit",
+            "pseudocode": "in gittools/write_test.go, TestBranch_RefusesToDeleteTheCurrentBranch: on fix/x, git_branch {action: delete, name: fix/x} -> !OK, Error == \"current_branch\", Detail contains \"fix/x\", refs/heads/fix/x unchanged; after the fixture points HEAD at main (without git_checkout) the same delete succeeds"
+          }
+        }
+      ]
+    },
+    {
+      "id": "REQ-4",
+      "title": "Move between and along branches",
+      "rationale": "Switching, fast-forwarding and resetting are how a model moves its work, and each move must be visible to the search index and the audit.",
+      "system": "gittools",
+      "criteria": [
+        {
+          "id": "REQ-4.1",
+          "pattern": "event_driven",
+          "condition": "a script calls git_checkout with target",
+          "action": "switch HEAD to the local branch named by target and update the index and working tree to it, or detach HEAD at the commit target resolves to when it names no local branch",
+          "contract": "Data {branch: string (\"\" when detached), head: string, detached: bool}; the working tree holds the target commit's files",
+          "check": {
+            "kind": "unit",
+            "pseudocode": "in gittools/branch_test.go, TestCheckout_SwitchesOrDetaches: fixture where main has a.txt \"m\" and fix/x has a.txt \"f\"; {target: fix/x} -> branch fix/x, a.txt == \"f\"; {target: <main's SHA>} -> detached, branch \"\", a.txt == \"m\"; {target: v1} (a tag) -> detached at v1's commit"
+          }
+        },
+        {
+          "id": "REQ-4.2",
+          "pattern": "unwanted",
+          "condition": "git_checkout is called while any tracked path has a staged or unstaged change",
+          "action": "refuse to switch and change nothing",
+          "contract": "core.ToolResult{OK: false, Error: \"dirty_worktree\"} with a Detail listing the changed paths; HEAD, the index and the working tree are unchanged",
+          "check": {
+            "kind": "unit",
+            "pseudocode": "in gittools/branch_test.go, TestCheckout_RefusesADirtyWorktree: a table over {unstaged edit of a.txt; staged edit of a.txt}; r = git_checkout {target: fix/x}; assert Error == \"dirty_worktree\", Detail contains a.txt, HEAD still main, a.txt still the edited content; and with only an untracked file the checkout succeeds"
+          }
+        },
+        {
+          "id": "REQ-4.3",
+          "pattern": "event_driven",
+          "condition": "a script calls git_merge with ref",
+          "action": "fast-forward the current branch, the index and the working tree to the commit ref resolves to when it descends from HEAD, and change nothing when it is HEAD or an ancestor of it",
+          "contract": "Data {branch: string, old: string, new: string, fast_forward: bool} with fast_forward true and new the ref's commit when it moved, old == new and fast_forward false when it was up to date",
+          "check": {
+            "kind": "unit",
+            "pseudocode": "in gittools/branch_test.go, TestMerge_FastForwards: main at C1, fix/x at C3 descending from C1; {ref: fix/x} -> old C1, new C3, fast_forward, main == C3, the tree holds C3's files; again {ref: fix/x} -> old == new == C3, fast_forward false; {ref: C1} (a strict ancestor) -> old == new == C3, fast_forward false, main still C3 and the tree still C3's"
+          }
+        },
+        {
+          "id": "REQ-4.4",
+          "pattern": "unwanted",
+          "condition": "git_merge names a ref whose commit does not descend from HEAD and is not an ancestor of it",
+          "action": "refuse to merge and change nothing",
+          "contract": "core.ToolResult{OK: false, Error: \"not_fast_forward\"} with a Detail naming the ref; the branch, the index and the working tree are unchanged",
+          "check": {
+            "kind": "unit",
+            "pseudocode": "in gittools/branch_test.go, TestMerge_RefusesDivergedHistory: main at C2 and fix/x at C3, both children of C1; r = git_merge {ref: fix/x}; assert Error == \"not_fast_forward\", Detail contains \"fix/x\", main == C2, git_status before and after equal (the index unchanged), files unchanged"
+          }
+        },
+        {
+          "id": "REQ-4.5",
+          "pattern": "event_driven",
+          "condition": "a script calls git_reset",
+          "action": "move the current branch, or HEAD when detached, to the commit ref (default HEAD) resolves to, leaving the index and working tree as they are for mode soft, resetting the index for mode mixed (the default) and resetting the index and working tree for mode hard",
+          "contract": "Data {branch: string, old: string, new: string, mode: string}",
+          "check": {
+            "kind": "unit",
+            "pseudocode": "in gittools/branch_test.go, TestReset_MovesTheBranch: main at C2 (a.txt \"2\") over C1 (a.txt \"1\"); a table over {soft -> staged M, file \"2\"; mixed -> unstaged M, file \"2\"; hard -> clean, file \"1\"}; r = git_reset {ref: C1, mode}; assert main == C1, old C2, new C1 and the status and file per row"
+          }
+        },
+        {
+          "id": "REQ-4.6",
+          "pattern": "event_driven",
+          "condition": "a call of git_restore without staged, git_checkout to another commit, git_merge that moved the branch, git_reset with mode hard or git_pull that moved the branch changes files in the working tree",
+          "action": "call Options.Index.Invalidate(\"\") once after the change, when Options.Index is set",
+          "contract": "the index's Invalidate is called exactly once with \"\" per such call; read tools, git_add, git_commit, git_branch, git_tag and refused calls do not call it",
+          "check": {
+            "kind": "unit",
+            "pseudocode": "in gittools/branch_test.go, TestWrites_InvalidateTheSearchIndex: a recording tools.Index stub as Options.Index; a table over {git_restore {paths}: 1, git_restore {paths, staged: true}: 0, git_checkout of a branch at another commit: 1, git_checkout of a branch at the same commit: 0, git_merge fast-forward: 1, git_merge up to date: 0, git_reset hard: 1, git_reset mixed: 0, git_reset soft: 0, git_add: 0, git_commit: 0, git_branch create: 0, git_tag create: 0, git_status: 0, git_checkout refused as dirty_worktree: 0}; assert the recorded calls == want, each with \"\"; git_pull's row is in TestPull_FastForwardsFromUpstream"
+          }
+        },
+        {
+          "id": "REQ-4.7",
+          "pattern": "event_driven",
+          "condition": "a local write changes a ref: git_commit (Op commit), git_branch create or delete (branch_create, branch_delete), git_tag create or delete (tag_create, tag_delete), git_checkout (checkout, Ref HEAD), git_merge that moved the branch (merge) or git_reset (reset)",
+          "action": "call Options.OnRefChange once, after the ref has moved, with a RefChange naming the tool, the operation, the full ref name, the SHA the ref held before (\"\" for a created ref) and the SHA it holds after (\"\" for a deleted ref), which for an annotated tag is the tag object's SHA",
+          "contract": "RefChange{Tool, Op, Ref, Old, New} with Remote \"\" and Forced false; one call per write; Ref is \"HEAD\" for a commit or reset on a detached HEAD; git_checkout reports whenever HEAD changes branch or commit, while git_merge and git_reset report only when the SHA changes",
+          "check": {
+            "kind": "unit",
+            "pseudocode": "in gittools/branch_test.go, TestWrites_ReportRefChanges: OnRefChange appends to a slice; a table with one row per operation of the condition, each giving its want RefChange: git_branch delete fix/x -> {git_branch, branch_delete, refs/heads/fix/x, C1, \"\"}, git_merge fast-forward -> {git_merge, merge, refs/heads/main, C1, C3}, git_reset {ref: C1} on main -> {git_reset, reset, refs/heads/main, C2, C1}, git_commit -> {git_commit, commit, refs/heads/main, C1, <new sha>}, git_branch create fix/x -> {git_branch, branch_create, refs/heads/fix/x, \"\", C1}, git_checkout fix/x -> {git_checkout, checkout, HEAD, <old HEAD>, <fix/x sha>}, git_tag create v2 with message -> {git_tag, tag_create, refs/tags/v2, \"\", <tag object sha>}, git_tag delete v2 -> {git_tag, tag_delete, refs/tags/v2, <tag object sha>, \"\"}, git_commit on a detached HEAD -> Ref \"HEAD\", git_reset {ref: C1} on a detached HEAD -> Ref \"HEAD\"); assert the slice == [want]; and rows that report nothing: git_reset {mode: hard} to the commit HEAD is at, git_merge of an ancestor -> slice empty"
+          }
+        },
+        {
+          "id": "REQ-4.8",
+          "pattern": "unwanted",
+          "condition": "a git tool call returns an error result",
+          "action": "move no ref and call Options.OnRefChange zero times",
+          "contract": "every ref's SHA is what it was before the call, and the OnRefChange slice is empty",
+          "check": {
+            "kind": "unit",
+            "pseudocode": "in gittools/branch_test.go, TestRefusedWrites_ReportNothing: a table over {git_commit with nothing staged, git_merge diverged, git_checkout dirty, git_branch delete current, git_tag create existing}; record every ref before; assert !OK, refs unchanged and no RefChange recorded"
+          }
+        }
+      ]
+    },
+    {
+      "id": "REQ-5",
+      "title": "Protect branches",
+      "rationale": "The branch a mistake costs most on must be out of the model's reach whatever the script does.",
+      "system": "gittools",
+      "criteria": [
+        {
+          "id": "REQ-5.1",
+          "pattern": "event_driven",
+          "condition": "New opens a repository with Options.Protect nil and that symbolic ref exists",
+          "action": "protect the branch that refs/remotes/<first allowed remote>/HEAD points to, read once in New, and return its short name from Repo.Protected",
+          "contract": "Repo.Protected() == [<short name of the remote default branch>]",
+          "check": {
+            "kind": "unit",
+            "pseudocode": "in gittools/protect_test.go, TestProtected_DefaultsAndOverrides: a table over {origin/HEAD -> origin/trunk, HEAD on fix/x, Protect nil -> [trunk]; no origin/HEAD, HEAD on dev, Protect nil -> [dev]; no remote, HEAD detached, Protect nil -> []; origin with origin/HEAD -> origin/main, HEAD on dev, Remotes [], Protect nil -> [dev]; Remotes [upstream] with upstream/HEAD -> upstream/dev and origin/HEAD -> origin/main, Protect nil -> [dev]; Protect [release/*] -> [release/*]; Protect [] -> []}; assert repo.Protected() == want"
+          }
+        },
+        {
+          "id": "REQ-5.2",
+          "pattern": "event_driven",
+          "condition": "New opens a repository with Options.Protect nil and no refs/remotes/<first allowed remote>/HEAD (no allowed remote, or no remote HEAD)",
+          "action": "protect the branch HEAD is on at New, or no branch when HEAD is detached",
+          "contract": "Repo.Protected() == [<branch HEAD is on>] or []",
+          "check": {
+            "same_as": "REQ-5.1"
+          }
+        },
+        {
+          "id": "REQ-5.3",
+          "pattern": "event_driven",
+          "condition": "New opens a repository with Options.Protect not nil",
+          "action": "protect exactly the branches whose short names match one of the patterns of Options.Protect under path.Match, and none when the slice is empty",
+          "contract": "Repo.Protected() returns the patterns as given; a branch is protected when path.Match(pattern, name) is true for one of them",
+          "check": {
+            "kind": "unit",
+            "pseudocode": "in gittools/protect_test.go, TestProtected_MatchesPatterns: Protect [main, release/*]; a table over {git_commit on main -> protected_branch; on release/1.0 -> protected_branch; on fix/x -> ok; on releases -> ok; on mainline -> ok; on release/a/b -> ok}; and with Protect [] git_commit on main succeeds"
+          }
+        },
+        {
+          "id": "REQ-5.4",
+          "pattern": "unwanted",
+          "condition": "git_commit on a protected branch, a git_merge or git_reset that would move a protected branch that is checked out, git_pull while a protected branch is checked out, or git_branch delete of a protected branch is called",
+          "action": "refuse the call, move no ref and call Options.OnRefChange zero times",
+          "contract": "core.ToolResult{OK: false, Error: \"protected_branch\"} with a Detail naming the branch and the pattern that matched; refs, index and working tree unchanged",
+          "check": {
+            "kind": "unit",
+            "pseudocode": "in gittools/protect_test.go, TestProtected_RefusesLocalWrites: Protect [main]; a table over {git_commit (staged change) on main, git_merge fix/x into main, git_reset {ref: HEAD~1} on main, git_pull on main with the server's main one commit ahead (no request reaches the server), git_branch delete main from fix/x}; assert Error == \"protected_branch\", Detail contains \"main\", refs unchanged, no RefChange; with Protect [release/*], each row run against release/1.0 instead of main (commit on it, merge and reset while it is checked out, pull while it is checked out, delete it from fix/x) answers protected_branch with a Detail containing both \"release/1.0\" and \"release/*\"; and each row's call succeeds on unprotected fix/x; and on main, git_merge of an ancestor (up to date) and git_reset {mode: hard} to HEAD (discarding an edit) both succeed and leave main where it was"
+          }
+        },
+        {
+          "id": "REQ-5.5",
+          "pattern": "unwanted",
+          "condition": "git_push targets a branch on the remote whose name is protected, forced or not",
+          "action": "refuse the push without contacting the remote",
+          "contract": "core.ToolResult{OK: false, Error: \"protected_branch\"} with a Detail naming the branch; the test server receives no request; the remote ref is unchanged",
+          "check": {
+            "kind": "unit",
+            "pseudocode": "in gittools/protect_test.go, TestProtected_RefusesPushes: TLS git server from helpers_test.go with a request counter; Protect [main]; a table over {git_push {ref: main}, git_push {ref: main, force: true}, git_push {} while main is checked out}; assert Error == \"protected_branch\", Detail contains \"main\", counter == 0, remote main unchanged; with Protect [release/*], git_push {ref: release/1.0} answers protected_branch naming release/1.0 and release/* and counter == 0; and git_push {ref: fix/x} succeeds"
+          }
+        },
+        {
+          "id": "REQ-5.6",
+          "pattern": "event_driven",
+          "condition": "git_checkout of a protected branch, a read tool on it, or git_branch create from it is called",
+          "action": "allow the call",
+          "contract": "the call returns OK as it does for an unprotected branch",
+          "check": {
+            "kind": "unit",
+            "pseudocode": "in gittools/protect_test.go, TestProtected_AllowsReadsCheckoutAndBranching: Protect [main]; from fix/x: git_checkout main OK; git_log {ref: main} OK; git_diff {from: main} OK; git_branch {action: create, name: y, from: main} OK"
+          }
+        },
+        {
+          "id": "REQ-5.7",
+          "pattern": "ubiquitous",
+          "action": "keep the protected set New computed for the Repo's lifetime, whatever later changes to the repository's refs or configuration",
+          "contract": "Repo.Protected() and the refusals of REQ-5.4 are unchanged after refs/remotes/origin/HEAD is repointed or deleted",
+          "check": {
+            "kind": "unit",
+            "pseudocode": "in gittools/protect_test.go, TestProtected_IsFixedAtNew: origin/HEAD -> origin/main; repo = New(dir, Options{}); repoint origin/HEAD to origin/dev on disk; assert repo.Protected() == [main]; git_commit on main still protected_branch; git_commit on dev succeeds"
+          }
+        }
+      ]
+    },
+    {
+      "id": "REQ-6",
+      "title": "Fetch, pull and push",
+      "rationale": "Pushing a branch is how the model's work leaves the container, and only to the remotes the operator allowed, with a credential the model never sees.",
+      "system": "gittools",
+      "criteria": [
+        {
+          "id": "REQ-6.1",
+          "pattern": "event_driven",
+          "condition": "a script calls git_fetch",
+          "action": "fetch every branch of remote (default the first allowed remote) into refs/remotes/<remote>/*, fetching no tags, with the Options.Token credential and Options.CABundle trusted, and report no ref change",
+          "contract": "Data {remote: string, updated: [{ref: string, old: string, new: string}]} sorted by ref, updated empty when the remote had nothing new; Options.OnRefChange is not called",
+          "check": {
+            "kind": "unit",
+            "pseudocode": "in gittools/remote_test.go, TestFetch_UpdatesRemoteTrackingRefs: TLS git server with token; from a second clone push a new commit to the server's main, a new branch dev and a new tag v9; r = git_fetch {}; assert updated == [{refs/remotes/origin/dev, \"\", dev}, {refs/remotes/origin/main, old, new}]; local refs/heads/main unchanged; refs/tags/v9 does not exist locally; again git_fetch -> updated == []; no RefChange; and with a second TLS server as upstream and Remotes [origin, upstream], git_fetch {remote: upstream} fills refs/remotes/upstream/* from that server and leaves refs/remotes/origin/* as they were; and with Remotes [upstream, origin], git_fetch {} fetches upstream (its counter rises, origin's does not)"
+          }
+        },
+        {
+          "id": "REQ-6.2",
+          "pattern": "event_driven",
+          "condition": "a script calls git_pull",
+          "action": "fetch the current branch's upstream remote and fast-forward the branch, the index and the working tree to the upstream commit, where the upstream is the branch's configured upstream when its remote is allowed and otherwise the same branch name on the first allowed remote",
+          "contract": "Data {branch: string, old: string, new: string}; when the branch moved, Options.Index.Invalidate(\"\") is called once and Options.OnRefChange once with Op pull",
+          "check": {
+            "kind": "unit",
+            "pseudocode": "in gittools/remote_test.go, TestPull_FastForwardsFromUpstream: TLS git server; the server's main advanced by one commit; r = git_pull {}; assert old -> new == the server's main, the working tree holds the new file, one Invalidate(\"\"), one RefChange {git_pull, pull, refs/heads/main, old, new}; and on a branch with no configured upstream the same name on origin is used"
+          }
+        },
+        {
+          "id": "REQ-6.3",
+          "pattern": "unwanted",
+          "condition": "git_pull finds that the upstream commit does not descend from HEAD",
+          "action": "leave the branch, the index and the working tree unchanged",
+          "contract": "core.ToolResult{OK: false, Error: \"not_fast_forward\"}; the branch is unchanged; remote-tracking refs may have been updated; no RefChange",
+          "check": {
+            "kind": "unit",
+            "pseudocode": "in gittools/remote_test.go, TestPull_RefusesDivergedHistory: local main has a commit the server lacks and the server's main has one the local lacks; r = git_pull {}; assert Error == \"not_fast_forward\", local main unchanged, git_status before and after equal, every working-tree file's bytes unchanged, no RefChange"
+          }
+        },
+        {
+          "id": "REQ-6.4",
+          "pattern": "event_driven",
+          "condition": "a script calls git_push for a ref whose remote branch is not protected",
+          "action": "push the local branch or tag named by ref (default the current branch) to the same name on remote (default the first allowed remote), as a forced update when force is true, with the Options.Token credential sent as basic auth with user name x-access-token and Options.CABundle trusted",
+          "contract": "Data {remote: string, ref: string, old: string (the remote's SHA for the ref before the push, read from the remote; \"\" when the remote lacked it), new: string, forced: bool}; Options.OnRefChange is called once with Op push, Remote and Forced set",
+          "check": {
+            "kind": "unit",
+            "pseudocode": "in gittools/remote_test.go, TestPush_UpdatesTheRemote: TLS git server that requires basic auth x-access-token:<token>; a table over {new branch fix/x -> old \"\"; fast-forward of fix/x; forced push of a rewritten fix/x -> forced true; tag v1 -> refs/tags/v1; git_push {} while fix/x is checked out -> pushes refs/heads/fix/x to origin; Remotes [upstream] with upstream a second TLS server, git_push {} -> pushes to upstream; a stale row: after the local fetch, another clone pushes C9 to the server's fix/x, then git_push {ref: fix/x, force: true} -> old == C9, not the stale local refs/remotes/origin/fix/x}; assert the server's ref == new and one RefChange {git_push, push, <the pushed ref's full name: refs/heads/fix/x, or refs/tags/v1 for the tag row>, old, new, origin, forced}"
+          }
+        },
+        {
+          "id": "REQ-6.5",
+          "pattern": "unwanted",
+          "condition": "a git_push without force is not a fast-forward of the remote branch",
+          "action": "leave the remote ref unchanged and report the reason go-git gives",
+          "contract": "core.ToolResult{OK: false, Error: \"rejected\"} with a Detail carrying go-git's error text, which names the ref (\"non-fast-forward update: refs/heads/fix/x\"); the remote ref is unchanged; no RefChange",
+          "check": {
+            "kind": "unit",
+            "pseudocode": "in gittools/remote_test.go, TestPush_RejectsANonFastForward: the server's fix/x has a commit the local fix/x lacks; r = git_push {ref: fix/x}; assert Error == \"rejected\", Detail contains \"non-fast-forward\" and \"refs/heads/fix/x\", the server's fix/x unchanged, no RefChange; then git_push {ref: fix/x, force: true} succeeds"
+          }
+        },
+        {
+          "id": "REQ-6.6",
+          "pattern": "unwanted",
+          "condition": "the remote argument of git_fetch or git_push is not one of the allowed remote names (a URL among them), or git_fetch, git_pull or git_push needs a remote while no remote is allowed",
+          "action": "refuse the call without contacting any remote",
+          "contract": "core.ToolResult{OK: false, Error: \"unknown_remote\"} with a Detail naming the argument and the allowed names; no request reaches any server",
+          "check": {
+            "kind": "unit",
+            "pseudocode": "in gittools/remote_test.go, TestRemotes_RefuseANameNotAllowed: repo with origin and upstream, each its own TLS git server with its own request counter, Remotes [origin], Options from testOptions() (Protect []); a table over {git_fetch {remote: upstream}, git_push {remote: upstream}, git_push {remote: <the server's URL>}; and with Remotes [] each of git_fetch {}, git_pull {}, git_push {}}; assert Error == \"unknown_remote\", Detail contains the argument given and the allowed name origin (for the Remotes [] rows: Detail contains \"no remote is allowed\"), and both servers' request counters == 0"
+          }
+        },
+        {
+          "id": "REQ-6.7",
+          "pattern": "unwanted",
+          "condition": "the remote refuses the credential, or requires one while Options.Token is empty",
+          "action": "fail the call with the credential error and never put the token in the result",
+          "contract": "core.ToolResult{OK: false} with Error \"auth_failed\" when a token was sent and refused, \"auth_required\" when none was configured; the token string appears in no Data, Text, Detail or RefChange",
+          "check": {
+            "kind": "unit",
+            "pseudocode": "in gittools/remote_test.go, TestRemotes_ReportCredentialErrors: TLS server requiring token T; a table over {Token \"wrong-secret-token\" answered 401 -> auth_failed; Token \"no-rights-secret-token\" that the server answers 403 for (a token without rights) -> auth_failed; Token \"\" -> auth_required} for each of git_fetch, git_pull, git_push; assert Error; for the rows with a non-empty token assert it is a substring of none of: the JSON of the result, r.Detail, r.Text and fmt.Sprint of every RefChange recorded; and with Token T the calls succeed"
+          }
+        },
+        {
+          "id": "REQ-6.8",
+          "pattern": "unwanted",
+          "condition": "the remote cannot be reached: the connection is refused, the TLS handshake fails, or the call's context ends before the remote answers",
+          "action": "fail the call within one second of the call's context ending, without the remote's URL in the result",
+          "contract": "core.ToolResult{OK: false, Error: \"unreachable\"} with a Detail naming the remote by name and not its URL",
+          "check": {
+            "kind": "unit",
+            "pseudocode": "in gittools/remote_test.go, TestRemotes_ReportAnUnreachableRemote: a table over {server closed before the call; server with a certificate not in CABundle; server that never answers, with the call's context deadline 200ms}, each row run for git_fetch {}, git_pull {} and git_push {ref: fix/x}; assert Error == \"unreachable\", Detail contains \"origin\" and not the URL; the hanging row returns within 1.2s of the call's start"
+          }
+        }
+      ]
+    }
+  ],
+  "execution_paths": [
+    {
+      "id": "PATH-1",
+      "title": "An embedder runs the git tools through a runner and pushes a branch",
+      "steps": [
+        {
+          "actor": "embedder",
+          "action": "calls gittools.New on a checkout whose origin is an HTTPS remote, with a token, the remote's CA and OnRefChange set, and registers Repo.Tools() in agentkit.NewRunner"
+        },
+        {
+          "actor": "runner",
+          "action": "calls git_branch create fix/x and git_checkout fix/x"
+        },
+        {
+          "actor": "embedder",
+          "action": "writes a change to a file in the checkout"
+        },
+        {
+          "actor": "runner",
+          "action": "calls git_add, git_commit and git_push"
+        },
+        {
+          "actor": "git tools",
+          "action": "commit with the operator's author and push refs/heads/fix/x over HTTPS with the token"
+        },
+        {
+          "actor": "HTTPS remote",
+          "action": "accepts the push and holds fix/x at the new commit"
+        },
+        {
+          "actor": "runner",
+          "action": "calls git_checkout main and git_commit, and receives protected_branch"
+        }
+      ],
+      "smoke": {
+        "real_components": [
+          "gittools.Repo and its tools",
+          "agentkit.Runner",
+          "go-git",
+          "git http-backend behind an httptest TLS server"
+        ],
+        "setup": [
+          "git is on PATH (the test skips otherwise)",
+          "testutil.Hermetic",
+          "a bare repository served over TLS that requires basic auth x-access-token:<token>, fetched into a checkout whose origin is the server URL and in which the fixture sets refs/remotes/origin/HEAD as a symbolic ref to refs/remotes/origin/main"
+        ],
+        "end_state": [
+          "the server's refs/heads/fix/x is the SHA git_commit returned",
+          "the server's main is unchanged",
+          "OnRefChange recorded branch_create, checkout, commit, push and checkout, in that order",
+          "the commit on main was refused with protected_branch"
+        ],
+        "pseudocode": "in gittools/remote_test.go, TestRunner_BranchCommitAndPush: repo = New(clone, Options{Token, CABundle: server cert, OnRefChange: record}); rn, err = agentkit.NewRunner(agentkit.Toolset{Tools: repo.Tools()}); require err == nil; rn.Call(ctx, \"git_branch\", {action: create, name: fix/x}); rn.Call git_checkout; write a.txt; rn.Call git_add {all: true}; c = rn.Call git_commit {message: m}; rn.Call git_push {ref: fix/x}; assert server ref fix/x == c.Data.sha; rn.Call git_checkout {target: main}; stage a change; assert rn.Call git_commit .Error == \"protected_branch\""
+      }
+    }
+  ],
+  "external_apis": [
+    {
+      "package": "github.com/go-git/go-git/v5",
+      "version": "v5.19.3",
+      "verified": true,
+      "symbols": [
+        {
+          "name": "PlainOpen",
+          "import_path": "github.com/go-git/go-git/v5",
+          "signature": "func PlainOpen(path string) (*Repository, error)"
+        },
+        {
+          "name": "Repository.ResolveRevision",
+          "import_path": "github.com/go-git/go-git/v5",
+          "signature": "func (r *Repository) ResolveRevision(in plumbing.Revision) (*plumbing.Hash, error)"
+        },
+        {
+          "name": "Repository.Log",
+          "import_path": "github.com/go-git/go-git/v5",
+          "signature": "func (r *Repository) Log(o *LogOptions) (object.CommitIter, error)"
+        },
+        {
+          "name": "Repository.FetchContext",
+          "import_path": "github.com/go-git/go-git/v5",
+          "signature": "func (r *Repository) FetchContext(ctx context.Context, o *FetchOptions) error"
+        },
+        {
+          "name": "Repository.PushContext",
+          "import_path": "github.com/go-git/go-git/v5",
+          "signature": "func (r *Repository) PushContext(ctx context.Context, o *PushOptions) error"
+        },
+        {
+          "name": "Repository.Merge",
+          "import_path": "github.com/go-git/go-git/v5",
+          "signature": "func (r *Repository) Merge(ref plumbing.Reference, opts MergeOptions) error"
+        },
+        {
+          "name": "Repository.CreateBranch",
+          "import_path": "github.com/go-git/go-git/v5",
+          "signature": "func (r *Repository) CreateBranch(c *config.Branch) error"
+        },
+        {
+          "name": "Repository.CreateTag",
+          "import_path": "github.com/go-git/go-git/v5",
+          "signature": "func (r *Repository) CreateTag(name string, hash plumbing.Hash, opts *CreateTagOptions) (*plumbing.Reference, error)"
+        },
+        {
+          "name": "Repository.DeleteTag",
+          "import_path": "github.com/go-git/go-git/v5",
+          "signature": "func (r *Repository) DeleteTag(name string) error"
+        },
+        {
+          "name": "Worktree.Status",
+          "import_path": "github.com/go-git/go-git/v5",
+          "signature": "func (w *Worktree) Status() (Status, error)"
+        },
+        {
+          "name": "Worktree.AddWithOptions",
+          "import_path": "github.com/go-git/go-git/v5",
+          "signature": "func (w *Worktree) AddWithOptions(opts *AddOptions) error"
+        },
+        {
+          "name": "Worktree.Commit",
+          "import_path": "github.com/go-git/go-git/v5",
+          "signature": "func (w *Worktree) Commit(msg string, opts *CommitOptions) (plumbing.Hash, error)"
+        },
+        {
+          "name": "Worktree.Checkout",
+          "import_path": "github.com/go-git/go-git/v5",
+          "signature": "func (w *Worktree) Checkout(opts *CheckoutOptions) error"
+        },
+        {
+          "name": "Worktree.Reset",
+          "import_path": "github.com/go-git/go-git/v5",
+          "signature": "func (w *Worktree) Reset(opts *ResetOptions) error"
+        },
+        {
+          "name": "Blame",
+          "import_path": "github.com/go-git/go-git/v5",
+          "signature": "func Blame(c *object.Commit, path string) (*BlameResult, error)"
+        },
+        {
+          "name": "Commit.Patch",
+          "import_path": "github.com/go-git/go-git/v5/plumbing/object",
+          "signature": "func (c *Commit) Patch(to *Commit) (*Patch, error)"
+        },
+        {
+          "name": "NewUnifiedEncoder",
+          "import_path": "github.com/go-git/go-git/v5/plumbing/format/diff",
+          "signature": "func NewUnifiedEncoder(w io.Writer, contextLines int) *UnifiedEncoder"
+        },
+        {
+          "name": "BasicAuth",
+          "import_path": "github.com/go-git/go-git/v5/plumbing/transport/http",
+          "signature": "type BasicAuth struct { Username, Password string }"
+        },
+        {
+          "name": "ErrAuthenticationRequired",
+          "import_path": "github.com/go-git/go-git/v5/plumbing/transport",
+          "signature": "var ErrAuthenticationRequired = errors.New(\"authentication required\")"
+        },
+        {
+          "name": "ErrAuthorizationFailed",
+          "import_path": "github.com/go-git/go-git/v5/plumbing/transport",
+          "signature": "var ErrAuthorizationFailed = errors.New(\"authorization failed\")"
+        },
+        {
+          "name": "NoErrAlreadyUpToDate",
+          "import_path": "github.com/go-git/go-git/v5",
+          "signature": "var NoErrAlreadyUpToDate = errors.New(\"already up-to-date\")"
+        },
+        {
+          "name": "ErrNonFastForwardUpdate (returned by Worktree.Pull, not by Push)",
+          "import_path": "github.com/go-git/go-git/v5",
+          "signature": "var ErrNonFastForwardUpdate = errors.New(\"non-fast-forward update\")"
+        },
+        {
+          "name": "ErrForceNeeded",
+          "import_path": "github.com/go-git/go-git/v5",
+          "signature": "var ErrForceNeeded = errors.New(\"some refs were not updated\")"
+        },
+        {
+          "name": "LogOrderCommitterTime",
+          "import_path": "github.com/go-git/go-git/v5",
+          "signature": "const LogOrderCommitterTime LogOrder (field LogOptions.Order)"
+        },
+        {
+          "name": "NoTags",
+          "import_path": "github.com/go-git/go-git/v5",
+          "signature": "const NoTags TagMode (field FetchOptions.Tags)"
+        }
+      ]
+    },
+    {
+      "package": "github.com/go-git/go-git/v5 (working-tree patch)",
+      "version": "v5.19.3",
+      "verified": false,
+      "symbols": [
+        {
+          "name": "diff.Patch for a working tree or index side",
+          "import_path": "github.com/go-git/go-git/v5/plumbing/format/diff",
+          "signature": "type Patch interface { FilePatches() []FilePatch; Message() string } implemented by gittools over file contents, since go-git has no working-tree diff"
+        }
+      ]
+    }
+  ]
+}
