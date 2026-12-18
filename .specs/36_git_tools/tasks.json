@@ -1,0 +1,177 @@
+{
+  "$schema": "https://agent-fox.dev/schemas/tasks.v3.json",
+  "spec_id": "36",
+  "spec_name": "git_tools",
+  "schema_version": 3,
+  "test_commands": {
+    "all_tests": "make check",
+    "linter": "make lint",
+    "spec_tests": "go -C gittools test -short -count=1 ./..."
+  },
+  "dependencies": [],
+  "tasks": [
+    {
+      "id": 1,
+      "title": "Create the gittools module and build the git tool set",
+      "criteria": [
+        "REQ-1"
+      ],
+      "steps": [
+        "Create the nested module gittools/ with module path github.com/agent-fox-dev/agentkit-go/gittools, go 1.27, requiring github.com/agent-fox-dev/agentkit-go v0.11.0 with `replace github.com/agent-fox-dev/agentkit-go => ..` (as codesearch/go.mod does) and github.com/go-git/go-git/v5 v5.19.3, a go.mod comment saying why it is a separate module (go-git stays out of the root module's graph), and run go mod tidy in it",
+        "Add gittools to MODULES in the Makefile after codesearch and to the module list of the Makefile's doc target, add a gittools row to docs/DEPS.md naming go-git v5.19.3 and why it is a nested module, and add gittools to the layout and the Modules table of docs/development.md, saying its remote tests need git on PATH and skip without it",
+        "Write gittools/helpers_test.go: a fixture builder that creates a repository with go-git (files, commits with a fixed author and increasing times, branches, tags, remotes with given URLs, a .gitignore), and a TLS git server: a bare repository served by `git http-backend` through net/http/cgi behind httptest.NewTLSServer, with http.receivepack enabled, basic auth x-access-token:<token> required when a token is given (a wrong token answered 401, and an optional token without rights that is answered 403 on every request), a request counter, several servers per test each with its own counter, the server certificate as PEM for Options.CABundle, and t.Skip when git is not on PATH; a testOptions() helper returning Options{Protect: []string{}}, which every test outside protect_test.go starts from so that no branch is protected; every test calls testutil.Hermetic",
+        "Declare Options (Remotes, Protect, Token, CABundle, AuthorName, AuthorEmail, ReadOnly, Index tools.Index, OnRefChange func(RefChange)), RefChange (Tool, Op, Ref, Old, New, Remote string; Forced bool), Repo, ErrUnknownRemote and ErrUnsupportedRemote in gittools/repo.go, with doc comments, and a package comment in gittools/doc.go",
+        "Implement New(dir, opts): open dir with git.PlainOpen (no parent detection); when it is not a repository return a Repo whose every call answers not_a_repository with a Detail naming dir and touches nothing; otherwise resolve the allowed remotes (nil Remotes: origin when present, else none; a non-nil list as given), refuse a name the repository lacks with an error wrapping ErrUnknownRemote that names it, and refuse a remote whose first URL does not start with https:// with an error wrapping ErrUnsupportedRemote that names the remote and never its URL",
+        "Implement Remotes() returning the allowed names, and Protected() returning the protected set New computed (empty until the protection task fills it in)",
+        "Implement Tools(): the sixteen tools in the order git_status, git_diff, git_log, git_show, git_blame, git_add, git_restore, git_commit, git_branch, git_checkout, git_merge, git_reset, git_tag, git_fetch, git_pull, git_push (only the first five when ReadOnly), each Builtin, ExecutionMode core.Sequential, with an output schema and this input schema: git_status {}; git_diff {from?, to?}; git_log {ref?, path?, max_count? int}; git_show {ref?, path?}; git_blame {path, ref?, start? int, end? int}; git_add {paths? [string], all? bool}; git_restore {paths [string], staged? bool}; git_commit {message}; git_branch {action? enum list|create|delete, name?, from?}; git_checkout {target}; git_merge {ref}; git_reset {ref?, mode? enum soft|mixed|hard}; git_tag {action? enum list|create|delete, name?, ref?, message?}; git_fetch {remote?}; git_pull {}; git_push {remote?, ref?, force? bool}",
+        "Run every call of a Repo under one mutex, and map errors in one helper: the codes of design decision 44, and git_error with go-git's message for anything else; check refusals in this order, so the first that applies is answered: not_a_repository, then the arguments (unknown_ref for any ref or target of any tool that does not resolve, unknown_remote, not_found), then protected_branch, then the repository's state (dirty_worktree, current_branch, nothing_to_commit, branch_exists, tag_exists, not_fast_forward); a tool whose behaviour a later task of this package implements answers git_error until then",
+        "Write gittools/README.md: what the module is, a minimal New and Tools example, and a link to docs/api.md",
+        "Run make doc and commit docs/generated for the new package"
+      ],
+      "touches": [
+        "gittools/go.mod",
+        "gittools/go.sum",
+        "gittools/doc.go",
+        "gittools/repo.go",
+        "gittools/tools.go",
+        "gittools/errors.go",
+        "gittools/repo_test.go",
+        "gittools/helpers_test.go",
+        "gittools/README.md",
+        "Makefile",
+        "docs/DEPS.md",
+        "docs/development.md",
+        "docs/generated"
+      ],
+      "done_when": [
+        "`go -C gittools test -short -count=1 ./...` passes",
+        "`make vet` covers gittools"
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Inspect the repository: status, diff, log, show and blame",
+      "criteria": [
+        "REQ-2"
+      ],
+      "steps": [
+        "Implement git_status from Worktree.Status: the branch (\"\" and detached true when HEAD is detached), HEAD's SHA, one entry per path with a non-blank code sorted by path using the porcelain letters of go-git's StatusCode, ignored paths left out, and Text lines \"XY path\"",
+        "Implement side resolution for git_diff: \"worktree\" (the tracked files as they are on disk, a tracked file missing from disk being deleted; untracked files are not part of it), \"index\" (the staged entries), or a ref resolved with Repository.ResolveRevision to a commit's tree; a ref that does not resolve answers unknown_ref naming it",
+        "Implement git_diff by comparing the two sides file by file and encoding each changed file with diff.NewUnifiedEncoder and 3 lines of context, through a diff.Patch gittools builds from file contents where a side is the worktree or the index; status A, M, D or R per file, R only between two commits (tree diff with rename detection), a rename involving the index or the worktree showing as D and A; sorted by path; Text the patches concatenated",
+        "Implement truncation shared by git_diff and git_show: keep whole patches in order while their total is within tools.DefaultByteLimit, empty the rest, set truncated, and end Text with \"[diff truncated at N bytes]\"",
+        "Implement git_log over Repository.Log with Order git.LogOrderCommitterTime from ref (default HEAD) with the path filter, max_count default 20, below 1 taken as 20, above 500 as 500, truncated when one more commit matched, dates in RFC 3339, and Text lines \"<sha first 8> <subject>\"",
+        "Implement git_show: without path the commit's metadata, message, parents and its patch against its first parent (against the empty tree for a root commit) with the same truncation; Text \"commit <sha>\\nAuthor: <author> <<email>>\\nDate: <date>\\n\\n<message>\\n\\n\" followed by the patches; with path the file's content at ref as Data.content and Text, or not_found naming the path and the ref",
+        "Implement git_blame with git.Blame on the commit ref resolves to, author the line's author name (go-git's Line.AuthorName), date in RFC 3339, start and end 1-based inclusive, defaulting to the whole file and clamped to its length, Text lines \"<sha first 8> <line>\\t<text>\", and not_found for a path missing at ref"
+      ],
+      "touches": [
+        "gittools/read.go",
+        "gittools/diff.go",
+        "gittools/read_test.go"
+      ],
+      "depends_on": [
+        1
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Stage, commit, tag and branch",
+      "criteria": [
+        "REQ-3"
+      ],
+      "steps": [
+        "Implement git_add with Worktree.AddWithOptions: each path of paths (a deleted tracked path stages its deletion), or every changed and untracked path that is not ignored when all is true; return the staged paths sorted",
+        "Implement git_restore: with staged, set each path's index entry to HEAD's (removing it when HEAD lacks it); without, write the index entry's content to the working-tree file; return the restored paths sorted",
+        "Implement git_commit: refuse with nothing_to_commit when the index equals HEAD's tree; otherwise Worktree.Commit with Author and Committer both the operator identity (AuthorName or \"codebox\", AuthorEmail or \"codebox@localhost\", each on its own) and the call's time; on a detached HEAD commit onto HEAD and move HEAD, leaving every branch; return sha, branch (\"\" when detached) and parents, and Text \"[<branch> <sha first 8>] <first line>\" or \"[detached HEAD <sha first 8>] <first line>\"",
+        "Implement git_branch: list (default) sorted by name with head and current; create name at from (default HEAD) without switching, branch_exists when it exists; delete name, not_found when it does not exist and current_branch when HEAD is on it",
+        "Implement git_tag: list (default) sorted with target commit and annotated; create name at ref (default HEAD), annotated with message and the operator identity as tagger when message is given, lightweight otherwise, tag_exists when it exists; delete name, not_found when missing",
+        "Leave reporting ref changes to the next task, which adds it to these tools too"
+      ],
+      "touches": [
+        "gittools/write.go",
+        "gittools/write_test.go"
+      ],
+      "depends_on": [
+        2
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Move between and along branches, and report every move",
+      "criteria": [
+        "REQ-4"
+      ],
+      "steps": [
+        "Implement git_checkout: refuse with dirty_worktree, listing the paths, when any tracked path has a staged or unstaged change (untracked files do not count); switch to the local branch target names, or detach HEAD at the commit target resolves to; return branch, head and detached",
+        "Implement git_merge as a fast-forward only (an ancestor of HEAD, strict or not, is up to date and moves nothing): up to date when the ref's commit is HEAD or an ancestor of it (old == new, fast_forward false), a fast-forward of the branch, index and working tree when it descends from HEAD, and not_fast_forward otherwise, changing nothing",
+        "Implement git_reset with Worktree.Reset in mode soft, mixed (default) or hard to the commit ref (default HEAD) resolves to, returning branch, old, new and mode",
+        "Call Options.Index.Invalidate(\"\") once, when Options.Index is set, after git_restore without staged, a git_checkout whose target commit differs from HEAD's commit before it, a git_merge that moved the branch and git_reset hard; never after a read, git_add, git_commit, git_branch, git_tag or a refused call",
+        "Call Options.OnRefChange once, when set, after each local ref change (Ref \"HEAD\" for a commit or reset on a detached HEAD; git_checkout whenever HEAD changes branch or commit; git_merge and git_reset only when the SHA changes), with the Tool, Op, full Ref, and the SHA the ref held before and holds after (for an annotated tag, the tag object's SHA) of design decision 48: git_commit, git_branch create and delete, git_tag create and delete (the tag's ref), git_checkout (Ref HEAD) and git_merge (only when it moved) and git_reset; add the calls to the tools of the previous task",
+        "Make sure no error result moves a ref or calls OnRefChange"
+      ],
+      "touches": [
+        "gittools/branch.go",
+        "gittools/write.go",
+        "gittools/branch_test.go"
+      ],
+      "depends_on": [
+        3
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Fetch, pull and push to the allowed remotes",
+      "criteria": [
+        "REQ-6"
+      ],
+      "steps": [
+        "Resolve the remote argument: absent means the first allowed remote; a name that is not allowed, a URL, or any remote while none is allowed answers unknown_remote naming the argument and the allowed names, before any network call",
+        "Build the transport options once per call: http.BasicAuth{Username: \"x-access-token\", Password: Options.Token} when Token is set, and Options.CABundle as CABundle on FetchOptions, PullOptions and PushOptions",
+        "Implement git_fetch with Repository.FetchContext of +refs/heads/*:refs/remotes/<remote>/* with Tags git.NoTags, answering updated with each remote-tracking ref that moved, by comparing the refs before and after, sorted by ref (NoErrAlreadyUpToDate is success with updated empty), and no RefChange",
+        "Implement git_pull: the upstream is the branch's configured upstream when its remote is allowed, else the same branch on the first allowed remote; fetch it with Repository.FetchContext (Tags git.NoTags; never Worktree.PullContext, which follows tags), then fast-forward the branch, index and working tree, answering not_fast_forward (branch unchanged) when it diverged; when the branch moved, call Index.Invalidate(\"\") once and OnRefChange once with Op pull",
+        "Implement git_push with Repository.PushContext of refs/heads/<ref> or refs/tags/<ref> (ref defaulting to the current branch) to the same name, a forced refspec when force is true; answer rejected with go-git's error text as Detail when PushContext fails with git.ErrForceNeeded or an error whose text begins \"non-fast-forward update\" (go-git checks this before sending and returns an unexported error); read old, the remote's SHA for the ref, with Remote.ListContext just before pushing (\"\" when the remote lacks it); on success return remote, ref, old, new and forced, and call OnRefChange once with Op push, Remote and Forced",
+        "Map errors: transport.ErrAuthenticationRequired to auth_required when no token is set and auth_failed when one is; transport.ErrAuthorizationFailed (an HTTP 403) to auth_failed; a refused connection, a TLS failure or the call's context ending to unreachable naming the remote, returned within one second of the context ending",
+        "Remove the configured token, and every allowed remote's URL, from every Detail and Text before it is returned"
+      ],
+      "touches": [
+        "gittools/remote.go",
+        "gittools/errors.go",
+        "gittools/remote_test.go"
+      ],
+      "depends_on": [
+        4
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Protect branches, and document the git tools",
+      "criteria": [
+        "REQ-5"
+      ],
+      "steps": [
+        "Compute the protected set in New, once: Options.Protect as given when it is not nil; otherwise the short name of the branch refs/remotes/<first allowed remote>/HEAD points to, else the branch HEAD is on, else none when HEAD is detached; return it from Protected()",
+        "Match a branch against the set with path.Match on its short name",
+        "Refuse with protected_branch, naming the branch and the matching pattern, before any change: git_commit on a protected branch, a git_merge or git_reset that would move a checked-out protected branch to another commit (an up-to-date merge, or a reset to the commit it is already at, is allowed), git_branch delete of a protected branch, git_pull while a protected branch is checked out, and git_push to a protected branch name on the remote (forced or not, ref given or defaulting to the current branch), each before any network call",
+        "Leave git_checkout, the read tools and git_branch create from a protected branch allowed",
+        "Run make doc and commit docs/generated for the new package",
+        "Document the module in docs/api.md (a row and a section for gittools: New, Options, Repo, RefChange, the tools and their error codes), docs/architecture.md (where gittools sits beside codesearch) and docs/guide.md (a section with a runnable example of New and a runner), and the root README.md's list of optional nested modules"
+      ],
+      "touches": [
+        "gittools/protect.go",
+        "gittools/repo.go",
+        "gittools/write.go",
+        "gittools/branch.go",
+        "gittools/remote.go",
+        "gittools/protect_test.go",
+        "docs/api.md",
+        "docs/architecture.md",
+        "docs/guide.md",
+        "docs/generated",
+        "README.md"
+      ],
+      "depends_on": [
+        2,
+        5
+      ]
+    }
+  ]
+}
