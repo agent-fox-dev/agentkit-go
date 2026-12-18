@@ -1,0 +1,184 @@
+{
+  "$schema": "https://agent-fox.dev/schemas/tasks.v3.json",
+  "spec_id": "37",
+  "spec_name": "codebox_command",
+  "schema_version": 3,
+  "test_commands": {
+    "all_tests": "make check",
+    "linter": "make lint",
+    "spec_tests": "go -C cmd/codebox test -short -count=1 ./..."
+  },
+  "dependencies": [
+    {
+      "spec": "32",
+      "reason": "codebox carries agentkit-tools' mcp, call and tools modes forward and replaces the command"
+    },
+    {
+      "spec": "33",
+      "reason": "--index-dir and the stored code_search index carry over"
+    },
+    {
+      "spec": "36",
+      "reason": "codebox serves the git tools gittools builds"
+    }
+  ],
+  "tasks": [
+    {
+      "id": 1,
+      "title": "Move agentkit-tools to codebox and give every flag its environment variable",
+      "criteria": [
+        "REQ-1.1",
+        "REQ-1.2",
+        "REQ-1.3",
+        "REQ-1.4",
+        "REQ-1.6",
+        "REQ-1.7"
+      ],
+      "steps": [
+        "Move cmd/agentkit-tools to cmd/codebox with git mv, tests included; set the module path to github.com/agent-fox-dev/agentkit-go/cmd/codebox, its go.mod comment and package comment to codebox, selfPath to the new path, the binary the tests build to codebox, and every stderr prefix and the usage to codebox (usage first line \"usage: codebox <command> [flags]\")",
+        "Point examples/toolserver at cmd/codebox (its go.mod tool line and replace, the go build target, the binary name), and make its listing line and wanted text \"codebox serves \" followed by the names, with no count, so it holds while later tasks change the set; replace cmd/agentkit-tools with cmd/codebox in MODULES and in the module list of the Makefile's doc target",
+        "Remove --guard: the runner's Guard is guard.AllowAll until task 3; delete the moved tests TestTheGuardFlagChoosesHowTheShellIsAuthorized and TestAnUnknownGuardIsRefused (REQ-1.7's --guard rows replace them)",
+        "Register every flag of design decision 39 on every mode (--request and --timeout on call only) with the usage listing them, each as a string-valued flag (a boolean one implementing IsBoolFlag so --read-only alone still means true), and validate the values after parsing, so a bad value is one line \"codebox <mode>: --<flag>: <reason>\" and never the usage",
+        "Parse --allow, --protect, --remotes and --tools as lists (split on commas, entries trimmed, empty entries dropped, a flag given as \"\" an empty non-nil list, an absent flag nil), --read-only with strconv.ParseBool, --script-timeout as a positive duration (default 10m) and --script-max-calls as a positive integer (default 50)",
+        "Apply the environment between parsing and validation: for each flag not on the command line, when os.LookupEnv finds CODEBOX_ followed by its name upper-cased with - as _, take that value as the flag's; a bad value from a variable is the line \"codebox <mode>: <VARIABLE> (--<flag>): <reason>\"; stop reading AGENTKIT_INDEX_DIR",
+        "Read --git-token-file (content trimmed with strings.TrimSpace) and --git-ca-file (at least one PEM CERTIFICATE block) at start-up, refusing an unreadable or empty token file or an unreadable or certificate-less CA file with one line naming the flag and the path, never the content; keep both values for task 2",
+        "Make every start-up refusal of every mode, call included, exit 2 with exactly one line before anything is built, in this order: the --dir checks, the parsed values, the two files, the request (call only), then the index directory, which is probed (and so created) only after every other check passed",
+        "Add to cmd/codebox/helpers_test.go a helper script(t, dir, script string, args ...string) that runs codebox call with a code_mode request holding the script and returns the parsed result (ok, text, error, detail), which every later task's checks use; rewrite TestTheIndexDirComesFromTheFlagThenTheVariable in cmd/codebox/index_test.go as design decision 54 says",
+        "Run make doc and commit docs/generated"
+      ],
+      "touches": [
+        "cmd/codebox",
+        "cmd/codebox/main.go",
+        "cmd/codebox/toolset.go",
+        "cmd/codebox/config.go",
+        "cmd/codebox/call.go",
+        "cmd/codebox/mcp.go",
+        "cmd/codebox/list.go",
+        "cmd/codebox/go.mod",
+        "cmd/codebox/go.sum",
+        "cmd/codebox/helpers_test.go",
+        "cmd/codebox/call_test.go",
+        "cmd/codebox/mcp_test.go",
+        "cmd/codebox/index_test.go",
+        "cmd/codebox/list_test.go",
+        "cmd/codebox/toolset_test.go",
+        "examples/toolserver/go.mod",
+        "examples/toolserver/go.sum",
+        "examples/toolserver/main.go",
+        "examples/toolserver/main_test.go",
+        "Makefile",
+        "docs/generated"
+      ],
+      "done_when": [
+        "`go -C cmd/codebox test -short -count=1 ./...` passes",
+        "cmd/agentkit-tools no longer exists"
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Serve the git tools as the operator configured them",
+      "criteria": [
+        "REQ-3"
+      ],
+      "steps": [
+        "Require github.com/agent-fox-dev/agentkit-go/gittools (replace => ../../gittools) and github.com/go-git/go-git/v5 v5.19.3 in cmd/codebox/go.mod, and add the gittools require and replace (=> ../../gittools) to examples/toolserver/go.mod, tidying both",
+        "Rename the moved sampleTree to plainTree and add a go-git fixture builder to cmd/codebox/helpers_test.go, with a new sampleTree built by it from plainTree (design decision 54): a repository with files, commits with a fixed author, branches, remotes with given https URLs, a symbolic refs/remotes/<remote>/HEAD when asked, and a detached HEAD when asked",
+        "Call gittools.New(dir, Options) among the start-up refusals, with Index the lateIndex of design decision 41 set once the index is built, after the request and before the index directory's probe (design decision 53), as design decision 41 maps the flags, with ReadOnly false and OnRefChange nil; exit 2 with the error's text for an error wrapping gittools.ErrUnknownRemote or gittools.ErrUnsupportedRemote, exit 1 for any other",
+        "Append Repo.Tools() after code_search in the tools codebox builds, so they are bound into code_mode",
+        "Write the start-up lines of design decision 44 after every refusal has passed and just before serving, in this order: the not-a-repository line (and then no protection line), the author line, the protection fallback line",
+        "Close the index after the git tools on every exit path, as before; update the moved tests the git tools change as design decision 54 says (testEnv's author variables, sampleTree as a go-git repository, the listings gaining the git tools after code_search)"
+      ],
+      "touches": [
+        "cmd/codebox/git.go",
+        "cmd/codebox/toolset.go",
+        "cmd/codebox/go.mod",
+        "cmd/codebox/go.sum",
+        "cmd/codebox/git_test.go",
+        "cmd/codebox/helpers_test.go",
+        "cmd/codebox/toolset_test.go",
+        "cmd/codebox/index_test.go",
+        "cmd/codebox/mcp_test.go",
+        "cmd/codebox/list_test.go",
+        "cmd/codebox/call_test.go",
+        "examples/toolserver/go.mod",
+        "examples/toolserver/go.sum"
+      ],
+      "depends_on": [
+        1
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Guard the shell and the .git directory",
+      "criteria": [
+        "REQ-4"
+      ],
+      "steps": [
+        "Refuse at start-up, among the parsed values of task 1's order, an --allow entry whose filepath.Base is git as a bad --allow value with the reason \"git is served by the git tools\" (design decision 49)",
+        "Leave execute and run_command out of the tools codebox builds unless --allow has an entry, and update the moved tests' exact listings, which lose them by default (design decision 54)",
+        "Write codebox's guard in cmd/codebox/guard.go: for the file tools of design decision 48, block a call whose string path argument, as given or as Workspace.Resolve gives it relative to the workspace root, has a segment equal to .git under strings.EqualFold, with the reason \"codebox: <path> is inside .git; use the git tools\"; hand execute and run_command to guard.Allow over the --allow entries; allow every other call",
+        "Register that guard as the runner's Guard, replacing guard.AllowAll; it sees nested calls, so it covers every call a script makes",
+        "Set tools.Options.Env to tools.ReducedEnv(os.Environ(), \"CODEBOX_\") for the shell tools"
+      ],
+      "touches": [
+        "cmd/codebox/guard.go",
+        "cmd/codebox/toolset.go",
+        "cmd/codebox/config.go",
+        "cmd/codebox/guard_test.go",
+        "cmd/codebox/toolset_test.go"
+      ],
+      "depends_on": [
+        2
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Serve code_mode alone, and replace agentkit-tools in the example and the documents",
+      "criteria": [
+        "REQ-2",
+        "REQ-1.5",
+        "REQ-5"
+      ],
+      "steps": [
+        "Choose the bound tools: check every --tools name against all the tools codebox builds by name, among the start-up refusals before the index directory's probe (code_mode accepted and ignored; any other unknown name the refusal of design decision 46), keep the named ones in serving order, then let --read-only drop write_file, edit_file, execute, run_command and every git tool but git_status, git_diff, git_log, git_show and git_blame; an empty result is the no-tool-selected refusal of design decision 46",
+        "Build code_mode with codemode.New over the chosen tools and codemode.Options{MaxTimeout: --script-timeout, MaxCalls: --script-max-calls}, register it alone in agentkit.NewRunner, and name the MCP server codebox in mcpserve.Options",
+        "Rewrite the moved tests that call a tool directly (search, edit, index, listing and toolset tests) to call code_mode with a script doing the same, keeping each test's name",
+        "Rewrite examples/toolserver to drive codebox through code_mode: print \"codebox serves \" and the listed names, run the session's search, edit and search again as one code_mode script, make the call as a code_mode request that reads three files and prints \"call: code_mode read 3 files\", use the temporary-directory prefix codebox-toolserver-example-, and update examples/toolserver/README.md",
+        "Run make doc first, then rewrite docs/cli.md's agentkit-tools section as codebox's: the modes, every flag with its CODEBOX_ variable and default, the start-up lines, the exit codes, and beside --allow that an allowed program can read every file the process can read, the token file and .git included",
+        "Name codebox instead of agentkit-tools in docs/configuration.md (the CODEBOX_ variables in place of AGENTKIT_INDEX_DIR), docs/guide.md, docs/architecture.md, docs/development.md, docs/codesearch.md, docs/DEPS.md, README.md and examples/README.md",
+        "In docs/releasing.md replace cmd/agentkit-tools with cmd/codebox in the tag steps, and name the last tag git ls-remote --tags origin 'cmd/agentkit-tools/*' lists, or say no such tag was pushed",
+        "Write docs/adr/11-serve-a-repository-through-code-mode-alone.md (status Accepted, today's date): codebox serves code_mode alone over the tools and the git tools, with an allowlisted shell and .git refused, and it supersedes ADR 09; set ADR 09's status to Superseded by [ADR 11](11-serve-a-repository-through-code-mode-alone.md)",
+        "Commit docs/generated if the rewrite changed it"
+      ],
+      "touches": [
+        "cmd/codebox/toolset.go",
+        "cmd/codebox/mcp.go",
+        "cmd/codebox/helpers_test.go",
+        "cmd/codebox/call_test.go",
+        "cmd/codebox/mcp_test.go",
+        "cmd/codebox/index_test.go",
+        "cmd/codebox/list_test.go",
+        "cmd/codebox/toolset_test.go",
+        "examples/toolserver/main.go",
+        "examples/toolserver/main_test.go",
+        "examples/toolserver/README.md",
+        "docs/cli.md",
+        "docs/configuration.md",
+        "docs/guide.md",
+        "docs/architecture.md",
+        "docs/development.md",
+        "docs/codesearch.md",
+        "docs/DEPS.md",
+        "docs/releasing.md",
+        "docs/adr/11-serve-a-repository-through-code-mode-alone.md",
+        "docs/adr/09-serve-the-tools-from-one-command.md",
+        "README.md",
+        "examples/README.md",
+        "docs/generated"
+      ],
+      "depends_on": [
+        3
+      ]
+    }
+  ]
+}
