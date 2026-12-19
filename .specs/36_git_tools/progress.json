@@ -3,7 +3,7 @@
   "spec_id": "36",
   "spec_name": "git_tools",
   "schema_version": 3,
-  "updated_at": "",
+  "updated_at": "2026-12-19T04:59:09Z",
   "activation": {
     "profile": "full",
     "intent_hash": "b948216798dbcdd4fd59cc87848967d200262c30723b24ad5fc446f027aa6a5e",
@@ -15,31 +15,1697 @@
   "tasks": [
     {
       "id": 1,
-      "state": "pending"
+      "state": "done",
+      "evidence": [
+        {
+          "covers": "REQ-1.1",
+          "tests": [
+            {
+              "test": "./gittools:TestTools_ListsTheGitTools",
+              "failed": {
+                "at": "2026-12-19T04:23:29Z",
+                "tree": "aaa6946a09fcaaa774c932d3ff83161bcd5f2e8a",
+                "commit": "d7b0baee07ab17470d1161fca7db0f94b6acdcf5",
+                "patch": "7e13ad64c7b99c2860c3b2641b9a5ac3f0d913c32fcec99a3d603615b4c5e9d4"
+              },
+              "passed": {
+                "at": "2026-12-19T04:26:47Z",
+                "tree": "8ce539ee0f8e0bd6ec4a497a48bd52605a947b0d"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/repo_test.go",
+              "red": "a9e019e0074537c93918919deccd4d9700cc6875c972f9b4f1330c114a9adaf8"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "f6b49e77732dda35bfd9e9dcfcfb7df71a63ff3fe2085d8ad1d9842dda9268c1"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-1.2",
+          "tests": [
+            {
+              "test": "./gittools:TestTools_ListsTheGitTools",
+              "failed": {
+                "at": "2026-12-19T04:23:29Z",
+                "tree": "aaa6946a09fcaaa774c932d3ff83161bcd5f2e8a",
+                "commit": "d7b0baee07ab17470d1161fca7db0f94b6acdcf5",
+                "patch": "7e13ad64c7b99c2860c3b2641b9a5ac3f0d913c32fcec99a3d603615b4c5e9d4"
+              },
+              "passed": {
+                "at": "2026-12-19T04:26:47Z",
+                "tree": "8ce539ee0f8e0bd6ec4a497a48bd52605a947b0d"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/repo_test.go",
+              "red": "a9e019e0074537c93918919deccd4d9700cc6875c972f9b4f1330c114a9adaf8"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "f6b49e77732dda35bfd9e9dcfcfb7df71a63ff3fe2085d8ad1d9842dda9268c1"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-1.3",
+          "tests": [
+            {
+              "test": "./gittools:TestTools_OutsideARepository",
+              "failed": {
+                "at": "2026-12-19T04:23:29Z",
+                "tree": "aaa6946a09fcaaa774c932d3ff83161bcd5f2e8a",
+                "commit": "d7b0baee07ab17470d1161fca7db0f94b6acdcf5",
+                "patch": "7e13ad64c7b99c2860c3b2641b9a5ac3f0d913c32fcec99a3d603615b4c5e9d4"
+              },
+              "passed": {
+                "at": "2026-12-19T04:26:47Z",
+                "tree": "8ce539ee0f8e0bd6ec4a497a48bd52605a947b0d"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/repo_test.go",
+              "red": "a9e019e0074537c93918919deccd4d9700cc6875c972f9b4f1330c114a9adaf8"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "f6b49e77732dda35bfd9e9dcfcfb7df71a63ff3fe2085d8ad1d9842dda9268c1"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-1.4",
+          "tests": [
+            {
+              "test": "./gittools:TestNew_AllowedRemotes",
+              "failed": {
+                "at": "2026-12-19T04:23:29Z",
+                "tree": "aaa6946a09fcaaa774c932d3ff83161bcd5f2e8a",
+                "commit": "d7b0baee07ab17470d1161fca7db0f94b6acdcf5",
+                "patch": "7e13ad64c7b99c2860c3b2641b9a5ac3f0d913c32fcec99a3d603615b4c5e9d4"
+              },
+              "passed": {
+                "at": "2026-12-19T04:26:47Z",
+                "tree": "8ce539ee0f8e0bd6ec4a497a48bd52605a947b0d"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/repo_test.go",
+              "red": "a9e019e0074537c93918919deccd4d9700cc6875c972f9b4f1330c114a9adaf8"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "f6b49e77732dda35bfd9e9dcfcfb7df71a63ff3fe2085d8ad1d9842dda9268c1"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-1.5",
+          "tests": [
+            {
+              "test": "./gittools:TestNew_RefusesAnUnknownRemote",
+              "failed": {
+                "at": "2026-12-19T04:23:29Z",
+                "tree": "aaa6946a09fcaaa774c932d3ff83161bcd5f2e8a",
+                "commit": "d7b0baee07ab17470d1161fca7db0f94b6acdcf5",
+                "patch": "7e13ad64c7b99c2860c3b2641b9a5ac3f0d913c32fcec99a3d603615b4c5e9d4"
+              },
+              "passed": {
+                "at": "2026-12-19T04:26:47Z",
+                "tree": "8ce539ee0f8e0bd6ec4a497a48bd52605a947b0d"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/repo_test.go",
+              "red": "a9e019e0074537c93918919deccd4d9700cc6875c972f9b4f1330c114a9adaf8"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "f6b49e77732dda35bfd9e9dcfcfb7df71a63ff3fe2085d8ad1d9842dda9268c1"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-1.6",
+          "tests": [
+            {
+              "test": "./gittools:TestNew_RefusesARemoteThatIsNotHTTPS",
+              "failed": {
+                "at": "2026-12-19T04:23:29Z",
+                "tree": "aaa6946a09fcaaa774c932d3ff83161bcd5f2e8a",
+                "commit": "d7b0baee07ab17470d1161fca7db0f94b6acdcf5",
+                "patch": "7e13ad64c7b99c2860c3b2641b9a5ac3f0d913c32fcec99a3d603615b4c5e9d4"
+              },
+              "passed": {
+                "at": "2026-12-19T04:26:47Z",
+                "tree": "8ce539ee0f8e0bd6ec4a497a48bd52605a947b0d"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/repo_test.go",
+              "red": "a9e019e0074537c93918919deccd4d9700cc6875c972f9b4f1330c114a9adaf8"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "f6b49e77732dda35bfd9e9dcfcfb7df71a63ff3fe2085d8ad1d9842dda9268c1"
+            }
+          ]
+        }
+      ],
+      "touched": [
+        {
+          "path": "Makefile",
+          "sha256": "7cfc7f3611bcb2d78e784e33c10f5cdd7ef873087d18b77f33021c4903b249bf"
+        },
+        {
+          "path": "docs/DEPS.md",
+          "sha256": "7b005e657e5db0fb3bd705ee3720c5d6c8babfb694468418cd1f543993977c1c"
+        },
+        {
+          "path": "docs/development.md",
+          "sha256": "7fae3f8890194edc06bbc35543e7362344583212c07950ad3efd59622f4db26d"
+        },
+        {
+          "path": "docs/generated/agentkit-go.txt",
+          "sha256": "963f89b37c82a352d452bfa2847ed47c68619b3929a332799f97d1073a65e0c3"
+        },
+        {
+          "path": "docs/generated/catalog.txt",
+          "sha256": "2b2c49baa297613e6fd19407696f841bbed7903845b19d96a6f5cd3c74c4a7e7"
+        },
+        {
+          "path": "docs/generated/cmd/agentkit-tools/agentkit-tools.txt",
+          "sha256": "17259c764f4e53858a7fd8ede82d14367fb508de346a00b7fb27744cd4647850"
+        },
+        {
+          "path": "docs/generated/codemode.txt",
+          "sha256": "d811cc701da26a7717225b584db6c9c68b7a2b82fb678b29b9222d5cff887d01"
+        },
+        {
+          "path": "docs/generated/codesearch/codesearch.txt",
+          "sha256": "6c5646cbd42e5282b34ad41db8b03cac5dedd489c5eac6db1fcd7a6dc0c10ff6"
+        },
+        {
+          "path": "docs/generated/core.txt",
+          "sha256": "55635ab777adcb70a4b924dc99f9bea2440af0383a5d716a4892672a3e7010c9"
+        },
+        {
+          "path": "docs/generated/guard.txt",
+          "sha256": "abf625daed2a93ddf87ecaaccd34e393d161bcd99332e56de0f8de5bbebdfdf3"
+        },
+        {
+          "path": "docs/generated/mcp.txt",
+          "sha256": "f3582cc45ccdb5d756afc0688d2a284692062129a6130ff76a1ddab9c2413b0b"
+        },
+        {
+          "path": "docs/generated/mcpserve/mcpserve.txt",
+          "sha256": "3662bb810ad70eb7bfc2c3ba2466e727e4f3b1b54eb90c410859b94c17ba420c"
+        },
+        {
+          "path": "docs/generated/outline.txt",
+          "sha256": "8eb35fbd0fcd19b10bfa2b41e5afc610947ad12e0bf837fc7994c000b3dcc406"
+        },
+        {
+          "path": "docs/generated/output.txt",
+          "sha256": "8ae29262003cd427afc73b5f0b6058ddda00dde59611f9e92bebeef766b66c68"
+        },
+        {
+          "path": "docs/generated/prompt.txt",
+          "sha256": "8fe6887acc7cde19e6b99bf138114ff0b24abca0516b6917da71b1cf33e30901"
+        },
+        {
+          "path": "docs/generated/provider.txt",
+          "sha256": "7770ac28a53f1d269db54844614bc8485cdc2f46493211a511e58df543460c24"
+        },
+        {
+          "path": "docs/generated/provider/anthropic.txt",
+          "sha256": "83742f713c801446b5c256d362d442e80147ffeed7b571909ec670b37b16f696"
+        },
+        {
+          "path": "docs/generated/provider/faux.txt",
+          "sha256": "568ff42f7e0c1b9b14ede065d9c7908de48ba56e04e504d0bb26ba7ddc6fca8f"
+        },
+        {
+          "path": "docs/generated/provider/ollama.txt",
+          "sha256": "f3779f7634a60f2338d04dd3ac5303890986f13c2812982e39a1918acaeff166"
+        },
+        {
+          "path": "docs/generated/provider/openrouter.txt",
+          "sha256": "5882c288c7d605402691a2457d659e6ba8bd5b0caee2b36369596d350b1e79fe"
+        },
+        {
+          "path": "docs/generated/runner.txt",
+          "sha256": "8a392aad558ed3fe11b5f28a413c8ede315b7fb2e794fb0a31797172302f9ba6"
+        },
+        {
+          "path": "docs/generated/schema.txt",
+          "sha256": "7960bf3db5077290e1e08fb1a2229d18c2c4474f6ed1b4ee3cf67fbf49b56883"
+        },
+        {
+          "path": "docs/generated/tools.txt",
+          "sha256": "fe624ac51b51c09b1439bce11fe7c8eeb61bea9b0cd2622e443fa6cf266bdf98"
+        },
+        {
+          "path": "docs/generated/wire.txt",
+          "sha256": "c01ba5ffd9b3993a8338b5a0a86a8e5ddab52e9e3effd7e729b1e685dd28e83c"
+        },
+        {
+          "path": "docs/generated/workspace.txt",
+          "sha256": "10569a118a8561eb0f941288e52528ab77b9441baaa16a4f7225f559c9aff92c"
+        },
+        {
+          "path": "gittools/README.md",
+          "absent": true
+        },
+        {
+          "path": "gittools/doc.go",
+          "sha256": "a5ff914fcdb850df36e9624d556558d57839b12485289e6f454aaa5f1aec3d4b"
+        },
+        {
+          "path": "gittools/errors.go",
+          "sha256": "3f4108d49f8d08870632c14b211639eddf4c1f5fa1994add111aa3aa5838ce53"
+        },
+        {
+          "path": "gittools/go.mod",
+          "sha256": "2928bd932c0013d59b9a38382cc86d4694921c055be768f4356c07f95cf523f6"
+        },
+        {
+          "path": "gittools/go.sum",
+          "sha256": "d3da933050b0af22828d8ed75d6610651ea071e4aa3a01178501cf66f69e8c10"
+        },
+        {
+          "path": "gittools/helpers_test.go",
+          "sha256": "f6b49e77732dda35bfd9e9dcfcfb7df71a63ff3fe2085d8ad1d9842dda9268c1"
+        },
+        {
+          "path": "gittools/repo.go",
+          "sha256": "919e982697e93a4e885ac45b7b1618eb1d484d2f05159468168eb938d1dc41dc"
+        },
+        {
+          "path": "gittools/repo_test.go",
+          "sha256": "a9e019e0074537c93918919deccd4d9700cc6875c972f9b4f1330c114a9adaf8"
+        },
+        {
+          "path": "gittools/tools.go",
+          "absent": true
+        }
+      ]
     },
     {
       "id": 2,
-      "state": "pending"
+      "state": "done",
+      "evidence": [
+        {
+          "covers": "REQ-2.1",
+          "changed_after_red": "read_test.go and helpers_test.go hold every test of the task; after the failing run TestDiff_BetweenTwoSides was corrected to accept go-git's hunk heading after the range ('@@ -2,7 +2,7 @@ l1', as git prints for text), where it had required the range alone at the end of the line",
+          "tests": [
+            {
+              "test": "./gittools:TestStatus_ReportsEachChangedPath",
+              "failed": {
+                "at": "2026-12-19T04:29:30Z",
+                "tree": "5fcef758ef10aa202e2a928fb5c37e30a2501faa",
+                "commit": "94a1fa78a4a2815d309d3404a61e6dea7ba659b9",
+                "patch": "f8c3853e5e29d0635c7ccd17c549f975da5d7ab188fb61579f3510df817a96f8"
+              },
+              "passed": {
+                "at": "2026-12-19T04:33:25Z",
+                "tree": "296456328cf8157ca00063999ccff8f5ce87674b"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/read_test.go",
+              "red": "09722ea617606216ce2263e0b7ab77defe19f50738a8b00b5742734467831d15",
+              "green": "53277b2539546f844262d17133a521b1dc94b72e3543920f7b16ce8ae36f8473"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "f0644939e57c86933f480e6a58716fb175e2281f70bd93c935bbfce2e7dc33c4"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-2.2",
+          "changed_after_red": "read_test.go and helpers_test.go hold every test of the task; after the failing run TestDiff_BetweenTwoSides was corrected to accept go-git's hunk heading after the range ('@@ -2,7 +2,7 @@ l1', as git prints for text), where it had required the range alone at the end of the line",
+          "tests": [
+            {
+              "test": "./gittools:TestDiff_BetweenTwoSides",
+              "failed": {
+                "at": "2026-12-19T04:29:30Z",
+                "tree": "5fcef758ef10aa202e2a928fb5c37e30a2501faa",
+                "commit": "94a1fa78a4a2815d309d3404a61e6dea7ba659b9",
+                "patch": "f8c3853e5e29d0635c7ccd17c549f975da5d7ab188fb61579f3510df817a96f8"
+              },
+              "passed": {
+                "at": "2026-12-19T04:33:25Z",
+                "tree": "296456328cf8157ca00063999ccff8f5ce87674b"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/read_test.go",
+              "red": "09722ea617606216ce2263e0b7ab77defe19f50738a8b00b5742734467831d15",
+              "green": "53277b2539546f844262d17133a521b1dc94b72e3543920f7b16ce8ae36f8473"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "f0644939e57c86933f480e6a58716fb175e2281f70bd93c935bbfce2e7dc33c4"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-2.3",
+          "changed_after_red": "read_test.go and helpers_test.go hold every test of the task; after the failing run TestDiff_BetweenTwoSides was corrected to accept go-git's hunk heading after the range ('@@ -2,7 +2,7 @@ l1', as git prints for text), where it had required the range alone at the end of the line",
+          "tests": [
+            {
+              "test": "./gittools:TestDiff_TruncatesAtTheByteLimit",
+              "failed": {
+                "at": "2026-12-19T04:29:30Z",
+                "tree": "5fcef758ef10aa202e2a928fb5c37e30a2501faa",
+                "commit": "94a1fa78a4a2815d309d3404a61e6dea7ba659b9",
+                "patch": "f8c3853e5e29d0635c7ccd17c549f975da5d7ab188fb61579f3510df817a96f8"
+              },
+              "passed": {
+                "at": "2026-12-19T04:33:25Z",
+                "tree": "296456328cf8157ca00063999ccff8f5ce87674b"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/read_test.go",
+              "red": "09722ea617606216ce2263e0b7ab77defe19f50738a8b00b5742734467831d15",
+              "green": "53277b2539546f844262d17133a521b1dc94b72e3543920f7b16ce8ae36f8473"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "f0644939e57c86933f480e6a58716fb175e2281f70bd93c935bbfce2e7dc33c4"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-2.4",
+          "changed_after_red": "read_test.go and helpers_test.go hold every test of the task; after the failing run TestDiff_BetweenTwoSides was corrected to accept go-git's hunk heading after the range ('@@ -2,7 +2,7 @@ l1', as git prints for text), where it had required the range alone at the end of the line",
+          "tests": [
+            {
+              "test": "./gittools:TestLog_ListsCommitsNewestFirst",
+              "failed": {
+                "at": "2026-12-19T04:29:30Z",
+                "tree": "5fcef758ef10aa202e2a928fb5c37e30a2501faa",
+                "commit": "94a1fa78a4a2815d309d3404a61e6dea7ba659b9",
+                "patch": "f8c3853e5e29d0635c7ccd17c549f975da5d7ab188fb61579f3510df817a96f8"
+              },
+              "passed": {
+                "at": "2026-12-19T04:33:25Z",
+                "tree": "296456328cf8157ca00063999ccff8f5ce87674b"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/read_test.go",
+              "red": "09722ea617606216ce2263e0b7ab77defe19f50738a8b00b5742734467831d15",
+              "green": "53277b2539546f844262d17133a521b1dc94b72e3543920f7b16ce8ae36f8473"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "f0644939e57c86933f480e6a58716fb175e2281f70bd93c935bbfce2e7dc33c4"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-2.5",
+          "changed_after_red": "read_test.go and helpers_test.go hold every test of the task; after the failing run TestDiff_BetweenTwoSides was corrected to accept go-git's hunk heading after the range ('@@ -2,7 +2,7 @@ l1', as git prints for text), where it had required the range alone at the end of the line",
+          "tests": [
+            {
+              "test": "./gittools:TestShow_ACommitOrAFile",
+              "failed": {
+                "at": "2026-12-19T04:29:30Z",
+                "tree": "5fcef758ef10aa202e2a928fb5c37e30a2501faa",
+                "commit": "94a1fa78a4a2815d309d3404a61e6dea7ba659b9",
+                "patch": "f8c3853e5e29d0635c7ccd17c549f975da5d7ab188fb61579f3510df817a96f8"
+              },
+              "passed": {
+                "at": "2026-12-19T04:33:25Z",
+                "tree": "296456328cf8157ca00063999ccff8f5ce87674b"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/read_test.go",
+              "red": "09722ea617606216ce2263e0b7ab77defe19f50738a8b00b5742734467831d15",
+              "green": "53277b2539546f844262d17133a521b1dc94b72e3543920f7b16ce8ae36f8473"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "f0644939e57c86933f480e6a58716fb175e2281f70bd93c935bbfce2e7dc33c4"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-2.6",
+          "changed_after_red": "read_test.go and helpers_test.go hold every test of the task; after the failing run TestDiff_BetweenTwoSides was corrected to accept go-git's hunk heading after the range ('@@ -2,7 +2,7 @@ l1', as git prints for text), where it had required the range alone at the end of the line",
+          "tests": [
+            {
+              "test": "./gittools:TestBlame_AttributesEachLine",
+              "failed": {
+                "at": "2026-12-19T04:29:30Z",
+                "tree": "5fcef758ef10aa202e2a928fb5c37e30a2501faa",
+                "commit": "94a1fa78a4a2815d309d3404a61e6dea7ba659b9",
+                "patch": "f8c3853e5e29d0635c7ccd17c549f975da5d7ab188fb61579f3510df817a96f8"
+              },
+              "passed": {
+                "at": "2026-12-19T04:33:25Z",
+                "tree": "296456328cf8157ca00063999ccff8f5ce87674b"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/read_test.go",
+              "red": "09722ea617606216ce2263e0b7ab77defe19f50738a8b00b5742734467831d15",
+              "green": "53277b2539546f844262d17133a521b1dc94b72e3543920f7b16ce8ae36f8473"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "f0644939e57c86933f480e6a58716fb175e2281f70bd93c935bbfce2e7dc33c4"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-2.7",
+          "changed_after_red": "read_test.go and helpers_test.go hold every test of the task; after the failing run TestDiff_BetweenTwoSides was corrected to accept go-git's hunk heading after the range ('@@ -2,7 +2,7 @@ l1', as git prints for text), where it had required the range alone at the end of the line",
+          "tests": [
+            {
+              "test": "./gittools:TestShowAndBlame_RefuseAMissingPath",
+              "failed": {
+                "at": "2026-12-19T04:29:30Z",
+                "tree": "5fcef758ef10aa202e2a928fb5c37e30a2501faa",
+                "commit": "94a1fa78a4a2815d309d3404a61e6dea7ba659b9",
+                "patch": "f8c3853e5e29d0635c7ccd17c549f975da5d7ab188fb61579f3510df817a96f8"
+              },
+              "passed": {
+                "at": "2026-12-19T04:33:25Z",
+                "tree": "296456328cf8157ca00063999ccff8f5ce87674b"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/read_test.go",
+              "red": "09722ea617606216ce2263e0b7ab77defe19f50738a8b00b5742734467831d15",
+              "green": "53277b2539546f844262d17133a521b1dc94b72e3543920f7b16ce8ae36f8473"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "f0644939e57c86933f480e6a58716fb175e2281f70bd93c935bbfce2e7dc33c4"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-2.8",
+          "changed_after_red": "read_test.go and helpers_test.go hold every test of the task; after the failing run TestDiff_BetweenTwoSides was corrected to accept go-git's hunk heading after the range ('@@ -2,7 +2,7 @@ l1', as git prints for text), where it had required the range alone at the end of the line",
+          "tests": [
+            {
+              "test": "./gittools:TestReads_RefuseAnUnknownRef",
+              "failed": {
+                "at": "2026-12-19T04:29:30Z",
+                "tree": "5fcef758ef10aa202e2a928fb5c37e30a2501faa",
+                "commit": "94a1fa78a4a2815d309d3404a61e6dea7ba659b9",
+                "patch": "f8c3853e5e29d0635c7ccd17c549f975da5d7ab188fb61579f3510df817a96f8"
+              },
+              "passed": {
+                "at": "2026-12-19T04:33:25Z",
+                "tree": "296456328cf8157ca00063999ccff8f5ce87674b"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/read_test.go",
+              "red": "09722ea617606216ce2263e0b7ab77defe19f50738a8b00b5742734467831d15",
+              "green": "53277b2539546f844262d17133a521b1dc94b72e3543920f7b16ce8ae36f8473"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "f0644939e57c86933f480e6a58716fb175e2281f70bd93c935bbfce2e7dc33c4"
+            }
+          ]
+        }
+      ],
+      "touched": [
+        {
+          "path": "gittools/diff.go",
+          "absent": true
+        },
+        {
+          "path": "gittools/read.go",
+          "absent": true
+        },
+        {
+          "path": "gittools/read_test.go",
+          "sha256": "09722ea617606216ce2263e0b7ab77defe19f50738a8b00b5742734467831d15"
+        }
+      ]
     },
     {
       "id": 3,
-      "state": "pending"
+      "state": "done",
+      "evidence": [
+        {
+          "covers": "REQ-3.1",
+          "tests": [
+            {
+              "test": "./gittools:TestAdd_StagesPaths",
+              "failed": {
+                "at": "2026-12-19T04:35:35Z",
+                "tree": "e200c9b27961794b596876e139ee900fc5ac9979",
+                "commit": "a66a4d3138a38494be0ccb69461d64e25720aa7e",
+                "patch": "24b04c05eff38b0014f5b33eb712c30273a33087025df7376a01483a3d4cae21"
+              },
+              "passed": {
+                "at": "2026-12-19T04:38:02Z",
+                "tree": "894ede064f32b457890296839e0df11e374d9468"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/write_test.go",
+              "red": "430887de8e2568ebad6cb89a24b61da15990aae551faff45a44fefbcf7fee0b8"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "6a63cf4adb409c7db3b28022c0a480c0d215914d97b06081c7ae317cd9971f04"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-3.2",
+          "tests": [
+            {
+              "test": "./gittools:TestRestore_UnstagesOrDiscards",
+              "failed": {
+                "at": "2026-12-19T04:35:35Z",
+                "tree": "e200c9b27961794b596876e139ee900fc5ac9979",
+                "commit": "a66a4d3138a38494be0ccb69461d64e25720aa7e",
+                "patch": "24b04c05eff38b0014f5b33eb712c30273a33087025df7376a01483a3d4cae21"
+              },
+              "passed": {
+                "at": "2026-12-19T04:38:02Z",
+                "tree": "894ede064f32b457890296839e0df11e374d9468"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/write_test.go",
+              "red": "430887de8e2568ebad6cb89a24b61da15990aae551faff45a44fefbcf7fee0b8"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "6a63cf4adb409c7db3b28022c0a480c0d215914d97b06081c7ae317cd9971f04"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-3.3",
+          "tests": [
+            {
+              "test": "./gittools:TestCommit_UsesTheOperatorsAuthor",
+              "failed": {
+                "at": "2026-12-19T04:35:35Z",
+                "tree": "e200c9b27961794b596876e139ee900fc5ac9979",
+                "commit": "a66a4d3138a38494be0ccb69461d64e25720aa7e",
+                "patch": "24b04c05eff38b0014f5b33eb712c30273a33087025df7376a01483a3d4cae21"
+              },
+              "passed": {
+                "at": "2026-12-19T04:38:02Z",
+                "tree": "894ede064f32b457890296839e0df11e374d9468"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/write_test.go",
+              "red": "430887de8e2568ebad6cb89a24b61da15990aae551faff45a44fefbcf7fee0b8"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "6a63cf4adb409c7db3b28022c0a480c0d215914d97b06081c7ae317cd9971f04"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-3.4",
+          "tests": [
+            {
+              "test": "./gittools:TestCommit_RefusesAnEmptyIndex",
+              "failed": {
+                "at": "2026-12-19T04:35:35Z",
+                "tree": "e200c9b27961794b596876e139ee900fc5ac9979",
+                "commit": "a66a4d3138a38494be0ccb69461d64e25720aa7e",
+                "patch": "24b04c05eff38b0014f5b33eb712c30273a33087025df7376a01483a3d4cae21"
+              },
+              "passed": {
+                "at": "2026-12-19T04:38:02Z",
+                "tree": "894ede064f32b457890296839e0df11e374d9468"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/write_test.go",
+              "red": "430887de8e2568ebad6cb89a24b61da15990aae551faff45a44fefbcf7fee0b8"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "6a63cf4adb409c7db3b28022c0a480c0d215914d97b06081c7ae317cd9971f04"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-3.5",
+          "tests": [
+            {
+              "test": "./gittools:TestBranch_ListsCreatesAndDeletes",
+              "failed": {
+                "at": "2026-12-19T04:35:35Z",
+                "tree": "e200c9b27961794b596876e139ee900fc5ac9979",
+                "commit": "a66a4d3138a38494be0ccb69461d64e25720aa7e",
+                "patch": "24b04c05eff38b0014f5b33eb712c30273a33087025df7376a01483a3d4cae21"
+              },
+              "passed": {
+                "at": "2026-12-19T04:38:02Z",
+                "tree": "894ede064f32b457890296839e0df11e374d9468"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/write_test.go",
+              "red": "430887de8e2568ebad6cb89a24b61da15990aae551faff45a44fefbcf7fee0b8"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "6a63cf4adb409c7db3b28022c0a480c0d215914d97b06081c7ae317cd9971f04"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-3.6",
+          "tests": [
+            {
+              "test": "./gittools:TestTag_ListsCreatesAndDeletes",
+              "failed": {
+                "at": "2026-12-19T04:35:35Z",
+                "tree": "e200c9b27961794b596876e139ee900fc5ac9979",
+                "commit": "a66a4d3138a38494be0ccb69461d64e25720aa7e",
+                "patch": "24b04c05eff38b0014f5b33eb712c30273a33087025df7376a01483a3d4cae21"
+              },
+              "passed": {
+                "at": "2026-12-19T04:38:02Z",
+                "tree": "894ede064f32b457890296839e0df11e374d9468"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/write_test.go",
+              "red": "430887de8e2568ebad6cb89a24b61da15990aae551faff45a44fefbcf7fee0b8"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "6a63cf4adb409c7db3b28022c0a480c0d215914d97b06081c7ae317cd9971f04"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-3.7",
+          "tests": [
+            {
+              "test": "./gittools:TestBranchAndTag_RefuseNameConflicts",
+              "failed": {
+                "at": "2026-12-19T04:35:35Z",
+                "tree": "e200c9b27961794b596876e139ee900fc5ac9979",
+                "commit": "a66a4d3138a38494be0ccb69461d64e25720aa7e",
+                "patch": "24b04c05eff38b0014f5b33eb712c30273a33087025df7376a01483a3d4cae21"
+              },
+              "passed": {
+                "at": "2026-12-19T04:38:02Z",
+                "tree": "894ede064f32b457890296839e0df11e374d9468"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/write_test.go",
+              "red": "430887de8e2568ebad6cb89a24b61da15990aae551faff45a44fefbcf7fee0b8"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "6a63cf4adb409c7db3b28022c0a480c0d215914d97b06081c7ae317cd9971f04"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-3.8",
+          "tests": [
+            {
+              "test": "./gittools:TestBranch_RefusesToDeleteTheCurrentBranch",
+              "failed": {
+                "at": "2026-12-19T04:35:35Z",
+                "tree": "e200c9b27961794b596876e139ee900fc5ac9979",
+                "commit": "a66a4d3138a38494be0ccb69461d64e25720aa7e",
+                "patch": "24b04c05eff38b0014f5b33eb712c30273a33087025df7376a01483a3d4cae21"
+              },
+              "passed": {
+                "at": "2026-12-19T04:38:02Z",
+                "tree": "894ede064f32b457890296839e0df11e374d9468"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/write_test.go",
+              "red": "430887de8e2568ebad6cb89a24b61da15990aae551faff45a44fefbcf7fee0b8"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "6a63cf4adb409c7db3b28022c0a480c0d215914d97b06081c7ae317cd9971f04"
+            }
+          ]
+        }
+      ],
+      "touched": [
+        {
+          "path": "gittools/write.go",
+          "absent": true
+        },
+        {
+          "path": "gittools/write_test.go",
+          "sha256": "430887de8e2568ebad6cb89a24b61da15990aae551faff45a44fefbcf7fee0b8"
+        }
+      ]
     },
     {
       "id": 4,
-      "state": "pending"
+      "state": "done",
+      "evidence": [
+        {
+          "covers": "REQ-4.1",
+          "changed_after_red": "branch_test.go holds every test of the task; after the failing run TestReset_MovesTheBranch gained an untracked file and a file only C2 tracks, asserting that a hard reset keeps the untracked file and removes the other, because go-git's HardReset was found to delete untracked files",
+          "tests": [
+            {
+              "test": "./gittools:TestCheckout_SwitchesOrDetaches",
+              "failed": {
+                "at": "2026-12-19T04:40:16Z",
+                "tree": "d75ba099f6caf95faf774bcdface56ccaaa68358",
+                "commit": "c274c93722c756f452dbd6b90e19f722672a7f81",
+                "patch": "683df0a777999f7045aac3dccdd7a2e29b44cba26ffd259d8078af3cd6bed42f"
+              },
+              "passed": {
+                "at": "2026-12-19T04:43:37Z",
+                "tree": "4a9a5edde7f15ede3389ab61ab640dc55f9fc215"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/branch_test.go",
+              "red": "53f5ce5dad0d979bf082876236001b8376dc66897577924115071099bc53a689",
+              "green": "0b2fdf9508bf11ea788f882432e6cb0987e569a3fc20992932d8553ea4041849"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "3dac814893d978e293f2696d413705caf45c0c0d919a0fe420d1b2b7967edefb"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-4.2",
+          "changed_after_red": "branch_test.go holds every test of the task; after the failing run TestReset_MovesTheBranch gained an untracked file and a file only C2 tracks, asserting that a hard reset keeps the untracked file and removes the other, because go-git's HardReset was found to delete untracked files",
+          "tests": [
+            {
+              "test": "./gittools:TestCheckout_RefusesADirtyWorktree",
+              "failed": {
+                "at": "2026-12-19T04:40:16Z",
+                "tree": "d75ba099f6caf95faf774bcdface56ccaaa68358",
+                "commit": "c274c93722c756f452dbd6b90e19f722672a7f81",
+                "patch": "683df0a777999f7045aac3dccdd7a2e29b44cba26ffd259d8078af3cd6bed42f"
+              },
+              "passed": {
+                "at": "2026-12-19T04:43:37Z",
+                "tree": "4a9a5edde7f15ede3389ab61ab640dc55f9fc215"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/branch_test.go",
+              "red": "53f5ce5dad0d979bf082876236001b8376dc66897577924115071099bc53a689",
+              "green": "0b2fdf9508bf11ea788f882432e6cb0987e569a3fc20992932d8553ea4041849"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "3dac814893d978e293f2696d413705caf45c0c0d919a0fe420d1b2b7967edefb"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-4.3",
+          "changed_after_red": "branch_test.go holds every test of the task; after the failing run TestReset_MovesTheBranch gained an untracked file and a file only C2 tracks, asserting that a hard reset keeps the untracked file and removes the other, because go-git's HardReset was found to delete untracked files",
+          "tests": [
+            {
+              "test": "./gittools:TestMerge_FastForwards",
+              "failed": {
+                "at": "2026-12-19T04:40:16Z",
+                "tree": "d75ba099f6caf95faf774bcdface56ccaaa68358",
+                "commit": "c274c93722c756f452dbd6b90e19f722672a7f81",
+                "patch": "683df0a777999f7045aac3dccdd7a2e29b44cba26ffd259d8078af3cd6bed42f"
+              },
+              "passed": {
+                "at": "2026-12-19T04:43:37Z",
+                "tree": "4a9a5edde7f15ede3389ab61ab640dc55f9fc215"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/branch_test.go",
+              "red": "53f5ce5dad0d979bf082876236001b8376dc66897577924115071099bc53a689",
+              "green": "0b2fdf9508bf11ea788f882432e6cb0987e569a3fc20992932d8553ea4041849"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "3dac814893d978e293f2696d413705caf45c0c0d919a0fe420d1b2b7967edefb"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-4.4",
+          "changed_after_red": "branch_test.go holds every test of the task; after the failing run TestReset_MovesTheBranch gained an untracked file and a file only C2 tracks, asserting that a hard reset keeps the untracked file and removes the other, because go-git's HardReset was found to delete untracked files",
+          "tests": [
+            {
+              "test": "./gittools:TestMerge_RefusesDivergedHistory",
+              "failed": {
+                "at": "2026-12-19T04:40:16Z",
+                "tree": "d75ba099f6caf95faf774bcdface56ccaaa68358",
+                "commit": "c274c93722c756f452dbd6b90e19f722672a7f81",
+                "patch": "683df0a777999f7045aac3dccdd7a2e29b44cba26ffd259d8078af3cd6bed42f"
+              },
+              "passed": {
+                "at": "2026-12-19T04:43:37Z",
+                "tree": "4a9a5edde7f15ede3389ab61ab640dc55f9fc215"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/branch_test.go",
+              "red": "53f5ce5dad0d979bf082876236001b8376dc66897577924115071099bc53a689",
+              "green": "0b2fdf9508bf11ea788f882432e6cb0987e569a3fc20992932d8553ea4041849"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "3dac814893d978e293f2696d413705caf45c0c0d919a0fe420d1b2b7967edefb"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-4.5",
+          "changed_after_red": "branch_test.go holds every test of the task; after the failing run TestReset_MovesTheBranch gained an untracked file and a file only C2 tracks, asserting that a hard reset keeps the untracked file and removes the other, because go-git's HardReset was found to delete untracked files",
+          "tests": [
+            {
+              "test": "./gittools:TestReset_MovesTheBranch",
+              "failed": {
+                "at": "2026-12-19T04:40:16Z",
+                "tree": "d75ba099f6caf95faf774bcdface56ccaaa68358",
+                "commit": "c274c93722c756f452dbd6b90e19f722672a7f81",
+                "patch": "683df0a777999f7045aac3dccdd7a2e29b44cba26ffd259d8078af3cd6bed42f"
+              },
+              "passed": {
+                "at": "2026-12-19T04:43:37Z",
+                "tree": "4a9a5edde7f15ede3389ab61ab640dc55f9fc215"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/branch_test.go",
+              "red": "53f5ce5dad0d979bf082876236001b8376dc66897577924115071099bc53a689",
+              "green": "0b2fdf9508bf11ea788f882432e6cb0987e569a3fc20992932d8553ea4041849"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "3dac814893d978e293f2696d413705caf45c0c0d919a0fe420d1b2b7967edefb"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-4.6",
+          "changed_after_red": "branch_test.go holds every test of the task; after the failing run TestReset_MovesTheBranch gained an untracked file and a file only C2 tracks, asserting that a hard reset keeps the untracked file and removes the other, because go-git's HardReset was found to delete untracked files",
+          "tests": [
+            {
+              "test": "./gittools:TestWrites_InvalidateTheSearchIndex",
+              "failed": {
+                "at": "2026-12-19T04:40:16Z",
+                "tree": "d75ba099f6caf95faf774bcdface56ccaaa68358",
+                "commit": "c274c93722c756f452dbd6b90e19f722672a7f81",
+                "patch": "683df0a777999f7045aac3dccdd7a2e29b44cba26ffd259d8078af3cd6bed42f"
+              },
+              "passed": {
+                "at": "2026-12-19T04:43:37Z",
+                "tree": "4a9a5edde7f15ede3389ab61ab640dc55f9fc215"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/branch_test.go",
+              "red": "53f5ce5dad0d979bf082876236001b8376dc66897577924115071099bc53a689",
+              "green": "0b2fdf9508bf11ea788f882432e6cb0987e569a3fc20992932d8553ea4041849"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "3dac814893d978e293f2696d413705caf45c0c0d919a0fe420d1b2b7967edefb"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-4.7",
+          "changed_after_red": "branch_test.go holds every test of the task; after the failing run TestReset_MovesTheBranch gained an untracked file and a file only C2 tracks, asserting that a hard reset keeps the untracked file and removes the other, because go-git's HardReset was found to delete untracked files",
+          "tests": [
+            {
+              "test": "./gittools:TestWrites_ReportRefChanges",
+              "failed": {
+                "at": "2026-12-19T04:40:16Z",
+                "tree": "d75ba099f6caf95faf774bcdface56ccaaa68358",
+                "commit": "c274c93722c756f452dbd6b90e19f722672a7f81",
+                "patch": "683df0a777999f7045aac3dccdd7a2e29b44cba26ffd259d8078af3cd6bed42f"
+              },
+              "passed": {
+                "at": "2026-12-19T04:43:37Z",
+                "tree": "4a9a5edde7f15ede3389ab61ab640dc55f9fc215"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/branch_test.go",
+              "red": "53f5ce5dad0d979bf082876236001b8376dc66897577924115071099bc53a689",
+              "green": "0b2fdf9508bf11ea788f882432e6cb0987e569a3fc20992932d8553ea4041849"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "3dac814893d978e293f2696d413705caf45c0c0d919a0fe420d1b2b7967edefb"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-4.8",
+          "no_red": "before this task no git tool calls OnRefChange and every refused call already moves no ref, so a refused write cannot report one yet; the test guards the reporting this task adds to every write (git_commit, git_branch, git_tag, git_checkout, git_merge, git_reset)",
+          "changed_after_red": "branch_test.go holds every test of the task; after the failing run TestReset_MovesTheBranch gained an untracked file and a file only C2 tracks, asserting that a hard reset keeps the untracked file and removes the other, because go-git's HardReset was found to delete untracked files",
+          "tests": [
+            {
+              "test": "./gittools:TestRefusedWrites_ReportNothing",
+              "passed": {
+                "at": "2026-12-19T04:43:37Z",
+                "tree": "4a9a5edde7f15ede3389ab61ab640dc55f9fc215"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/branch_test.go",
+              "red": "53f5ce5dad0d979bf082876236001b8376dc66897577924115071099bc53a689",
+              "green": "0b2fdf9508bf11ea788f882432e6cb0987e569a3fc20992932d8553ea4041849"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "3dac814893d978e293f2696d413705caf45c0c0d919a0fe420d1b2b7967edefb"
+            }
+          ]
+        }
+      ],
+      "touched": [
+        {
+          "path": "gittools/branch.go",
+          "absent": true
+        },
+        {
+          "path": "gittools/branch_test.go",
+          "sha256": "53f5ce5dad0d979bf082876236001b8376dc66897577924115071099bc53a689"
+        },
+        {
+          "path": "gittools/write.go",
+          "sha256": "54f74aeb0b9b2c6dae7142d89cab1eb6f4769916115888ec8da089b61419f859"
+        }
+      ]
     },
     {
       "id": 5,
-      "state": "pending"
+      "state": "done",
+      "evidence": [
+        {
+          "covers": "REQ-6.1",
+          "changed_after_red": "after the failing run two fixtures were corrected, not the assertions: the untrusted-certificate row of TestRemotes_ReportAnUnreachableRemote trusted another httptest server, whose certificate is the same built-in one, so helpers_test.go gained untrustedCA, a fresh self-signed bundle; and TestPull_FastForwardsFromUpstream makes its second branch through git_branch and git_checkout, because the fixture's own repository handle does not see the pack the first pull wrote",
+          "tests": [
+            {
+              "test": "./gittools:TestFetch_UpdatesRemoteTrackingRefs",
+              "failed": {
+                "at": "2026-12-19T04:46:59Z",
+                "tree": "9058bb8f87d4ccf60d95e24d3dadcf051534a185",
+                "commit": "98cb39cd88382cec78e36b07f413875b97316b0e",
+                "patch": "95b0925948b51ccfd5c69e10bcd4a42c4f0b04996e05dcf0de1b90b0f1f618fa"
+              },
+              "passed": {
+                "at": "2026-12-19T04:51:51Z",
+                "tree": "a6469b38ac3c7b368c46028ec11668f227c58426"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/remote_test.go",
+              "red": "f0f168e7abb060c2fa41ba8dfc8c17eaba2847c0a45b23b311f9f4f108b9e824",
+              "green": "925d68a9dc4280566eba83af3d303099bf88b35682864faedddb7f873674e00d"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "a31f420ae1e5e45481a8fe625cfe26ba81c48de1218530ba5a340b012fab0bc8",
+              "green": "0b8332f38cebeb1a3f24787df6a7d26b72c9f5bf7f659f7bb886db301f75c7a9"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-6.2",
+          "changed_after_red": "after the failing run two fixtures were corrected, not the assertions: the untrusted-certificate row of TestRemotes_ReportAnUnreachableRemote trusted another httptest server, whose certificate is the same built-in one, so helpers_test.go gained untrustedCA, a fresh self-signed bundle; and TestPull_FastForwardsFromUpstream makes its second branch through git_branch and git_checkout, because the fixture's own repository handle does not see the pack the first pull wrote",
+          "tests": [
+            {
+              "test": "./gittools:TestPull_FastForwardsFromUpstream",
+              "failed": {
+                "at": "2026-12-19T04:46:59Z",
+                "tree": "9058bb8f87d4ccf60d95e24d3dadcf051534a185",
+                "commit": "98cb39cd88382cec78e36b07f413875b97316b0e",
+                "patch": "95b0925948b51ccfd5c69e10bcd4a42c4f0b04996e05dcf0de1b90b0f1f618fa"
+              },
+              "passed": {
+                "at": "2026-12-19T04:51:51Z",
+                "tree": "a6469b38ac3c7b368c46028ec11668f227c58426"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/remote_test.go",
+              "red": "f0f168e7abb060c2fa41ba8dfc8c17eaba2847c0a45b23b311f9f4f108b9e824",
+              "green": "925d68a9dc4280566eba83af3d303099bf88b35682864faedddb7f873674e00d"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "a31f420ae1e5e45481a8fe625cfe26ba81c48de1218530ba5a340b012fab0bc8",
+              "green": "0b8332f38cebeb1a3f24787df6a7d26b72c9f5bf7f659f7bb886db301f75c7a9"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-6.3",
+          "changed_after_red": "after the failing run two fixtures were corrected, not the assertions: the untrusted-certificate row of TestRemotes_ReportAnUnreachableRemote trusted another httptest server, whose certificate is the same built-in one, so helpers_test.go gained untrustedCA, a fresh self-signed bundle; and TestPull_FastForwardsFromUpstream makes its second branch through git_branch and git_checkout, because the fixture's own repository handle does not see the pack the first pull wrote",
+          "tests": [
+            {
+              "test": "./gittools:TestPull_RefusesDivergedHistory",
+              "failed": {
+                "at": "2026-12-19T04:46:59Z",
+                "tree": "9058bb8f87d4ccf60d95e24d3dadcf051534a185",
+                "commit": "98cb39cd88382cec78e36b07f413875b97316b0e",
+                "patch": "95b0925948b51ccfd5c69e10bcd4a42c4f0b04996e05dcf0de1b90b0f1f618fa"
+              },
+              "passed": {
+                "at": "2026-12-19T04:51:51Z",
+                "tree": "a6469b38ac3c7b368c46028ec11668f227c58426"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/remote_test.go",
+              "red": "f0f168e7abb060c2fa41ba8dfc8c17eaba2847c0a45b23b311f9f4f108b9e824",
+              "green": "925d68a9dc4280566eba83af3d303099bf88b35682864faedddb7f873674e00d"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "a31f420ae1e5e45481a8fe625cfe26ba81c48de1218530ba5a340b012fab0bc8",
+              "green": "0b8332f38cebeb1a3f24787df6a7d26b72c9f5bf7f659f7bb886db301f75c7a9"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-6.4",
+          "changed_after_red": "after the failing run two fixtures were corrected, not the assertions: the untrusted-certificate row of TestRemotes_ReportAnUnreachableRemote trusted another httptest server, whose certificate is the same built-in one, so helpers_test.go gained untrustedCA, a fresh self-signed bundle; and TestPull_FastForwardsFromUpstream makes its second branch through git_branch and git_checkout, because the fixture's own repository handle does not see the pack the first pull wrote",
+          "tests": [
+            {
+              "test": "./gittools:TestPush_UpdatesTheRemote",
+              "failed": {
+                "at": "2026-12-19T04:46:59Z",
+                "tree": "9058bb8f87d4ccf60d95e24d3dadcf051534a185",
+                "commit": "98cb39cd88382cec78e36b07f413875b97316b0e",
+                "patch": "95b0925948b51ccfd5c69e10bcd4a42c4f0b04996e05dcf0de1b90b0f1f618fa"
+              },
+              "passed": {
+                "at": "2026-12-19T04:51:51Z",
+                "tree": "a6469b38ac3c7b368c46028ec11668f227c58426"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/remote_test.go",
+              "red": "f0f168e7abb060c2fa41ba8dfc8c17eaba2847c0a45b23b311f9f4f108b9e824",
+              "green": "925d68a9dc4280566eba83af3d303099bf88b35682864faedddb7f873674e00d"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "a31f420ae1e5e45481a8fe625cfe26ba81c48de1218530ba5a340b012fab0bc8",
+              "green": "0b8332f38cebeb1a3f24787df6a7d26b72c9f5bf7f659f7bb886db301f75c7a9"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-6.5",
+          "changed_after_red": "after the failing run two fixtures were corrected, not the assertions: the untrusted-certificate row of TestRemotes_ReportAnUnreachableRemote trusted another httptest server, whose certificate is the same built-in one, so helpers_test.go gained untrustedCA, a fresh self-signed bundle; and TestPull_FastForwardsFromUpstream makes its second branch through git_branch and git_checkout, because the fixture's own repository handle does not see the pack the first pull wrote",
+          "tests": [
+            {
+              "test": "./gittools:TestPush_RejectsANonFastForward",
+              "failed": {
+                "at": "2026-12-19T04:46:59Z",
+                "tree": "9058bb8f87d4ccf60d95e24d3dadcf051534a185",
+                "commit": "98cb39cd88382cec78e36b07f413875b97316b0e",
+                "patch": "95b0925948b51ccfd5c69e10bcd4a42c4f0b04996e05dcf0de1b90b0f1f618fa"
+              },
+              "passed": {
+                "at": "2026-12-19T04:51:51Z",
+                "tree": "a6469b38ac3c7b368c46028ec11668f227c58426"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/remote_test.go",
+              "red": "f0f168e7abb060c2fa41ba8dfc8c17eaba2847c0a45b23b311f9f4f108b9e824",
+              "green": "925d68a9dc4280566eba83af3d303099bf88b35682864faedddb7f873674e00d"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "a31f420ae1e5e45481a8fe625cfe26ba81c48de1218530ba5a340b012fab0bc8",
+              "green": "0b8332f38cebeb1a3f24787df6a7d26b72c9f5bf7f659f7bb886db301f75c7a9"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-6.6",
+          "changed_after_red": "after the failing run two fixtures were corrected, not the assertions: the untrusted-certificate row of TestRemotes_ReportAnUnreachableRemote trusted another httptest server, whose certificate is the same built-in one, so helpers_test.go gained untrustedCA, a fresh self-signed bundle; and TestPull_FastForwardsFromUpstream makes its second branch through git_branch and git_checkout, because the fixture's own repository handle does not see the pack the first pull wrote",
+          "tests": [
+            {
+              "test": "./gittools:TestRemotes_RefuseANameNotAllowed",
+              "failed": {
+                "at": "2026-12-19T04:46:59Z",
+                "tree": "9058bb8f87d4ccf60d95e24d3dadcf051534a185",
+                "commit": "98cb39cd88382cec78e36b07f413875b97316b0e",
+                "patch": "95b0925948b51ccfd5c69e10bcd4a42c4f0b04996e05dcf0de1b90b0f1f618fa"
+              },
+              "passed": {
+                "at": "2026-12-19T04:51:51Z",
+                "tree": "a6469b38ac3c7b368c46028ec11668f227c58426"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/remote_test.go",
+              "red": "f0f168e7abb060c2fa41ba8dfc8c17eaba2847c0a45b23b311f9f4f108b9e824",
+              "green": "925d68a9dc4280566eba83af3d303099bf88b35682864faedddb7f873674e00d"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "a31f420ae1e5e45481a8fe625cfe26ba81c48de1218530ba5a340b012fab0bc8",
+              "green": "0b8332f38cebeb1a3f24787df6a7d26b72c9f5bf7f659f7bb886db301f75c7a9"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-6.7",
+          "changed_after_red": "after the failing run two fixtures were corrected, not the assertions: the untrusted-certificate row of TestRemotes_ReportAnUnreachableRemote trusted another httptest server, whose certificate is the same built-in one, so helpers_test.go gained untrustedCA, a fresh self-signed bundle; and TestPull_FastForwardsFromUpstream makes its second branch through git_branch and git_checkout, because the fixture's own repository handle does not see the pack the first pull wrote",
+          "tests": [
+            {
+              "test": "./gittools:TestRemotes_ReportCredentialErrors",
+              "failed": {
+                "at": "2026-12-19T04:46:59Z",
+                "tree": "9058bb8f87d4ccf60d95e24d3dadcf051534a185",
+                "commit": "98cb39cd88382cec78e36b07f413875b97316b0e",
+                "patch": "95b0925948b51ccfd5c69e10bcd4a42c4f0b04996e05dcf0de1b90b0f1f618fa"
+              },
+              "passed": {
+                "at": "2026-12-19T04:51:51Z",
+                "tree": "a6469b38ac3c7b368c46028ec11668f227c58426"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/remote_test.go",
+              "red": "f0f168e7abb060c2fa41ba8dfc8c17eaba2847c0a45b23b311f9f4f108b9e824",
+              "green": "925d68a9dc4280566eba83af3d303099bf88b35682864faedddb7f873674e00d"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "a31f420ae1e5e45481a8fe625cfe26ba81c48de1218530ba5a340b012fab0bc8",
+              "green": "0b8332f38cebeb1a3f24787df6a7d26b72c9f5bf7f659f7bb886db301f75c7a9"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-6.8",
+          "changed_after_red": "after the failing run two fixtures were corrected, not the assertions: the untrusted-certificate row of TestRemotes_ReportAnUnreachableRemote trusted another httptest server, whose certificate is the same built-in one, so helpers_test.go gained untrustedCA, a fresh self-signed bundle; and TestPull_FastForwardsFromUpstream makes its second branch through git_branch and git_checkout, because the fixture's own repository handle does not see the pack the first pull wrote",
+          "tests": [
+            {
+              "test": "./gittools:TestRemotes_ReportAnUnreachableRemote",
+              "failed": {
+                "at": "2026-12-19T04:46:59Z",
+                "tree": "9058bb8f87d4ccf60d95e24d3dadcf051534a185",
+                "commit": "98cb39cd88382cec78e36b07f413875b97316b0e",
+                "patch": "95b0925948b51ccfd5c69e10bcd4a42c4f0b04996e05dcf0de1b90b0f1f618fa"
+              },
+              "passed": {
+                "at": "2026-12-19T04:51:51Z",
+                "tree": "a6469b38ac3c7b368c46028ec11668f227c58426"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/remote_test.go",
+              "red": "f0f168e7abb060c2fa41ba8dfc8c17eaba2847c0a45b23b311f9f4f108b9e824",
+              "green": "925d68a9dc4280566eba83af3d303099bf88b35682864faedddb7f873674e00d"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "a31f420ae1e5e45481a8fe625cfe26ba81c48de1218530ba5a340b012fab0bc8",
+              "green": "0b8332f38cebeb1a3f24787df6a7d26b72c9f5bf7f659f7bb886db301f75c7a9"
+            }
+          ]
+        }
+      ],
+      "touched": [
+        {
+          "path": "gittools/errors.go",
+          "sha256": "3705259af583b3b1ef894cab438a467e99725cfd4547b48099568a7c6ec1786f"
+        },
+        {
+          "path": "gittools/remote.go",
+          "absent": true
+        },
+        {
+          "path": "gittools/remote_test.go",
+          "sha256": "f0f168e7abb060c2fa41ba8dfc8c17eaba2847c0a45b23b311f9f4f108b9e824"
+        }
+      ]
     },
     {
       "id": 6,
-      "state": "pending"
+      "state": "done",
+      "evidence": [
+        {
+          "covers": "REQ-5.1",
+          "tests": [
+            {
+              "test": "./gittools:TestProtected_DefaultsAndOverrides",
+              "failed": {
+                "at": "2026-12-19T04:53:45Z",
+                "tree": "b9ef7d3e81b4112b7fd1788fd3682b0afcb72815",
+                "commit": "f42ad75be655c4628ea8df49bf4b31cd89c7d5fd",
+                "patch": "74bd45027b3e90f68ff3d932527a4372c53730188a596a169f603b6c45077ec8"
+              },
+              "passed": {
+                "at": "2026-12-19T04:56:09Z",
+                "tree": "83e7fb6486b3611514f1b0feac461f7d90e851f4"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/protect_test.go",
+              "red": "b286367158163cc0892b344151a564d987522da8dd219c35eaa0ac0898554336"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "5e1d53279a40bfdfb822a8c6f45de720cf6914ec5b2cda4fd68e14f16a6e3a81"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-5.2",
+          "tests": [
+            {
+              "test": "./gittools:TestProtected_DefaultsAndOverrides",
+              "failed": {
+                "at": "2026-12-19T04:53:45Z",
+                "tree": "b9ef7d3e81b4112b7fd1788fd3682b0afcb72815",
+                "commit": "f42ad75be655c4628ea8df49bf4b31cd89c7d5fd",
+                "patch": "74bd45027b3e90f68ff3d932527a4372c53730188a596a169f603b6c45077ec8"
+              },
+              "passed": {
+                "at": "2026-12-19T04:56:09Z",
+                "tree": "83e7fb6486b3611514f1b0feac461f7d90e851f4"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/protect_test.go",
+              "red": "b286367158163cc0892b344151a564d987522da8dd219c35eaa0ac0898554336"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "5e1d53279a40bfdfb822a8c6f45de720cf6914ec5b2cda4fd68e14f16a6e3a81"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-5.3",
+          "tests": [
+            {
+              "test": "./gittools:TestProtected_MatchesPatterns",
+              "failed": {
+                "at": "2026-12-19T04:53:45Z",
+                "tree": "b9ef7d3e81b4112b7fd1788fd3682b0afcb72815",
+                "commit": "f42ad75be655c4628ea8df49bf4b31cd89c7d5fd",
+                "patch": "74bd45027b3e90f68ff3d932527a4372c53730188a596a169f603b6c45077ec8"
+              },
+              "passed": {
+                "at": "2026-12-19T04:56:09Z",
+                "tree": "83e7fb6486b3611514f1b0feac461f7d90e851f4"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/protect_test.go",
+              "red": "b286367158163cc0892b344151a564d987522da8dd219c35eaa0ac0898554336"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "5e1d53279a40bfdfb822a8c6f45de720cf6914ec5b2cda4fd68e14f16a6e3a81"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-5.4",
+          "tests": [
+            {
+              "test": "./gittools:TestProtected_RefusesLocalWrites",
+              "failed": {
+                "at": "2026-12-19T04:53:45Z",
+                "tree": "b9ef7d3e81b4112b7fd1788fd3682b0afcb72815",
+                "commit": "f42ad75be655c4628ea8df49bf4b31cd89c7d5fd",
+                "patch": "74bd45027b3e90f68ff3d932527a4372c53730188a596a169f603b6c45077ec8"
+              },
+              "passed": {
+                "at": "2026-12-19T04:56:09Z",
+                "tree": "83e7fb6486b3611514f1b0feac461f7d90e851f4"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/protect_test.go",
+              "red": "b286367158163cc0892b344151a564d987522da8dd219c35eaa0ac0898554336"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "5e1d53279a40bfdfb822a8c6f45de720cf6914ec5b2cda4fd68e14f16a6e3a81"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-5.5",
+          "tests": [
+            {
+              "test": "./gittools:TestProtected_RefusesPushes",
+              "failed": {
+                "at": "2026-12-19T04:53:45Z",
+                "tree": "b9ef7d3e81b4112b7fd1788fd3682b0afcb72815",
+                "commit": "f42ad75be655c4628ea8df49bf4b31cd89c7d5fd",
+                "patch": "74bd45027b3e90f68ff3d932527a4372c53730188a596a169f603b6c45077ec8"
+              },
+              "passed": {
+                "at": "2026-12-19T04:56:09Z",
+                "tree": "83e7fb6486b3611514f1b0feac461f7d90e851f4"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/protect_test.go",
+              "red": "b286367158163cc0892b344151a564d987522da8dd219c35eaa0ac0898554336"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "5e1d53279a40bfdfb822a8c6f45de720cf6914ec5b2cda4fd68e14f16a6e3a81"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-5.6",
+          "no_red": "it checks that git_checkout, git_log, git_diff and git_branch create still work on a protected branch: before this task nothing is protected, so they pass; the test guards the refusals this task adds against reaching those calls",
+          "tests": [
+            {
+              "test": "./gittools:TestProtected_AllowsReadsCheckoutAndBranching",
+              "passed": {
+                "at": "2026-12-19T04:56:09Z",
+                "tree": "83e7fb6486b3611514f1b0feac461f7d90e851f4"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/protect_test.go",
+              "red": "b286367158163cc0892b344151a564d987522da8dd219c35eaa0ac0898554336"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "5e1d53279a40bfdfb822a8c6f45de720cf6914ec5b2cda4fd68e14f16a6e3a81"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-5.7",
+          "tests": [
+            {
+              "test": "./gittools:TestProtected_IsFixedAtNew",
+              "failed": {
+                "at": "2026-12-19T04:53:45Z",
+                "tree": "b9ef7d3e81b4112b7fd1788fd3682b0afcb72815",
+                "commit": "f42ad75be655c4628ea8df49bf4b31cd89c7d5fd",
+                "patch": "74bd45027b3e90f68ff3d932527a4372c53730188a596a169f603b6c45077ec8"
+              },
+              "passed": {
+                "at": "2026-12-19T04:56:09Z",
+                "tree": "83e7fb6486b3611514f1b0feac461f7d90e851f4"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/protect_test.go",
+              "red": "b286367158163cc0892b344151a564d987522da8dd219c35eaa0ac0898554336"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "5e1d53279a40bfdfb822a8c6f45de720cf6914ec5b2cda4fd68e14f16a6e3a81"
+            }
+          ]
+        }
+      ],
+      "touched": [
+        {
+          "path": "README.md",
+          "sha256": "a749b5ce573fd3accf2533eb87673f0078537bdad8d8730b8ea98e2af5c2e2ca"
+        },
+        {
+          "path": "docs/api.md",
+          "sha256": "376c4dc4996d57c2b6b517097f277a221dce5863627c977767ca0faffe0de35b"
+        },
+        {
+          "path": "docs/architecture.md",
+          "sha256": "baf5b0b276de93b986db67f41e4f0f2f93d3161198532c910301730478784f7f"
+        },
+        {
+          "path": "docs/generated/agentkit-go.txt",
+          "sha256": "963f89b37c82a352d452bfa2847ed47c68619b3929a332799f97d1073a65e0c3"
+        },
+        {
+          "path": "docs/generated/catalog.txt",
+          "sha256": "2b2c49baa297613e6fd19407696f841bbed7903845b19d96a6f5cd3c74c4a7e7"
+        },
+        {
+          "path": "docs/generated/cmd/agentkit-tools/agentkit-tools.txt",
+          "sha256": "17259c764f4e53858a7fd8ede82d14367fb508de346a00b7fb27744cd4647850"
+        },
+        {
+          "path": "docs/generated/codemode.txt",
+          "sha256": "d811cc701da26a7717225b584db6c9c68b7a2b82fb678b29b9222d5cff887d01"
+        },
+        {
+          "path": "docs/generated/codesearch/codesearch.txt",
+          "sha256": "6c5646cbd42e5282b34ad41db8b03cac5dedd489c5eac6db1fcd7a6dc0c10ff6"
+        },
+        {
+          "path": "docs/generated/core.txt",
+          "sha256": "55635ab777adcb70a4b924dc99f9bea2440af0383a5d716a4892672a3e7010c9"
+        },
+        {
+          "path": "docs/generated/gittools/gittools.txt",
+          "sha256": "32a83830a70684dc07cbd24f5ffc190b19e04a0506e3fbcd66fb899558de19f7"
+        },
+        {
+          "path": "docs/generated/guard.txt",
+          "sha256": "abf625daed2a93ddf87ecaaccd34e393d161bcd99332e56de0f8de5bbebdfdf3"
+        },
+        {
+          "path": "docs/generated/mcp.txt",
+          "sha256": "f3582cc45ccdb5d756afc0688d2a284692062129a6130ff76a1ddab9c2413b0b"
+        },
+        {
+          "path": "docs/generated/mcpserve/mcpserve.txt",
+          "sha256": "3662bb810ad70eb7bfc2c3ba2466e727e4f3b1b54eb90c410859b94c17ba420c"
+        },
+        {
+          "path": "docs/generated/outline.txt",
+          "sha256": "8eb35fbd0fcd19b10bfa2b41e5afc610947ad12e0bf837fc7994c000b3dcc406"
+        },
+        {
+          "path": "docs/generated/output.txt",
+          "sha256": "8ae29262003cd427afc73b5f0b6058ddda00dde59611f9e92bebeef766b66c68"
+        },
+        {
+          "path": "docs/generated/prompt.txt",
+          "sha256": "8fe6887acc7cde19e6b99bf138114ff0b24abca0516b6917da71b1cf33e30901"
+        },
+        {
+          "path": "docs/generated/provider.txt",
+          "sha256": "7770ac28a53f1d269db54844614bc8485cdc2f46493211a511e58df543460c24"
+        },
+        {
+          "path": "docs/generated/provider/anthropic.txt",
+          "sha256": "83742f713c801446b5c256d362d442e80147ffeed7b571909ec670b37b16f696"
+        },
+        {
+          "path": "docs/generated/provider/faux.txt",
+          "sha256": "568ff42f7e0c1b9b14ede065d9c7908de48ba56e04e504d0bb26ba7ddc6fca8f"
+        },
+        {
+          "path": "docs/generated/provider/ollama.txt",
+          "sha256": "f3779f7634a60f2338d04dd3ac5303890986f13c2812982e39a1918acaeff166"
+        },
+        {
+          "path": "docs/generated/provider/openrouter.txt",
+          "sha256": "5882c288c7d605402691a2457d659e6ba8bd5b0caee2b36369596d350b1e79fe"
+        },
+        {
+          "path": "docs/generated/runner.txt",
+          "sha256": "8a392aad558ed3fe11b5f28a413c8ede315b7fb2e794fb0a31797172302f9ba6"
+        },
+        {
+          "path": "docs/generated/schema.txt",
+          "sha256": "7960bf3db5077290e1e08fb1a2229d18c2c4474f6ed1b4ee3cf67fbf49b56883"
+        },
+        {
+          "path": "docs/generated/tools.txt",
+          "sha256": "fe624ac51b51c09b1439bce11fe7c8eeb61bea9b0cd2622e443fa6cf266bdf98"
+        },
+        {
+          "path": "docs/generated/wire.txt",
+          "sha256": "c01ba5ffd9b3993a8338b5a0a86a8e5ddab52e9e3effd7e729b1e685dd28e83c"
+        },
+        {
+          "path": "docs/generated/workspace.txt",
+          "sha256": "10569a118a8561eb0f941288e52528ab77b9441baaa16a4f7225f559c9aff92c"
+        },
+        {
+          "path": "docs/guide.md",
+          "sha256": "50efe82d91bf1d1ea60f32e44598567e0edf1861457db06b12b506043aea1f95"
+        },
+        {
+          "path": "gittools/branch.go",
+          "sha256": "11433c4380dd7c9334da294b7548153647acc744cf2459ae75301bd4b9965932"
+        },
+        {
+          "path": "gittools/protect.go",
+          "absent": true
+        },
+        {
+          "path": "gittools/protect_test.go",
+          "sha256": "b286367158163cc0892b344151a564d987522da8dd219c35eaa0ac0898554336"
+        },
+        {
+          "path": "gittools/remote.go",
+          "sha256": "0e76eb0e8987ca00dec960ae1d80f004e046de6abfe1d17ec1c6755185817a70"
+        },
+        {
+          "path": "gittools/repo.go",
+          "sha256": "1058e6b8b7d329436d87d63812ed61e13eb048b23e833a2b11426609ce1f04e7"
+        },
+        {
+          "path": "gittools/write.go",
+          "sha256": "cc14659fbf260852ef466e1f5964e74a9ba9488353111635e8afab137e3bfaf7"
+        }
+      ]
     },
     {
       "id": 7,
-      "state": "pending"
+      "state": "done",
+      "evidence": [
+        {
+          "covers": "PATH-1",
+          "tests": [
+            {
+              "test": "./gittools:TestRunner_BranchCommitAndPush",
+              "passed": {
+                "at": "2026-12-19T04:59:07Z",
+                "tree": "151698ea8b4af278b746b4ab9065b487c7f5f871"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/remote_test.go",
+              "red": "a1bf73d52197e0137828df1619f3a0f4a95cd57a749fc13e725d99a03c28ec0d"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "5e1d53279a40bfdfb822a8c6f45de720cf6914ec5b2cda4fd68e14f16a6e3a81"
+            }
+          ]
+        }
+      ]
     }
   ]
 }

@@ -45,6 +45,7 @@ codemode/ mcp/ prompt/  code mode, the MCP client pool, system prompt assembly
 mcpserve/               nested module: serving a Runner's tools over MCP
 cmd/agentkit-tools/     nested module: the agentkit-tools command
 codesearch/             nested module: zoekt-backed code search
+gittools/               nested module: the git tools on go-git
 examples/               runnable examples (indexedsearch and toolserver are nested modules)
 internal/               test-only packages: build gates, conformance suites, helpers
 testdata/               golden files and fixtures
@@ -64,6 +65,7 @@ not link their dependencies:
 |---|---|
 | root | `.` |
 | code search | `codesearch` |
+| git tools | `gittools` |
 | MCP serving | `mcpserve` |
 | the `agentkit-tools` command | `cmd/agentkit-tools` |
 | examples with their own module | `examples/indexedsearch`, `examples/toolserver` |
@@ -71,7 +73,9 @@ not link their dependencies:
 Each nested module requires its siblings through `replace` directives, so a
 checkout always builds against itself. The list lives in `MODULES` in the
 `Makefile`; `make test`, `make vet`, `make lint`, `make build` and `make tidy`
-run in each of them.
+run in each of them. The fetch, pull and push tests of `gittools` serve a
+bare repository with `git http-backend` behind a local TLS server, so they need
+git on `PATH`; without it they skip.
 
 ## Make targets
 

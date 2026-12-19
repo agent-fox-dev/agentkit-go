@@ -25,7 +25,8 @@ purpose.
 
 ## The allowlist
 
-The table below lists the root module's approved direct dependencies. A pull
+The table below lists the root module's approved direct dependencies, and,
+marked so, those of the nested `gittools` module. A pull
 request that adds a direct requirement to a `go.mod` adds its row here, with
 the reason, and is reviewed against it; no test enforces the list. An entry
 ending in `/` approves every module under that path.
@@ -36,6 +37,8 @@ ending in `/` approves every module under that path.
 | `github.com/OpenRouterTeam/go-sdk` | the OpenRouter wire (`provider/openrouter`): client, authentication, server URL, sending, SSE framing |
 | `github.com/ollama/ollama` | the Ollama wire (`provider/ollama`): Ollama's own client and request and response types for its native `/api/chat` API |
 | `go.starlark.net` | code mode's sandboxed Starlark runtime |
+| `github.com/go-git/go-git/v5` | the git tools (`gittools` module only): a pure-Go git, so no git binary is needed |
+| `github.com/sergi/go-diff` | the line diff of the git tools' working-tree and index patches (`gittools` module only), the one go-git itself uses |
 | `github.com/modelcontextprotocol/go-sdk` | the MCP client and pool, and the MCP server of the `mcpserve` module |
 | `github.com/tree-sitter/…`, `github.com/tree-sitter-grammars/…` | tree-sitter outlines: the runtime and its grammar modules |
 | `github.com/bmatcuk/doublestar/v4` | glob matching in `tools.MatchGlob` and in `workspace`'s ignore engine |
@@ -52,6 +55,13 @@ graph holds nothing the root module's lacks. It covers the nested
 only the root, codesearch and mcpserve modules directly. The
 `codesearch` module is separate and not covered: its zoekt graph stays out of
 the root module's, and `cmd/agentkit-tools` carries it as codesearch does.
+The `gittools` module is separate too. It requires the root module,
+`github.com/go-git/go-git/v5` v5.19.3 and `github.com/sergi/go-diff` (the
+diff go-git uses, for the working-tree and index patches) directly: go-git is a pure-Go git
+implementation, so the git tools need no git binary in the machine or the
+container that runs them, and it brings a graph of its own (ssh, crypto, diff
+and file-system packages) that a nested module keeps out of the root's, so
+only an embedder that imports `gittools` pays for it.
 
 ## `github.com/anthropics/anthropic-sdk-go`
 

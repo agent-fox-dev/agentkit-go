@@ -22,6 +22,7 @@ The authoritative reference is each package's documentation: `go doc -all
   - [Toolset and runner](#toolset-and-runner)
   - [Agent](#agent)
   - [Serving over MCP](#serving-over-mcp)
+  - [Git tools](#git-tools)
   - [Models and providers](#models-and-providers)
   - [Shared vocabulary](#shared-vocabulary)
   - [Test doubles](#test-doubles)
@@ -63,6 +64,7 @@ Each is its own Go module, imported only when needed.
 |---|---|
 | `…/mcpserve` | Serves a `runner.Runner`'s tools over MCP: `mcpserve.New`, `Server.ServeStdio`, `Server.ServeLoopback`. |
 | `…/codesearch` | Indexed code search on zoekt: `codesearch.New`, added to the tools with `tools.Options{Index: idx}`. |
+| `…/gittools` | Git over one repository on go-git: `gittools.New`, whose `Repo.Tools()` a runner registers. |
 
 ## Identifiers, in the order an application uses them
 
@@ -190,6 +192,61 @@ package, and so links no model provider's SDK.
 | `Server.ServeLoopback` | `ServeLoopback(ctx) (*Endpoint, error)`: Streamable HTTP on `127.0.0.1` with a fresh bearer token |
 | `mcpserve.Endpoint` | `URL`, `Token`; `Close`, `ClaudeConfig(name)`, `PiConfig(name)` |
 
+### Git tools
+
+| Identifier | Shape |
+|---|---|
+| `gittools.New` | `New(dir string, opts Options) (*Repo, error)`: opens the checkout whose root is `dir`, with no network call, and reads each allowed remote's URL, the only one its tools contact. Refuses a malformed `Protect` pattern (`path.ErrBadPattern`). A `dir` that is not a repository's root is no error: every tool of the `Repo` answers `not_a_repository`. Refuses a remote in `Options.Remotes` the repository lacks (`ErrUnknownRemote`) and an allowed remote whose first URL is not `https://` (`ErrUnsupportedRemote`) |
+| `gittools.Options` | `Remotes`, `Protect`, `Token`, `CABundle`, `AuthorName`, `AuthorEmail`, `ReadOnly`, `Index tools.Index`, `OnRefChange func(RefChange)` ([configuration](configuration.md#git-tools-gittoolsoptions)) |
+| `Repo.Tools` | `Tools() []core.Tool`: the sixteen tools below, or the five that read when `ReadOnly` is set. They run one call at a time |
+| `Repo.Remotes` | `Remotes() []string`: the allowed remotes, in order; the first is the default of `git_fetch` and `git_push` |
+| `Repo.Protected` | `Protected() []string`: the protected branch patterns, fixed when `New` ran |
+| `gittools.RefChange` | `Tool`, `Op` (`commit`, `branch_create`, `branch_delete`, `tag_create`, `tag_delete`, `checkout`, `merge`, `reset`, `pull`, `push`), `Ref` (the full ref name, or `HEAD`), `Old` and `New` (SHAs; `""` for a created or deleted ref), `Remote` and `Forced` (for a push) |
+
+| Tool | Does |
+|---|---|
+| `git_status` | The current branch (or a detached HEAD), HEAD's SHA and each changed path with its two porcelain codes. |
+| `git_diff` | A unified diff between two sides, each `worktree`, `index` or a ref; `from` defaults to HEAD, `to` to the worktree. |
+| `git_log` | The commits reachable from `ref`, newest first, optionally only those touching `path`; `max_count` 20, at most 500. |
+| `git_show` | One commit with its patch, or with `path`, that file's content at the ref. |
+| `git_blame` | The commit that last changed each line of `path`, optionally between `start` and `end`. |
+| `git_add` | Stages `paths`, or every change that is not ignored with `all`. |
+| `git_restore` | Unstages `paths` with `staged`, or discards their working-tree changes. |
+| `git_commit` | Commits the staged changes with the operator's author and committer. |
+| `git_branch` | Lists, creates (at `from`, without switching) or deletes a local branch. |
+| `git_checkout` | Switches to a local branch, or detaches HEAD at a commit; refused while a tracked file has a change or an untracked file is where the target has one. |
+| `git_merge` | Fast-forwards the current branch to `ref`; a diverged ref is refused. |
+| `git_reset` | Moves the current branch (or a detached HEAD) to `ref`, `soft`, `mixed` (the default) or `hard`; a hard reset keeps untracked files. |
+| `git_tag` | Lists, creates (annotated when given a `message`) or deletes a tag. |
+| `git_fetch` | Fetches every branch of an allowed remote into its remote-tracking refs, without tags. |
+| `git_pull` | Fetches the current branch's upstream and fast-forwards the branch, index and working tree to it. |
+| `git_push` | Pushes a local branch or tag to the same name on an allowed remote, forced with `force`. |
+
+A refusal is a `core.ToolResult` with `OK` false, one of these codes as
+`Error` and a `Detail` that says why, never a Go error. No `Detail` carries
+the token or an allowed remote's URL; `Text` is the repository's own content,
+left as it is ([ADR 11](adr/11-scrub-only-what-the-git-tools-say-themselves.md)).
+
+| Code | When |
+|---|---|
+| `not_a_repository` | `New` was given a directory that is not a repository's root. |
+| `invalid_arguments` | The arguments do not parse, one the tool needs is missing, a path is outside the repository or beyond a symbolic link, or a name or mode is not valid. |
+| `unknown_ref` | A ref names no commit; HEAD is detached where `git_pull` or `git_push` needs a branch; the upstream has no such branch. |
+| `unknown_remote` | A remote that is not allowed, a URL, or any remote while none is allowed; nothing is contacted. |
+| `not_found` | A path is not in the tree or matches no file, or the branch or tag to delete does not exist. |
+| `protected_branch` | A commit, merge, reset, pull, branch delete or push would move a protected branch; nothing is contacted. |
+| `dirty_worktree` | `git_checkout`, a fast-forward `git_merge` or `git_pull` while a tracked file has a staged or unstaged change, or while an untracked file sits where the target has one. |
+| `current_branch` | Deleting the branch that is checked out. |
+| `nothing_to_commit` | `git_commit` with nothing staged. |
+| `branch_exists`, `tag_exists` | Creating a branch or tag that exists. |
+| `not_fast_forward` | `git_merge` or `git_pull` of a history that diverged from HEAD. |
+| `rejected` | A push without `force` that is not a fast-forward; `Detail` carries go-git's reason. |
+| `auth_required` | No `Token` is set and the remote asks for a credential (HTTP 401) or denies access (HTTP 403). |
+| `auth_failed` | The remote refused the token (HTTP 401) or denied it access (HTTP 403). |
+| `unreachable` | The connection was refused, the certificate is not trusted, or the call's context ended before the remote answered. |
+| `git_error` | Anything else, with go-git's message. |
+| `aborted` (`core.AbortedErrorCode`) | The call's context had ended before it started. |
+
 ### Models and providers
 
 | Identifier | Shape |
@@ -225,7 +282,9 @@ package, and so links no model provider's SDK.
 
 The root module opens no listening socket. One nested module serves:
 `mcpserve` (MCP on stdio or a loopback port, see
-[configuration](configuration.md#mcp-serving-mcpserveoptions)). How the
+[configuration](configuration.md#mcp-serving-mcpserveoptions)). `gittools`
+opens none either: its `git_fetch`, `git_pull` and `git_push` connect out over
+HTTPS, to the remotes the embedder allows and no other. How the
 modules relate is in
 [architecture.md](architecture.md); every option is in
 [configuration.md](configuration.md).

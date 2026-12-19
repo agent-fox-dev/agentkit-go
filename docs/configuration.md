@@ -43,6 +43,7 @@ configured by:
 - [Code mode (`codemode.Options`)](#code-mode-codemodeoptions)
 - [MCP (`mcp.Config`, `mcp.ServerConfig`)](#mcp-mcpconfig-mcpserverconfig)
 - [MCP serving (`mcpserve.Options`)](#mcp-serving-mcpserveoptions)
+- [Git tools (`gittools.Options`)](#git-tools-gittoolsoptions)
 - [Limits on untrusted input](#limits-on-untrusted-input)
 - [Compatibility](#compatibility)
 
@@ -1206,6 +1207,28 @@ rule>` or `body unreadable`); a Warn record `stdio session ended with an error`
 `http server error` for what `net/http` reports about its own failures. No
 record carries the token, the `Authorization` header, a call's arguments, a
 result's text or its `Detail`.
+
+## Git tools (`gittools.Options`)
+
+`gittools.New(dir, opts)` reads no file, flag or environment variable: every
+choice is a field, and the model chooses none of them.
+
+| Field | Default | Meaning |
+|---|---|---|
+| `Remotes` | nil: `origin` when the repository has it, else none | The remotes `git_fetch`, `git_pull` and `git_push` may use, by name; the first is their default. A non-nil list, empty included, is used as given. `New` refuses a name the repository lacks (`ErrUnknownRemote`) and a remote whose first URL is not `https://` (`ErrUnsupportedRemote`), and reads that URL once: a URL configured later is never contacted. |
+| `Protect` | nil: the branch `refs/remotes/<first allowed remote>/HEAD` points to, else the branch checked out when `New` ran, else none | `path.Match` patterns of branch names no tool may commit to, move, delete or push to (`release/*` matches `release/1.0`, not `release/a/b`). Read once, in `New`, which refuses a malformed pattern (an error wrapping `path.ErrBadPattern`). A non-nil empty slice protects nothing. |
+| `Token` | empty: no credential | Sent as the password of HTTP basic auth, user name `x-access-token`, on every fetch, pull and push. It never appears in a result. |
+| `CABundle` | empty | PEM certificates trusted, beside the system's, by every fetch, pull and push. |
+| `AuthorName`, `AuthorEmail` | `codebox`, `codebox@localhost`, each on its own | The author and committer of every commit, and the tagger of every annotated tag. |
+| `ReadOnly` | false | Serve only `git_status`, `git_diff`, `git_log`, `git_show` and `git_blame`. |
+| `Index` | nil | Told `Invalidate("")` once after a call that changed working-tree files: `git_restore` without `staged`, a checkout to another commit, a fast-forward merge or pull, a hard reset, and one of these that failed part way. Called with the `Repo`'s lock held: it must not call the `Repo`'s tools. |
+| `OnRefChange` | nil | Called once, after the change, for every write that moved, created or deleted a local ref (a write that failed after go-git had moved the ref included), and for every push that moved a remote one; never for a refusal or for a fetch. Called with the `Repo`'s lock held: it must not call the `Repo`'s tools. |
+
+| Limit | Default | Cap |
+|---|---|---|
+| `git_log` `max_count` | 20 | 500 |
+| `git_diff` and `git_show` patch text | | 50 KB (`tools.DefaultByteLimit`); whole file patches are kept up to it, and the text says where it was cut |
+| a fetch, pull or push | the call's context | an ended context answers `unreachable` within a second |
 
 ## Limits on untrusted input
 
