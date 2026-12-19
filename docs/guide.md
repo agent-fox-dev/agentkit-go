@@ -409,7 +409,17 @@ fmt.Println(ep.ClaudeConfig("agentkit")) // pass to `claude --mcp-config`
 ```
 
 `srv.ServeStdio(ctx)` serves on the process's stdin and stdout instead, for a
-harness that starts your program as a child. Every call goes through
+harness that starts your program as a child. For a harness that is not on
+the machine, a pod reaching a container through its platform's ingress,
+`srv.ServeListen` serves on an address, one session at a time, behind an
+optional token:
+
+```go
+ep, err := srv.ServeListen(ctx, mcpserve.ListenOptions{Addr: ":8080", Token: token})
+```
+
+A second session while one is open gets 409, and `ListenOptions.OnSession`
+is told when each session opens and ends. Every call goes through
 `Runner.Call`, so a guard block reaches the harness as an error result.
 Options and limits:
 [MCP serving](configuration.md#mcp-serving-mcpserveoptions).

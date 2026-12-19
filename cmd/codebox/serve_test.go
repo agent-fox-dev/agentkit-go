@@ -98,18 +98,6 @@ func (s *serving) exitWithin(d time.Duration) int {
 	}
 }
 
-// bearer adds "Authorization: Bearer <token>" to every request, or nothing
-// when it is empty.
-type bearer string
-
-func (b bearer) RoundTrip(r *http.Request) (*http.Response, error) {
-	if b != "" {
-		r = r.Clone(r.Context())
-		r.Header.Set("Authorization", "Bearer "+string(b))
-	}
-	return http.DefaultTransport.RoundTrip(r)
-}
-
 // connect connects the MCP SDK's client to url with token, retrying for up
 // to 5 s while the one session the server serves is still taken.
 func connect(t *testing.T, url, token string) *sdk.ClientSession {
@@ -118,7 +106,7 @@ func connect(t *testing.T, url, token string) *sdk.ClientSession {
 	var err error
 	if !testutil.Within(5*time.Second, func() bool {
 		c := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "1"}, nil)
-		cs, err = c.Connect(context.Background(), &sdk.StreamableClientTransport{Endpoint: url, HTTPClient: &http.Client{Transport: bearer(token)}, MaxRetries: -1}, nil)
+		cs, err = c.Connect(context.Background(), &sdk.StreamableClientTransport{Endpoint: url, HTTPClient: &http.Client{Transport: testutil.Bearer(token)}, MaxRetries: -1}, nil)
 		return err == nil
 	}) {
 		t.Fatalf("connecting to %s: %v", url, err)
@@ -161,11 +149,21 @@ func runScript(t *testing.T, cs *sdk.ClientSession, script string) string {
 // initStatus is the status of an initialize POST to url with the
 // Authorization header auth ("" for none).
 func initStatus(url, auth string) int {
+	h := map[string]string{}
+	if auth != "" {
+		h["Authorization"] = auth
+	}
+	return initPost(url, h)
+}
+
+// initPost is the status of an initialize POST to url with the headers h, or
+// 0 when it got no answer.
+func initPost(url string, h map[string]string) int {
 	req, _ := http.NewRequest(http.MethodPost, url, strings.NewReader(initFrame))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
-	if auth != "" {
-		req.Header.Set("Authorization", auth)
+	for k, v := range h {
+		req.Header.Set(k, v)
 	}
 	res, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
 	if err != nil {

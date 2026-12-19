@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -50,7 +51,7 @@ func runTools(args []string, stdout, stderr io.Writer) int {
 	if code != 0 {
 		return code
 	}
-	srv, err := open(s, stderr)
+	srv, err := open(context.Background(), s, stderr)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return exitCode(err)

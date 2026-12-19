@@ -185,8 +185,12 @@ func (s *Server) guarded(token string, sl *slot, next http.Handler) http.Handler
 				return
 			}
 			// The slot is the request's until it ends: a session the SDK
-			// opened for it keeps it, every other way out frees it.
-			defer func() { sl.settle(w.Header().Get(sessionHeader)) }()
+			// opened for it keeps it, every other way out frees it. The
+			// session's opening is told before its id leaves in the
+			// response, so nothing the client does with it comes first.
+			ow := &openingWriter{ResponseWriter: w, sl: sl}
+			defer func() { sl.settle(ow.Header().Get(sessionHeader), ow.told) }()
+			w = ow
 		}
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limits.MaxMessageBytes))
 		var tooBig *http.MaxBytesError

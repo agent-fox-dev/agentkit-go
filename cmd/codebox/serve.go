@@ -40,8 +40,14 @@ func runServe(args []string, _, stderr io.Writer) int {
 	if code != 0 {
 		return code
 	}
-	srv, err := open(s, stderr)
+	ctx, signalled, stop := withSignals(context.Background())
+	defer stop()
+	srv, err := open(ctx, s, stderr)
 	if err != nil {
+		// A signal during the clone ends it; its status is the answer.
+		if code := signalled(); code != 0 {
+			return code
+		}
 		fmt.Fprintln(stderr, err)
 		return exitCode(err)
 	}
@@ -58,8 +64,6 @@ func runServe(args []string, _, stderr io.Writer) int {
 	if s.serveToken == "" {
 		fmt.Fprintln(stderr, "codebox serve: no token is set (--token-file, CODEBOX_TOKEN); serving without authentication")
 	}
-	ctx, signalled, stop := withSignals(context.Background())
-	defer stop()
 	ep, err := serveListen(ctx, server, mcpserve.ListenOptions{Addr: s.listen, Token: s.serveToken, IdleTimeout: idleTimeout,
 		OnSession: srv.audit.onSession})
 	if err != nil {

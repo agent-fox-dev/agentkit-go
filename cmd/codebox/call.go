@@ -105,16 +105,20 @@ func runCall(args []string, stdout, stderr io.Writer) int {
 	if code != 0 {
 		return code
 	}
-	srv, err := open(s, stderr)
+	ctx, signalled, stop := withSignals(context.Background())
+	defer stop()
+	srv, err := open(ctx, s, stderr)
 	if err != nil {
+		// A signal during the clone ends it; its status is the answer.
+		if code := signalled(); code != 0 {
+			return code
+		}
 		fmt.Fprintln(stderr, err)
 		return exitCode(err)
 	}
 	defer srv.close()
 	req, timeout := s.request, s.timeout
 
-	ctx, signalled, stop := withSignals(context.Background())
-	defer stop()
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	done := make(chan core.ToolResult, 1)

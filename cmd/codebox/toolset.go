@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -201,15 +202,15 @@ func (s *served) close() {
 // record.
 //
 // With --clone-url a --dir that already holds a clone of it is served as it
-// is. Otherwise the refusals run first, the git tools' against a fresh empty
-// directory and --remotes against origin, then the index directory's probe,
-// and only then the clone, after which the git tools open over it.
-func open(s settings, stderr io.Writer) (*served, error) {
-	cloning, err := s.cloneStart(stderr)
-	if err != nil {
-		return nil, err
-	}
+// is, said once nothing can be refused. Otherwise the refusals run first, the
+// git tools' against a fresh empty directory and --remotes against origin,
+// then the refusal of a --dir that holds something else, then the index
+// directory's probe, and only then the clone, until ctx ends, after which the
+// git tools open over it.
+func open(ctx context.Context, s settings, stderr io.Writer) (*served, error) {
+	held, cloning := s.cloneState()
 	a := newAudit(stderr, sessionOf(s.mode))
+	var err error
 	late := &lateIndex{}
 	var repo *gittools.Repo
 	// The tools are named over servedDir; a clone names them over an empty
@@ -249,13 +250,21 @@ func open(s settings, stderr io.Writer) (*served, error) {
 	if err != nil {
 		return nil, err
 	}
+	if cloning {
+		if err := s.refuseOccupied(); err != nil {
+			return nil, err
+		}
+	}
 
 	indexDir, err := s.storeDir(stderr)
 	if err != nil {
 		return nil, err
 	}
+	if held {
+		s.sayHeld(stderr)
+	}
 	if cloning {
-		if repo, err = s.cloneAndOpen(late, a.refChange, stderr); err != nil {
+		if repo, err = s.cloneAndOpen(ctx, late, a.refChange, stderr); err != nil {
 			return nil, err
 		}
 		if ws, err = workspace.Open(s.dir, workspace.Options{}); err != nil {

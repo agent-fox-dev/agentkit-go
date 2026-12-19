@@ -3,6 +3,7 @@ package mcpserve
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -16,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agent-fox-dev/agentkit-go/core"
 	"github.com/agent-fox-dev/agentkit-go/internal/testutil"
 	"github.com/agent-fox-dev/agentkit-go/wire"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -405,5 +407,81 @@ func TestServeListenStopsLikeLoopback(t *testing.T) {
 		}
 		_ = cs.Close()
 		cancel()
+	}
+}
+
+func TestServeListenTellsOfASessionBeforeItsClientCanUseIt(t *testing.T) {
+	var mu sync.Mutex
+	var order []string
+	add := func(s string) { mu.Lock(); defer mu.Unlock(); order = append(order, s) }
+	s, _ := serverOf(t, Options{}, tool("mark", func(context.Context, json.RawMessage) core.ToolResult {
+		add("call")
+		return core.OKResult(nil)
+	}))
+	ep := serveListen(t, s, ListenOptions{Addr: "127.0.0.1:0", OnSession: func(e SessionEvent) {
+		if e.Open {
+			time.Sleep(300 * time.Millisecond)
+			add("open " + e.ID)
+		}
+	}})
+	cs, err := connectSDK(ep.URL, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cs.Close() })
+	if _, err := cs.CallTool(context.Background(), &sdk.CallToolParams{Name: "mark", Arguments: map[string]any{}}); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(order) != 2 || order[0] != "open "+cs.ID() || order[1] != "call" {
+		t.Fatalf("order %v, want OnSession told of %s before the session's first call", order, cs.ID())
+	}
+}
+
+// namedTransport is an SDK transport whose connections carry the session id
+// id, as a Streamable HTTP connection does.
+type namedTransport struct {
+	sdk.Transport
+	id string
+}
+
+func (n namedTransport) Connect(ctx context.Context) (sdk.Connection, error) {
+	c, err := n.Transport.Connect(ctx)
+	return namedConn{c, n.id}, err
+}
+
+type namedConn struct {
+	sdk.Connection
+	id string
+}
+
+func (c namedConn) SessionID() string { return c.id }
+
+func TestServeListenClosesASessionThatOpensAsItStops(t *testing.T) {
+	s, _ := serverOf(t, Options{})
+	srv := s.sdkServer(sessionProtocols())
+	var log sessionLog
+	sl := &slot{srv: srv, onSession: log.add}
+	if !sl.take() {
+		t.Fatal("a fresh slot is taken")
+	}
+	sl.closeAll()
+	_, st := sdk.NewInMemoryTransports()
+	ss, err := srv.Connect(context.Background(), namedTransport{st, "late"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sl.settle("late", false)
+	ended := make(chan struct{})
+	go func() { _ = ss.Wait(); close(ended) }()
+	select {
+	case <-ended:
+	case <-time.After(5 * time.Second):
+		t.Fatal("a session opened after the stop began is still open")
+	}
+	if !testutil.Within(5*time.Second, func() bool { return len(log.get()) == 2 }) ||
+		!slices.Equal(log.get(), []SessionEvent{{ID: "late", Open: true}, {ID: "late", Open: false}}) {
+		t.Fatalf("events %v, want late's open and end", log.get())
 	}
 }

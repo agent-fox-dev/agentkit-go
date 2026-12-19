@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/agent-fox-dev/agentkit-go/core"
+	"github.com/agent-fox-dev/agentkit-go/internal/testutil"
 	agentmcp "github.com/agent-fox-dev/agentkit-go/mcp"
 	"github.com/agent-fox-dev/agentkit-go/runner"
 	"github.com/agent-fox-dev/agentkit-go/schema"
@@ -238,18 +239,6 @@ func serveListen(t *testing.T, s *Server, opts ListenOptions) *Endpoint {
 	return ep
 }
 
-// bearer is an http.RoundTripper that adds "Authorization: Bearer <token>"
-// to every request, or nothing when token is empty.
-type bearer string
-
-func (b bearer) RoundTrip(r *http.Request) (*http.Response, error) {
-	if b != "" {
-		r = r.Clone(r.Context())
-		r.Header.Set("Authorization", "Bearer "+string(b))
-	}
-	return http.DefaultTransport.RoundTrip(r)
-}
-
 // connectSDK connects the SDK's own client to url over Streamable HTTP,
 // presenting token, with the session options opts (nil: the client's
 // defaults, which try the newest protocol first).
@@ -257,7 +246,7 @@ func connectSDK(url, token string, opts *sdk.ClientSessionOptions) (*sdk.ClientS
 	c := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "1"}, nil)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	return c.Connect(ctx, &sdk.StreamableClientTransport{Endpoint: url, HTTPClient: &http.Client{Transport: bearer(token)}, MaxRetries: -1}, opts)
+	return c.Connect(ctx, &sdk.StreamableClientTransport{Endpoint: url, HTTPClient: &http.Client{Transport: testutil.Bearer(token)}, MaxRetries: -1}, opts)
 }
 
 // exchange sends a request and returns its status, its body and its

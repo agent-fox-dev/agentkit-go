@@ -1172,7 +1172,7 @@ endpoint serves until `Endpoint.Close` is called or `ctx` ends: it stops
 accepting, lets requests in flight finish for up to two seconds, then closes
 the connections that remain and cancels the calls still running. `Close` blocks
 until then, is idempotent and safe from several goroutines, and does nothing on
-an `Endpoint` that `ServeLoopback` did not return. A `ctx` that is already done
+an `Endpoint` that neither `ServeLoopback` nor `ServeListen` returned. A `ctx` that is already done
 returns `nil, ctx.Err()` and listens on nothing. Two calls on one `Server` give
 independent endpoints.
 

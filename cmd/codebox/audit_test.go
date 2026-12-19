@@ -288,33 +288,15 @@ must(git_push())`))...)
 	}
 }
 
-// refusedStatus is the status of a POST of an initialize request to url with
-// the headers h.
-func refusedStatus(t *testing.T, url string, h map[string]string) int {
-	t.Helper()
-	req, _ := http.NewRequest(http.MethodPost, url, strings.NewReader(initFrame))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json, text/event-stream")
-	for k, v := range h {
-		req.Header.Set(k, v)
-	}
-	res, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = res.Body.Close()
-	return res.StatusCode
-}
-
 func TestRefusedRequestsAreRecorded(t *testing.T) {
 	const token = "btok-refused-71"
 	srv := startServe(t, testEnv(), "--dir", sampleTree(t), "--token-file", tokenFile(t, token))
 	cs := connect(t, srv.url, token)
 	runScript(t, cs, `print(read_file(path="a.go"))`)
-	if got := refusedStatus(t, srv.url, nil); got != http.StatusUnauthorized {
+	if got := initPost(srv.url, nil); got != http.StatusUnauthorized {
 		t.Fatalf("no token: %d, want 401", got)
 	}
-	if got := refusedStatus(t, strings.TrimSuffix(srv.url, "/mcp")+"/x", map[string]string{"Authorization": "Bearer " + token}); got != http.StatusNotFound {
+	if got := initPost(strings.TrimSuffix(srv.url, "/mcp")+"/x", map[string]string{"Authorization": "Bearer " + token}); got != http.StatusNotFound {
 		t.Fatalf("/x: %d, want 404", got)
 	}
 	_ = cs.Close()
@@ -363,7 +345,7 @@ must(git_push())`)
 	if !strings.Contains(out, "result-marker-e30") {
 		t.Fatalf("the script did not finish: %s", out)
 	}
-	if got := refusedStatus(t, srv.url, map[string]string{"X-Test": "header-marker-c44"}); got != http.StatusUnauthorized {
+	if got := initPost(srv.url, map[string]string{"X-Test": "header-marker-c44"}); got != http.StatusUnauthorized {
 		t.Fatalf("a request without the token: %d, want 401", got)
 	}
 	_ = cs.Close()

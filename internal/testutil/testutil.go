@@ -9,6 +9,7 @@
 package testutil
 
 import (
+	"net/http"
 	"bytes"
 	"encoding/json"
 	"errors"
@@ -216,4 +217,17 @@ func GoRun(t testing.TB, dir, pkg string, env map[string]string) Result {
 		t.Fatalf("go run %s: %v", pkg, err)
 	}
 	return res
+}
+
+// Bearer is an http.RoundTripper that adds "Authorization: Bearer <token>"
+// to every request, or nothing when it is empty, for an HTTP client of a
+// server behind a bearer token.
+type Bearer string
+
+func (b Bearer) RoundTrip(r *http.Request) (*http.Response, error) {
+	if b != "" {
+		r = r.Clone(r.Context())
+		r.Header.Set("Authorization", "Bearer "+string(b))
+	}
+	return http.DefaultTransport.RoundTrip(r)
 }

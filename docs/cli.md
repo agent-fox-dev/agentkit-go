@@ -296,9 +296,13 @@ codebox serve --clone-url https://github.com/acme/app.git --ref main \
   remote `origin` has the URL as its first URL is served as it is, without
   contacting the remote or checking out `--ref`, and the command says
   `codebox: <dir> already holds a clone of <url>; serving it as it is`.
-- With `--clone-url`, `--remotes` may name `origin` only, and `--tools` is
-  checked before the clone; both refusals exit 2 before the remote is
+- With `--clone-url`, `--remotes` may name `origin` only, any other name
+  refused as `codebox <mode>: --remotes: the clone has no remote <name>`,
+  and `--tools` is checked by name before the clone; both refusals, which
+  come before the refusal of `--dir`, exit 2 before the remote is
   contacted.
+- SIGINT or SIGTERM during the clone of `mcp`, `call` or `serve` stops it,
+  leaves `--dir` as it was, and exits 130 or 143.
 
 The clone writes `codebox: cloning <url> into <dir>` before and
 `codebox: cloned <url> at <sha> (<ref>)` after, where `<ref>` is the branch

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"net/http"
 	"slices"
 	"sync"
 	"time"
@@ -136,6 +137,9 @@ type slot struct {
 
 	mu   sync.Mutex
 	busy bool
+	// closed is set when the endpoint stops: a session settled after it is
+	// closed at once, so closeAll's wait is never added to.
+	closed bool
 	// reported holds the sessions whose end OnSession has been told of.
 	reported map[string]bool
 	waits    sync.WaitGroup
@@ -160,22 +164,34 @@ func (sl *slot) free() {
 }
 
 // settle ends the request that took the slot. id is the session the SDK
-// answered it with, or "" when it opened none, which frees the slot. When
+// answered it with, or "" when it opened none, which frees the slot; told
+// says whether its opening was reported already, as the response left. When
 // the session is still there, it holds the slot until it ends; when it is
 // already gone (its client deleted it at once, or the SDK closed it), its
-// open and its end are reported together and the slot is free.
-func (sl *slot) settle(id string) {
+// end is reported at once and the slot is free. A session settled once the
+// endpoint has begun to stop is closed.
+func (sl *slot) settle(id string, told bool) {
 	if id == "" {
 		sl.free()
 		return
 	}
-	sl.report(SessionEvent{ID: id, Open: true})
+	if !told {
+		sl.report(SessionEvent{ID: id, Open: true})
+	}
 	ss := sl.session(id)
 	if ss == nil {
 		sl.ended(id)
 		return
 	}
+	sl.mu.Lock()
+	if sl.closed {
+		sl.mu.Unlock()
+		_ = ss.Close()
+		sl.ended(id)
+		return
+	}
 	sl.waits.Add(1)
+	sl.mu.Unlock()
 	go func() {
 		defer sl.waits.Done()
 		_ = ss.Wait()
@@ -217,8 +233,50 @@ func (sl *slot) report(e SessionEvent) {
 // closeAll closes every session the endpoint's SDK server still holds, and
 // returns once each one's end has been reported.
 func (sl *slot) closeAll() {
+	sl.mu.Lock()
+	sl.closed = true
+	sl.mu.Unlock()
 	for ss := range sl.srv.Sessions() {
 		_ = ss.Close()
 	}
 	sl.waits.Wait()
 }
+
+// An openingWriter tells the slot that a session opened when the SDK first
+// writes a response carrying its Mcp-Session-Id, before the client can read
+// the id.
+type openingWriter struct {
+	http.ResponseWriter
+	sl   *slot
+	told bool
+}
+
+func (o *openingWriter) tell() {
+	if o.told {
+		return
+	}
+	if id := o.Header().Get(sessionHeader); id != "" {
+		o.told = true
+		o.sl.report(SessionEvent{ID: id, Open: true})
+	}
+}
+
+func (o *openingWriter) WriteHeader(code int) {
+	o.tell()
+	o.ResponseWriter.WriteHeader(code)
+}
+
+func (o *openingWriter) Write(b []byte) (int, error) {
+	o.tell()
+	return o.ResponseWriter.Write(b)
+}
+
+func (o *openingWriter) Flush() {
+	o.tell()
+	if f, ok := o.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+// Unwrap is the writer it wraps, for http.ResponseController.
+func (o *openingWriter) Unwrap() http.ResponseWriter { return o.ResponseWriter }

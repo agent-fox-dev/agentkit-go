@@ -24,8 +24,14 @@ func runMCP(args []string, _, stderr io.Writer) int {
 	if code != 0 {
 		return code
 	}
-	srv, err := open(s, stderr)
+	ctx, signalled, stop := withSignals(context.Background())
+	defer stop()
+	srv, err := open(ctx, s, stderr)
 	if err != nil {
+		// A signal during the clone ends it; its status is the answer.
+		if code := signalled(); code != 0 {
+			return code
+		}
 		fmt.Fprintln(stderr, err)
 		return exitCode(err)
 	}
@@ -39,8 +45,6 @@ func runMCP(args []string, _, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "codebox: mcp: %v\n", err)
 		return 1
 	}
-	ctx, signalled, stop := withSignals(context.Background())
-	defer stop()
 	srv.audit.open(stdioSession, "stdio")
 	served := make(chan error, 1)
 	go func() { served <- server.ServeStdio(ctx) }()

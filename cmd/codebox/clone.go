@@ -26,19 +26,20 @@ import (
 	"github.com/agent-fox-dev/agentkit-go/tools"
 )
 
-// cloneStart decides, before anything is built, whether open clones: not
-// without --clone-url; not when --dir already holds a clone of it, which is
-// said on stderr and served as it is. A --dir that holds anything else is
-// refused.
-func (s settings) cloneStart(stderr io.Writer) (bool, error) {
+// cloneState says, before anything is built, what --clone-url asks of open:
+// held when --dir already holds a clone of it, which is served as it is, and
+// cloning otherwise; neither without --clone-url.
+func (s settings) cloneState() (held, cloning bool) {
 	if s.cloneURL == "" {
-		return false, nil
+		return false, false
 	}
-	if holdsClone(s.dir, s.cloneURL) {
-		fmt.Fprintf(stderr, "codebox: %s already holds a clone of %s; serving it as it is\n", s.dir, s.cloneURL)
-		return false, nil
-	}
-	return true, s.refuseOccupied()
+	held = holdsClone(s.dir, s.cloneURL)
+	return held, !held
+}
+
+// sayHeld says on stderr that --dir is served as the clone it already holds.
+func (s settings) sayHeld(stderr io.Writer) {
+	fmt.Fprintf(stderr, "codebox: %s already holds a clone of %s; serving it as it is\n", s.dir, s.cloneURL)
 }
 
 // preCloneGit is the git tools as the clone will serve them, built over the
@@ -48,7 +49,7 @@ func (s settings) cloneStart(stderr io.Writer) (bool, error) {
 func (s settings) preCloneGit(empty string) (*gittools.Repo, error) {
 	for _, r := range s.remotes {
 		if r != "origin" {
-			return nil, &refusal{fmt.Sprintf("codebox %s: %v", s.mode, fmt.Errorf("%w %q", gittools.ErrUnknownRemote, r))}
+			return nil, s.refuse("remotes", "the clone has no remote %s", r)
 		}
 	}
 	shadow := s
@@ -56,15 +57,15 @@ func (s settings) preCloneGit(empty string) (*gittools.Repo, error) {
 	return shadow.openGit(nil, nil)
 }
 
-// cloneAndOpen creates a missing --dir, clones into it, and opens the git
-// tools over the clone.
-func (s settings) cloneAndOpen(index tools.Index, onRefChange func(gittools.RefChange), stderr io.Writer) (*gittools.Repo, error) {
+// cloneAndOpen creates a missing --dir, clones into it until ctx ends, and
+// opens the git tools over the clone.
+func (s settings) cloneAndOpen(ctx context.Context, index tools.Index, onRefChange func(gittools.RefChange), stderr io.Writer) (*gittools.Repo, error) {
 	created, err := makeDir(s.dir)
 	if err != nil {
 		removeCreated(created)
 		return nil, fmt.Errorf("codebox: creating %s: %v", s.dir, unwrapPath(err))
 	}
-	if err := s.clone(stderr, created); err != nil {
+	if err := s.clone(ctx, stderr, created); err != nil {
 		return nil, err
 	}
 	return s.openGit(index, onRefChange)
@@ -166,7 +167,7 @@ func (m missingRef) Error() string { return "ref " + string(m) + " does not exis
 // clone clones --clone-url into --dir, checks out --ref and says so on
 // stderr. A clone that fails removes what it wrote in --dir and the
 // directories created for it, and is one line naming the cause.
-func (s settings) clone(stderr io.Writer, created []string) error {
+func (s settings) clone(ctx context.Context, stderr io.Writer, created []string) error {
 	before := map[string]bool{}
 	if es, err := os.ReadDir(s.dir); err == nil {
 		for _, e := range es {
@@ -174,7 +175,7 @@ func (s settings) clone(stderr io.Writer, created []string) error {
 		}
 	}
 	fmt.Fprintf(stderr, "codebox: cloning %s into %s\n", s.cloneURL, s.dir)
-	sha, label, err := s.cloneInto(context.Background())
+	sha, label, err := s.cloneInto(ctx)
 	if err != nil {
 		if es, rerr := os.ReadDir(s.dir); rerr == nil {
 			for _, e := range es {

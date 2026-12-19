@@ -52,7 +52,7 @@ func parseCall(t *testing.T, stdout string) callResult {
 
 func TestACallWritesOneResultObjectWithTheServedText(t *testing.T) {
 	dir := sampleTree(t)
-	s, err := open(settings{dir: dir}, os.Stderr)
+	s, err := open(context.Background(), settings{dir: dir}, os.Stderr)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -272,7 +272,7 @@ result = {"files": len(files)}`
 	if calls, _ := got.Data["calls_completed"].([]any); len(calls) != 3+searches {
 		t.Errorf("calls_completed = %v, want %d calls", got.Data["calls_completed"], 3+searches)
 	}
-	s, err := open(settings{dir: dir}, os.Stderr)
+	s, err := open(context.Background(), settings{dir: dir}, os.Stderr)
 	if err != nil {
 		t.Fatal(err)
 	}

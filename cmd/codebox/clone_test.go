@@ -5,8 +5,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
@@ -347,27 +350,98 @@ func TestAFailedCloneLeavesTheDirectoryAsItWas(t *testing.T) {
 
 func TestACloneRefusesASelectionBeforeItClones(t *testing.T) {
 	r := newCloneRemote(t)
-	for name, c := range map[string]struct {
-		flags []string
-		says  string
-	}{
-		"a remote other than origin": {[]string{"--remotes", "origin,upstream"}, "upstream"},
-		"a tool that does not exist": {[]string{"--tools", "read_file,nope"}, "nope"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			dir := filepath.Join(t.TempDir(), "repo")
-			requests := r.Requests()
-			res := runIn(t, "", testEnv(), append(append([]string{"tools"}, r.args(dir)...), c.flags...)...)
-			if res.exit != 2 || len(lines(res.stderr)) != 1 || !strings.Contains(res.stderr, c.says) || r.Requests() != requests {
-				t.Fatalf("exit %d, stderr %q, %d requests; want 2, one line naming %s, none", res.exit, res.stderr, r.Requests()-requests, c.says)
-			}
-			if _, err := os.Stat(dir); err == nil {
-				t.Fatal("--dir was created")
-			}
-		})
+	held := filepath.Join(t.TempDir(), "held")
+	if res := runIn(t, "", testEnv(), append([]string{"tools"}, r.args(held)...)...); res.exit != 0 {
+		t.Fatalf("the first clone: exit %d, stderr %s", res.exit, res.stderr)
 	}
+	for _, d := range []struct {
+		name string
+		dir  func(t *testing.T) string
+	}{
+		{"a missing --dir", func(t *testing.T) string { return filepath.Join(t.TempDir(), "repo") }},
+		{"an occupied --dir", func(t *testing.T) string { return testutil.Tree(t, map[string]string{"a.txt": "x\n"}) }},
+	} {
+		for _, c := range []struct {
+			name  string
+			flags []string
+			line  string
+		}{
+			{"a remote other than origin", []string{"--remotes", "origin,upstream"}, "codebox tools: --remotes: the clone has no remote upstream"},
+			{"a tool that does not exist", []string{"--tools", "read_file,nope"}, "codebox tools: --tools: names no tool nope; "},
+		} {
+			t.Run(d.name+"/"+c.name, func(t *testing.T) {
+				dir := d.dir(t)
+				before, requests := entries(t, dir), r.Requests()
+				res := runIn(t, "", testEnv(), append(append([]string{"tools"}, r.args(dir)...), c.flags...)...)
+				l := textLines(res.stderr)
+				if res.exit != 2 || len(l) != 1 || !strings.HasPrefix(l[0], c.line) || r.Requests() != requests ||
+					strings.Join(entries(t, dir), ",") != strings.Join(before, ",") {
+					t.Fatalf("exit %d, stderr %q, %d requests, --dir %v; want 2, the one line %q, none, unchanged",
+						res.exit, res.stderr, r.Requests()-requests, entries(t, dir), c.line)
+				}
+			})
+		}
+	}
+	t.Run("a held clone", func(t *testing.T) {
+		res := runIn(t, "", testEnv(), append(append([]string{"tools"}, r.args(held)...), "--tools", "read_file,nope")...)
+		if l := textLines(res.stderr); res.exit != 2 || len(l) != 1 || !strings.HasPrefix(l[0], "codebox tools: --tools: names no tool nope; ") {
+			t.Fatalf("exit %d, stderr %q; want 2 and the one refusal line, not the already-holds line", res.exit, res.stderr)
+		}
+	})
 	res := runIn(t, "", testEnv(), append(append([]string{"tools"}, r.args(filepath.Join(t.TempDir(), "repo"))...), "--remotes", "origin")...)
 	if res.exit != 0 {
 		t.Fatalf("--remotes origin: exit %d, stderr %s", res.exit, res.stderr)
+	}
+}
+
+func TestASignalStopsAClone(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX signals")
+	}
+	g := testutil.GitServer(t, testutil.GitServerOptions{Hang: true})
+	ca := filepath.Join(t.TempDir(), "ca.pem")
+	if err := os.WriteFile(ca, g.CAPEM, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	missing := filepath.Join(t.TempDir(), "missing")
+	for _, mode := range []string{"serve", "mcp"} {
+		t.Run(mode, func(t *testing.T) {
+			args := []string{mode, "--clone-url", g.URL, "--dir", filepath.Join(missing, "repo"), "--git-ca-file", ca}
+			if mode == "serve" {
+				args = append(args, "--listen", "127.0.0.1:0")
+			}
+			cmd := exec.Command(binary(t), args...)
+			cmd.Env = testEnv()
+			stderr := &syncBuffer{}
+			cmd.Stderr = stderr
+			stdin, err := cmd.StdinPipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = stdin.Close() })
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan struct{})
+			go func() { _ = cmd.Wait(); close(done) }()
+			t.Cleanup(func() { _ = cmd.Process.Kill(); <-done })
+			if !testutil.Within(20*time.Second, func() bool { return strings.Contains(stderr.String(), "codebox: cloning ") }) {
+				t.Fatalf("the clone did not start; stderr %s", stderr)
+			}
+			if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case <-done:
+			case <-time.After(10 * time.Second):
+				t.Fatalf("SIGTERM did not stop the clone; stderr %s", stderr)
+			}
+			if code := cmd.ProcessState.ExitCode(); code != 143 {
+				t.Fatalf("exit %d, want 143; stderr %s", code, stderr)
+			}
+			if _, err := os.Stat(missing); err == nil {
+				t.Fatalf("%s was left behind", missing)
+			}
+		})
 	}
 }
