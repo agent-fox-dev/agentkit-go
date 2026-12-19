@@ -3,7 +3,7 @@
   "spec_id": "38",
   "spec_name": "codebox_service",
   "schema_version": 3,
-  "updated_at": "2026-12-19T08:11:19Z",
+  "updated_at": "2026-12-19T08:14:11Z",
   "activation": {
     "profile": "full",
     "intent_hash": "b948216798dbcdd4fd59cc87848967d200262c30723b24ad5fc446f027aa6a5e",
@@ -1004,7 +1004,28 @@
     },
     {
       "id": 5,
-      "state": "pending"
+      "state": "done",
+      "evidence": [
+        {
+          "covers": "PATH-1",
+          "no_red": "the integration task's smoke test runs the path over components tasks 1 to 4 already delivered, so it passes at its first run",
+          "tests": [
+            {
+              "test": "./cmd/codebox:TestAHarnessClonesWorksAndPushesOverHTTP",
+              "passed": {
+                "at": "2026-12-19T08:14:02Z",
+                "tree": "abcf55cdafa0d71ad5c8b422d62e62f5dd7bb560"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "cmd/codebox/serve_test.go",
+              "red": "813e23c6c50d783d6fab1eb30753dcce05baf9c04814bf4ee118edc3bb61480c"
+            }
+          ]
+        }
+      ]
     }
   ]
 }

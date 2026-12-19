@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/plumbing"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/agent-fox-dev/agentkit-go/internal/testutil"
@@ -331,5 +333,78 @@ func TestServeListensOnTheDefaultAddress(t *testing.T) {
 		if res.exit != 1 || len(got) != 1 || got[0].Addr != c.want || got[0].IdleTimeout != 30*time.Minute {
 			t.Errorf("%v (CODEBOX_LISTEN %q): exit %d, ServeListen given %+v; want %s and an idle timeout of 30m", c.args, c.env, res.exit, got, c.want)
 		}
+	}
+}
+
+func TestAHarnessClonesWorksAndPushesOverHTTP(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX signals")
+	}
+	const bearerToken = "btok-path-1"
+	r := newCloneRemoteWith(t, "gtok", nil)
+	dir := filepath.Join(t.TempDir(), "empty")
+	srv := startServe(t, testEnv(tokenVariable+"="+bearerToken), append(r.args(dir), "--ref", "main", "--protect", "main")...)
+
+	a := connect(t, srv.url, bearerToken)
+	if got := initStatus(srv.url, "Bearer "+bearerToken); got != http.StatusConflict {
+		t.Fatalf("a second harness's initialize got %d, want 409", got)
+	}
+	if out := runScript(t, a, `def must(x):
+    if is_error(x):
+        fail(x.error + ": " + x.detail)
+    return x
+must(git_branch(action="create", name="fix/x"))
+must(git_checkout(target="fix/x"))
+must(edit_file(path="a.go", edits=[{"old_string": "package sample", "new_string": "package sample // fixed"}]))
+must(git_add(paths=["a.go"]))
+must(git_commit(message="fix: x"))
+must(git_push())
+print("pushed")`); !strings.Contains(out, "pushed") {
+		t.Fatalf("the fix/x script: %s", out)
+	}
+	if out := runScript(t, a, `git_checkout(target="main")
+write_file(path="m.txt", content="m")
+git_add(all=True)
+r = git_commit(message="m")
+print(r.error)`); !strings.Contains(out, "protected_branch") {
+		t.Fatalf("a commit on main: %s, want protected_branch", out)
+	}
+	_ = a.Close()
+	if err := srv.cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	if code := srv.exitWithin(30 * time.Second); code != 143 {
+		t.Fatalf("exit %d, want 143; stderr:\n%s", code, srv.stderr)
+	}
+
+	remote, err := git.PlainOpen(r.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fix, err := remote.Reference(plumbing.NewBranchReferenceName("fix/x"), true)
+	if err != nil {
+		t.Fatalf("the remote has no fix/x: %v", err)
+	}
+	commit, err := remote.CommitObject(fix.Hash())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if commit.Author.Name != "Test" || commit.Author.Email != "test@example.com" || commit.Message != "fix: x" {
+		t.Errorf("the remote's fix/x is %s by %s <%s>, want the script's commit by Test <test@example.com>", commit.Message, commit.Author.Name, commit.Author.Email)
+	}
+	if main, err := remote.Reference(plumbing.NewBranchReferenceName("main"), true); err != nil || main.Hash().String() != r.main {
+		t.Errorf("the remote's main is %v (%v), want unchanged at %s", main, err, r.main)
+	}
+
+	rs := records(srv.stderr.String())
+	if len(withMsg(rs, "codebox start")) != 1 || len(withMsg(rs, "session open")) != 1 || len(callRecords(rs)) == 0 {
+		t.Errorf("stderr lacks codebox start, session open or the tool call records: %v", rs)
+	}
+	ops := map[string]string{}
+	for _, c := range withMsg(rs, "ref change") {
+		ops[c.str("op")] = c.str("new")
+	}
+	if ops["commit"] != fix.Hash().String() || ops["push"] != fix.Hash().String() {
+		t.Errorf("ref changes %v, want a commit and a push of %s", ops, fix.Hash())
 	}
 }
