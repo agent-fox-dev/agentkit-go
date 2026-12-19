@@ -57,7 +57,8 @@ configured by:
 | `OPENROUTER_API_KEY`, `OPENROUTER_BASE_URL` | the `openrouter` provider | [`openrouter.Options`](#openrouteroptions) |
 | `OLLAMA_HOST` (and `OLLAMA_AUTH`, read by Ollama's own package) | the `ollama` provider | [`ollama.Options`](#ollamaoptions) |
 | `AGENTKIT_PROVIDER`, `AGENTKIT_MODEL`, `AGENTKIT_EFFORT`, `AGENTKIT_LIVE` | the examples and the live tests only | [Other variables](#other-variables) |
-| `CODEBOX_*` (`CODEBOX_DIR`, `CODEBOX_TOOLS`, `CODEBOX_READ_ONLY`, `CODEBOX_ALLOW`, `CODEBOX_PROTECT`, `CODEBOX_REMOTES`, `CODEBOX_GIT_TOKEN_FILE`, `CODEBOX_GIT_CA_FILE`, `CODEBOX_AUTHOR_NAME`, `CODEBOX_AUTHOR_EMAIL`, `CODEBOX_SCRIPT_TIMEOUT`, `CODEBOX_SCRIPT_MAX_CALLS`, `CODEBOX_INDEX_DIR`, `CODEBOX_REQUEST`, `CODEBOX_TIMEOUT`) | the `codebox` command only, one per flag; the command line wins (the library reads none) | [cli.md](cli.md#flags) |
+| `CODEBOX_*` (`CODEBOX_DIR`, `CODEBOX_TOOLS`, `CODEBOX_READ_ONLY`, `CODEBOX_ALLOW`, `CODEBOX_PROTECT`, `CODEBOX_REMOTES`, `CODEBOX_GIT_TOKEN_FILE`, `CODEBOX_GIT_CA_FILE`, `CODEBOX_AUTHOR_NAME`, `CODEBOX_AUTHOR_EMAIL`, `CODEBOX_SCRIPT_TIMEOUT`, `CODEBOX_SCRIPT_MAX_CALLS`, `CODEBOX_INDEX_DIR`, `CODEBOX_CLONE_URL`, `CODEBOX_REF`, `CODEBOX_REQUEST`, `CODEBOX_TIMEOUT`, `CODEBOX_LISTEN`, `CODEBOX_TOKEN_FILE`) | the `codebox` command only, one per flag; the command line wins (the library reads none) | [cli.md](cli.md#flags) |
+| `CODEBOX_TOKEN` | `codebox serve` only: the bearer token its clients must present, when `--token-file` is absent; set to the empty string it is refused | [cli.md](cli.md#codebox-serve) |
 | `AGENTKIT_BASH_DIFF` | opt-in tests only | [development.md](development.md#tests) |
 
 ## `agentkit.Config`
@@ -1175,6 +1176,33 @@ an `Endpoint` that `ServeLoopback` did not return. A `ctx` that is already done
 returns `nil, ctx.Err()` and listens on nothing. Two calls on one `Server` give
 independent endpoints.
 
+**`ServeListen(ctx, opts)`** serves the same Streamable HTTP on `opts.Addr`,
+for a client that is not on this machine (a harness that reaches a container
+through its platform's ingress, which terminates TLS), and returns an
+`Endpoint` whose URL is `http://<the listener's address>/mcp` and whose `Token`
+is `opts.Token`. A request is refused before the SDK sees it, in this order:
+without the token, when one is set, 401 before its body is read; a path other
+than `/mcp`, 404; a request with no `Mcp-Session-Id` header while a session is
+open or opening, 409 with the body `a session is already open`; a body over
+16 MiB, 413; a body `wire.Guard` refuses, 400. One session at a time: a session
+opens when the SDK answers a request without a session id with one, and holds
+the endpoint until its client deletes it, it receives no request for
+`IdleTimeout`, or the endpoint stops, which closes the session still open. The
+endpoint advertises only the protocol versions before 2026-07-28, which has no
+sessions, so a client that opens with `server/discover` falls back to
+`initialize`. It stops as `ServeLoopback`'s does. A `ctx` that is already done
+returns `nil, ctx.Err()`; a listen that fails returns an error beginning
+`mcpserve: listening on <Addr>: `. `ClaudeConfig` and `PiConfig` are made for a
+loopback endpoint: the address `ServeListen` listens on is seldom the one its
+clients dial.
+
+| `ListenOptions` field | Meaning |
+|---|---|
+| `Addr` | `host:port` to listen on. Empty means `:8080`. |
+| `Token` | The bearer token every request must carry, compared in constant time. Empty serves every request without an `Authorization` check. |
+| `IdleTimeout` | Closes a session that receives no request for that long, freeing the endpoint for the next one. Zero means 30 minutes. |
+| `OnSession` | Called with a `SessionEvent{ID, Open}` when a session opens and when it ends, once each per session, and before `Close` returns for a session the stop closed. It is called on a request's path, so it must not block for long. Nil is not called. |
+
 **`ServeStdio(ctx)`** serves one session on `os.Stdin` and `os.Stdout`, as
 newline-delimited JSON through `mcp.NewPipeTransport` under `wire.Defaults()`;
 a frame that breaks those limits ends the session and never reaches the runner.
@@ -1201,8 +1229,9 @@ endpoint's fields as they are when it is called.
 (`tool`, `ok`, `duration`, and `error`, the runner's error code, when the call
 failed; a code that is not a short identifier is logged as `other`); a Warn
 record `request refused` for each refused HTTP request (`peer` and a `reason`:
-`missing or wrong token`, `body over the size limit`, `body rejected: <wire
-rule>` or `body unreadable`); a Warn record `stdio session ended with an error`
+`missing or wrong token`, `path not served`, `a session is already open`,
+`body over the size limit`, `body rejected: <wire rule>` or `body
+unreadable`); a Warn record `stdio session ended with an error`
 (`reason`: `frame rejected: <wire rule>` or `session error`); and a Warn record
 `http server error` for what `net/http` reports about its own failures. No
 record carries the token, the `Authorization` header, a call's arguments, a

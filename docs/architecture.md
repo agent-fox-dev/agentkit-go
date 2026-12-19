@@ -215,9 +215,9 @@ What follows from it:
 | `internal/testkit` | Test doubles over `core`: the scripted provider and tools. |
 | `internal/toolconformance` | Tests only: the conformance case table of the built-in tools, run against `tools.For`. |
 | `internal/providerconformance` | Tests only: the opt-in live tests of the three providers (below). Its only non-test file is `doc.go`. |
-| `mcpserve` | The MCP server (nested module): one MCP tool per tool of a `runner.Runner`, every call through `Runner.Call`, served on stdio (`ServeStdio`) or on loopback HTTP behind a bearer token (`ServeLoopback`). |
+| `mcpserve` | The MCP server (nested module): one MCP tool per tool of a `runner.Runner`, every call through `Runner.Call`, served on stdio (`ServeStdio`), on loopback HTTP behind a bearer token (`ServeLoopback`), or on an address with an optional token, one session at a time (`ServeListen`). |
 | `gittools` | The git tools (nested module): `New` opens a checkout with go-git and `Repo.Tools()` returns sixteen tools that read, change, and fetch and push it, within the remotes and protected branches the embedder chose. |
-| `cmd/codebox` | The `codebox` command (nested module): one directory, a git repository, served through `code_mode` alone as an MCP session (`mcp`), as one call from a request file (`call`) or as a listing (`tools`). |
+| `cmd/codebox` | The `codebox` command (nested module): one directory, a git repository, served through `code_mode` alone as an MCP session on stdio (`mcp`) or over HTTP (`serve`), as one call from a request file (`call`) or as a listing (`tools`); it can clone the repository at start-up and writes an audit record on stderr. |
 
 ## The embedder's path
 
@@ -530,10 +530,14 @@ transport    ServeStdio: newline-delimited JSON on the process's stdin and
              frame to wire.Defaults() before the SDK decodes it.
              ServeLoopback: Streamable HTTP on 127.0.0.1, on a port the system
              chooses
+             ServeListen: Streamable HTTP on an address, one session at a
+             time, a session idle for IdleTimeout closed by the SDK
 bearer       HTTP only, before anything else: Authorization: Bearer <token>,
-             compared in constant time, else 401 and the body is never read;
-             then the path (only /mcp), then the body, bounded (413) and
-             checked by wire.Guard (400), and only then the SDK's handler
+             compared in constant time, else 401 and the body is never read
+             (ServeListen without a token skips it); then the path (only
+             /mcp); for ServeListen, a request without a session id while a
+             session is open or opening is 409; then the body, bounded (413)
+             and checked by wire.Guard (400), and only then the SDK's handler
 tools/list   answered from the tools registered by mcpserve.New: Runner.Tools()
              read once, one MCP tool for each, under the tool's name,
              description and json.Marshal of its input schema
@@ -564,8 +568,13 @@ wiring, the command line and its guard
 
 ```
 flags               each from the command line, else CODEBOX_<NAME>; --dir checked
-                    first (workspace.Open accepts a root that does not exist), then
-                    every value, the token and CA files, and call's request
+                    first (workspace.Open accepts a root that does not exist; with
+                    --clone-url it may be missing), then every value, the clone URL
+                    and --ref, the token and CA files, serve's token, and call's
+                    request
+--clone-url         a --dir that already holds a clone of it is served as it is;
+                    else one holding anything but lost+found is refused, and the
+                    git tools and the tools are named over an empty directory
 gittools.New        the git tools over the served directory, with --remotes,
                     --protect, the token, the CA, the author, and a forwarding
                     index; a remote it cannot serve is refused
@@ -573,16 +582,22 @@ tools.For           the built-in tools by name; the shell tools only with --allo
 --tools/--read-only choose by name from them, code_search and the git tools,
                     before anything is created
 --index-dir         outside the served directory, created and probed; or none
+clone               only now: list the remote, clone every branch and tag, check
+                    out --ref, write origin/HEAD; then gittools.New over the clone
+                    and the workspace over it
 codesearch.New      the index (none where zoekt does not run), stored under the
                     index directory, else in a temporary directory; the git
                     tools' forwarding index is pointed at it
 tools.For           the built-in tools with that index; the shell tools get
                     tools.ReducedEnv of the process environment, without CODEBOX_
 codemode.New        code_mode over exactly the chosen tools, with the script limits
-agentkit.NewRunner  code_mode alone, behind codebox's guard
+agentkit.NewRunner  code_mode alone, behind codebox's guard, its Events, After
+                    and the guard feeding the audit
+audit               codebox start, then per mode:
   tools             code_mode's definition as JSON
   call              one Runner.Call, its result and the text a session serves
-  mcp               mcpserve.New(runner).ServeStdio
+  mcp               mcpserve.New(runner).ServeStdio, framed by session open/close
+  serve             mcpserve.New(runner).ServeListen, sessions from OnSession
 ```
 
 Every command builds what it serves through one function, so `tools`, `call`
@@ -592,8 +607,19 @@ runner's, so it sees every call a script makes: a shell call goes to
 as given or resolved, is blocked. What the git tools would leave an operator
 to guess (a directory that is not a repository, a missing author, which
 branch is protected) is said on stderr after the last refusal could happen.
-`call` runs one call per process under `--timeout`, and `mcp` and `call` turn
-SIGINT and SIGTERM into exits 130 and 143. The index is closed when the
+`call` runs one call per process under `--timeout`, and `mcp`, `call` and
+`serve` turn SIGINT and SIGTERM into exits 130 and 143.
+
+The audit is one `slog.NewJSONHandler` on stderr, beside the plain start-up
+lines: a `tool call` record per `core.ToolExecutionEndEvent` the runner emits
+(so a script's nested calls and the calls refused before their handler are
+recorded too), its error code stored by tool-use id by the `After` hook and
+the guard before the end event; a `ref change` record per
+`gittools.Options.OnRefChange`, which comes before the record of the call
+that made it; and `mcpserve`'s `Logger`, the same handler passing only WARN
+and above, so a refused HTTP request is recorded and `mcpserve`'s own record
+of each call is not. Records hold names, ids, codes and SHAs, never what a
+call read, wrote or ran. The index is closed when the
 command ends: a temporary one is removed with its directory, a stored one
 stays for the next process, which loads and revalidates it instead of
 building ([the stored index](codesearch.md#the-stored-index)). The command

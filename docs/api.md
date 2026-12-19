@@ -62,7 +62,7 @@ Each is its own Go module, imported only when needed.
 
 | Module | Purpose |
 |---|---|
-| `…/mcpserve` | Serves a `runner.Runner`'s tools over MCP: `mcpserve.New`, `Server.ServeStdio`, `Server.ServeLoopback`. |
+| `…/mcpserve` | Serves a `runner.Runner`'s tools over MCP: `mcpserve.New`, `Server.ServeStdio`, `Server.ServeLoopback`, `Server.ServeListen`. |
 | `…/codesearch` | Indexed code search on zoekt: `codesearch.New`, added to the tools with `tools.Options{Index: idx}`. |
 | `…/gittools` | Git over one repository on go-git: `gittools.New`, whose `Repo.Tools()` a runner registers. |
 
@@ -190,6 +190,9 @@ package, and so links no model provider's SDK.
 | `mcpserve.Options` | `Name`, `Version`, `Instructions`, `Logger *slog.Logger` |
 | `Server.ServeStdio` | `ServeStdio(ctx) error`: one session on stdin and stdout |
 | `Server.ServeLoopback` | `ServeLoopback(ctx) (*Endpoint, error)`: Streamable HTTP on `127.0.0.1` with a fresh bearer token |
+| `Server.ServeListen` | `ServeListen(ctx, opts ListenOptions) (*Endpoint, error)`: Streamable HTTP on an address, with an optional bearer token, one session at a time |
+| `mcpserve.ListenOptions` | `Addr` (`:8080`), `Token` (none), `IdleTimeout` (30 minutes), `OnSession func(SessionEvent)` |
+| `mcpserve.SessionEvent` | `ID` (the `Mcp-Session-Id`), `Open` |
 | `mcpserve.Endpoint` | `URL`, `Token`; `Close`, `ClaudeConfig(name)`, `PiConfig(name)` |
 
 ### Git tools

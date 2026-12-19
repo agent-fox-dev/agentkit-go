@@ -148,9 +148,12 @@ made on purpose and named in its pull request.
   [`.specs/steering.md`](../.specs/steering.md).
 - `internal/testutil` holds the helpers many packages' tests share: file trees,
   a git environment that ignores the machine's configuration, polling with a
-  deadline, JSON and golden files, the repository root, and `go run` with a
-  controlled environment. It imports only the standard library, so the nested modules'
-  tests use it too. `internal/testkit` holds the scripted provider and tool
+  deadline, JSON and golden files, the repository root, `go run` with a
+  controlled environment, and `GitServer`: a bare repository served over
+  HTTPS by `git http-backend`, pushes included, behind a token and a CA it
+  makes for `127.0.0.1`, which skips the test when `git` is not on PATH. It
+  imports only the standard library, so the nested modules' tests use it
+  too. `internal/testkit` holds the scripted provider and tool
   doubles over `core`.
 - `provider/faux` scripts a model offline; the root tests and the examples run
   against it.

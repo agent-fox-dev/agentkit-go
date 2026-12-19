@@ -52,9 +52,12 @@ which adds no module: it requires only the root module and
 the MCP Go SDK directly, the SDK at the version the root requires, and its
 graph holds nothing the root module's lacks. It covers the nested
 `cmd/codebox` module too, which adds no third-party module of its own: it
-requires the root, codesearch, mcpserve and gittools modules directly, and
+requires the root, codesearch, mcpserve and gittools modules directly,
 `github.com/go-git/go-git/v5` v5.19.3, the version gittools requires, which
-only its tests import, to build their repository fixtures. The
+it imports to clone the repository at start-up and its tests to build their
+repository fixtures, and `github.com/modelcontextprotocol/go-sdk` at the
+version mcpserve requires, which only its tests import, as the HTTP client
+of `codebox serve`. The
 `codesearch` module is separate and not covered: its zoekt graph stays out of
 the root module's, and `cmd/codebox` carries it as codesearch does, and the
 gittools graph likewise.
