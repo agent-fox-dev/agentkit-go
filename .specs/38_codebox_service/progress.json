@@ -3,7 +3,7 @@
   "spec_id": "38",
   "spec_name": "codebox_service",
   "schema_version": 3,
-  "updated_at": "2026-12-19T07:41:25Z",
+  "updated_at": "2026-12-19T07:50:07Z",
   "activation": {
     "profile": "full",
     "intent_hash": "b948216798dbcdd4fd59cc87848967d200262c30723b24ad5fc446f027aa6a5e",
@@ -407,7 +407,187 @@
     },
     {
       "id": 2,
-      "state": "pending"
+      "state": "done",
+      "evidence": [
+        {
+          "covers": "REQ-2.1",
+          "tests": [
+            {
+              "test": "./cmd/codebox:TestServeServesOneSessionAfterAnother",
+              "failed": {
+                "at": "2026-12-19T07:47:55Z",
+                "tree": "7cf636e0b92cf4f7eef27914be2d40873fe14567",
+                "commit": "bb8999743803bbd5ba5d9a1ede146f96ab1843b6",
+                "patch": "d59766ac066bdc2572afc547ade297f2a2086eaf4ccd25fdb939ca93938d0bf5"
+              },
+              "passed": {
+                "at": "2026-12-19T07:49:58Z",
+                "tree": "f3ffe39ef1dbf16b7c796f1d56aab813e3e77433"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "cmd/codebox/serve_test.go",
+              "red": "2c247326930fa125c14b0a8012c0a5e7843e26e33ba59bfc3e3f32c6715cfc26"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-2.2",
+          "tests": [
+            {
+              "test": "./cmd/codebox:TestServeTakesItsTokenFromTheFileThenTheVariable",
+              "failed": {
+                "at": "2026-12-19T07:47:55Z",
+                "tree": "7cf636e0b92cf4f7eef27914be2d40873fe14567",
+                "commit": "bb8999743803bbd5ba5d9a1ede146f96ab1843b6",
+                "patch": "d59766ac066bdc2572afc547ade297f2a2086eaf4ccd25fdb939ca93938d0bf5"
+              },
+              "passed": {
+                "at": "2026-12-19T07:49:58Z",
+                "tree": "f3ffe39ef1dbf16b7c796f1d56aab813e3e77433"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "cmd/codebox/serve_test.go",
+              "red": "2c247326930fa125c14b0a8012c0a5e7843e26e33ba59bfc3e3f32c6715cfc26"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-2.3",
+          "tests": [
+            {
+              "test": "./cmd/codebox:TestServeRefusesAnUnusableToken",
+              "failed": {
+                "at": "2026-12-19T07:47:55Z",
+                "tree": "7cf636e0b92cf4f7eef27914be2d40873fe14567",
+                "commit": "bb8999743803bbd5ba5d9a1ede146f96ab1843b6",
+                "patch": "d59766ac066bdc2572afc547ade297f2a2086eaf4ccd25fdb939ca93938d0bf5"
+              },
+              "passed": {
+                "at": "2026-12-19T07:49:58Z",
+                "tree": "f3ffe39ef1dbf16b7c796f1d56aab813e3e77433"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "cmd/codebox/serve_test.go",
+              "red": "2c247326930fa125c14b0a8012c0a5e7843e26e33ba59bfc3e3f32c6715cfc26"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-2.4",
+          "tests": [
+            {
+              "test": "./cmd/codebox:TestServeFailsOnAnAddressItCannotUse",
+              "failed": {
+                "at": "2026-12-19T07:47:55Z",
+                "tree": "7cf636e0b92cf4f7eef27914be2d40873fe14567",
+                "commit": "bb8999743803bbd5ba5d9a1ede146f96ab1843b6",
+                "patch": "d59766ac066bdc2572afc547ade297f2a2086eaf4ccd25fdb939ca93938d0bf5"
+              },
+              "passed": {
+                "at": "2026-12-19T07:49:58Z",
+                "tree": "f3ffe39ef1dbf16b7c796f1d56aab813e3e77433"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "cmd/codebox/serve_test.go",
+              "red": "2c247326930fa125c14b0a8012c0a5e7843e26e33ba59bfc3e3f32c6715cfc26"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-2.5",
+          "tests": [
+            {
+              "test": "./cmd/codebox:TestServeEndsOnASignal",
+              "failed": {
+                "at": "2026-12-19T07:47:55Z",
+                "tree": "7cf636e0b92cf4f7eef27914be2d40873fe14567",
+                "commit": "bb8999743803bbd5ba5d9a1ede146f96ab1843b6",
+                "patch": "d59766ac066bdc2572afc547ade297f2a2086eaf4ccd25fdb939ca93938d0bf5"
+              },
+              "passed": {
+                "at": "2026-12-19T07:49:58Z",
+                "tree": "f3ffe39ef1dbf16b7c796f1d56aab813e3e77433"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "cmd/codebox/serve_test.go",
+              "red": "2c247326930fa125c14b0a8012c0a5e7843e26e33ba59bfc3e3f32c6715cfc26"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-2.6",
+          "tests": [
+            {
+              "test": "./cmd/codebox:TestServeListensOnTheDefaultAddress",
+              "failed": {
+                "at": "2026-12-19T07:47:55Z",
+                "tree": "7cf636e0b92cf4f7eef27914be2d40873fe14567",
+                "commit": "bb8999743803bbd5ba5d9a1ede146f96ab1843b6",
+                "patch": "d59766ac066bdc2572afc547ade297f2a2086eaf4ccd25fdb939ca93938d0bf5"
+              },
+              "passed": {
+                "at": "2026-12-19T07:49:58Z",
+                "tree": "f3ffe39ef1dbf16b7c796f1d56aab813e3e77433"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "cmd/codebox/serve_test.go",
+              "red": "2c247326930fa125c14b0a8012c0a5e7843e26e33ba59bfc3e3f32c6715cfc26"
+            }
+          ]
+        }
+      ],
+      "touched": [
+        {
+          "path": "cmd/codebox/config.go",
+          "sha256": "d1bad60fbc26779f3a4fd95a796385e8b1830d3048d632e13249e7c30b182bec"
+        },
+        {
+          "path": "cmd/codebox/helpers_test.go",
+          "sha256": "740976b27d853e0f2d39ec10309930537191d4dd9a52d48fc51c16f8a0113cbc"
+        },
+        {
+          "path": "cmd/codebox/main.go",
+          "sha256": "4dffb4ee09f99940184c08e6336155cbbface99352b4a589ee8267855b22ed39"
+        },
+        {
+          "path": "cmd/codebox/serve.go",
+          "sha256": "e505127ee19bd76c5272009d0dcc4603056ca51c5c4d1910e26397a795875eab"
+        },
+        {
+          "path": "cmd/codebox/serve_test.go",
+          "sha256": "2c247326930fa125c14b0a8012c0a5e7843e26e33ba59bfc3e3f32c6715cfc26"
+        },
+        {
+          "path": "docs/cli.md",
+          "sha256": "8483f8d5974e2a9834ac1fac99d1c07f5902280596aebe250b57d97f32b948fa"
+        },
+        {
+          "path": "docs/configuration.md",
+          "sha256": "4305b4e07f5c69f3256051adedbb233ce9f6750d3300621c128ce314f6d241a3"
+        },
+        {
+          "path": "docs/guide.md",
+          "sha256": "c8087efa2b60815f8ce4766baf1d70186773a59576a2a6fde7d765b0a4dbeb09"
+        }
+      ]
     },
     {
       "id": 3,

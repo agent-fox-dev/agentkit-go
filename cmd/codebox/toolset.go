@@ -43,6 +43,10 @@ type settings struct {
 	// request and timeout are call's.
 	request request
 	timeout time.Duration
+	// listen and serveToken are serve's: the address to listen on, and the
+	// bearer token its clients must present, "" for none.
+	listen     string
+	serveToken string
 }
 
 // refuse is the one-line refusal of a flag's value.

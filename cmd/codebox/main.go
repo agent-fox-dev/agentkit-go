@@ -4,6 +4,7 @@
 // the shell only when --allow names the programs it may run.
 //
 //	codebox mcp   [flags]   one MCP session on stdin and stdout
+//	codebox serve [flags]   MCP sessions over Streamable HTTP, one at a time
 //	codebox call  [flags]   one call read from a request file
 //	codebox tools [flags]   the served tool definition as JSON
 //	codebox --version
@@ -35,6 +36,7 @@ const usage = `usage: codebox <command> [flags]
 
 commands:
   mcp     serve one MCP session on stdin and stdout
+  serve   serve MCP sessions over Streamable HTTP
   call    make one call read from --request <file>
   tools   print the served tool definition, code_mode's, as a JSON array
 
@@ -61,6 +63,11 @@ flags of every command, each also read from CODEBOX_<NAME> (CODEBOX_ALLOW for
 flags of call:
   --request <file>       the request file: {"name": string, "input": object}
   --timeout <duration>   the bound on the call (default 10m)
+
+flags of serve:
+  --listen <host:port>   the address to serve /mcp on (default :8080)
+  --token-file <path>    the bearer token every request must carry
+                         (default: CODEBOX_TOKEN, else no token)
 `
 
 // errUsage is a command line the command cannot read; it prints the usage and
@@ -84,6 +91,8 @@ func runMain(args []string, stdout, stderr io.Writer) int {
 		return runCall(args[1:], stdout, stderr)
 	case "mcp":
 		return runMCP(args[1:], stdout, stderr)
+	case "serve":
+		return runServe(args[1:], stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "codebox: unknown command %q\n\n%s", args[0], usage)
 		return 2
