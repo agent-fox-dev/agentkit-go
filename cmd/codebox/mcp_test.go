@@ -30,7 +30,7 @@ type session struct {
 	stderr *bytes.Buffer
 }
 
-// startSession starts `agentkit-tools mcp` with args and connects to it.
+// startSession starts `codebox mcp` with args and connects to it.
 func startSession(t *testing.T, args ...string) *session {
 	t.Helper()
 	cmd := exec.Command(binary(t), append([]string{"mcp"}, args...)...)
@@ -49,7 +49,7 @@ func startSession(t *testing.T, args ...string) *session {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = cmd.Process.Kill() })
-	s.conn, err = agentmcp.Connect(context.Background(), agentmcp.ServerConfig{Name: "agentkit-tools", Timeout: time.Minute},
+	s.conn, err = agentmcp.Connect(context.Background(), agentmcp.ServerConfig{Name: "codebox", Timeout: time.Minute},
 		agentmcp.NewPipeTransport(stdout, stdin, wire.Defaults()), agentmcp.ConnectionOptions{})
 	if err != nil {
 		t.Fatalf("connecting: %v; stderr %s", err, s.stderr)
@@ -158,11 +158,11 @@ func TestAFrameThatBreaksTheWireLimitsEndsTheSessionWithoutQuotingIt(t *testing.
 	}
 	var own []string
 	for _, l := range lines(stderr.String()) {
-		if strings.HasPrefix(l, "agentkit-tools:") {
+		if strings.HasPrefix(l, "codebox:") {
 			own = append(own, l)
 		}
 	}
-	if len(own) != 1 || !strings.HasPrefix(own[0], "agentkit-tools: mcp session ended: frame rejected: ") {
+	if len(own) != 1 || !strings.HasPrefix(own[0], "codebox: mcp session ended: frame rejected: ") {
 		t.Fatalf("the command's stderr lines = %q", own)
 	}
 	if strings.Contains(stderr.String(), "secret_marker") {
@@ -175,15 +175,16 @@ func TestASignalEndsTheCommandWithItsStatus(t *testing.T) {
 		t.Skip("POSIX signals")
 	}
 	dir := sampleTree(t)
-	req := writeRequest(t, `{"name":"execute","input":{"command":"sleep 60","timeout_s":120}}`)
+	sleep := `run_command(argv=["sleep", "30"])`
+	req := scriptRequest(t, sleep)
 	for _, c := range []struct {
 		sig  os.Signal
 		code int
 	}{{syscall.SIGINT, 130}, {syscall.SIGTERM, 143}} {
 		t.Run("mcp/"+c.sig.String(), func(t *testing.T) {
-			s := startSession(t, "--dir", dir)
+			s := startSession(t, "--dir", dir, "--allow", "sleep")
 			go func() {
-				_, _ = s.conn.Call(context.Background(), "execute", map[string]any{"command": "sleep 60", "timeout_s": 120})
+				_, _ = s.conn.Call(context.Background(), "code_mode", map[string]any{"script": sleep})
 			}()
 			time.Sleep(1500 * time.Millisecond) // the call has started its sleep
 			if err := s.cmd.Process.Signal(c.sig); err != nil {
@@ -204,7 +205,7 @@ func TestASignalEndsTheCommandWithItsStatus(t *testing.T) {
 			}
 		})
 		t.Run("call/"+c.sig.String(), func(t *testing.T) {
-			p := start(t, testEnv(), "call", "--dir", dir, "--request", req)
+			p := start(t, testEnv(), "call", "--dir", dir, "--allow", "sleep", "--request", req)
 			time.Sleep(1500 * time.Millisecond) // the call has started its sleep
 			if err := p.cmd.Process.Signal(c.sig); err != nil {
 				t.Fatal(err)

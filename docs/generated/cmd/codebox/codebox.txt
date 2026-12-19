@@ -1,0 +1,12 @@
+Command codebox serves one directory, a git repository, to a model through code
+mode: AgentKit's tools, code_search and code_mode, to a harness or a relay that
+runs beside it.
+
+    codebox mcp   [flags]   one MCP session on stdin and stdout
+    codebox call  [flags]   one call read from a request file
+    codebox tools [flags]   the served tool definitions as JSON
+    codebox --version
+
+Every flag also takes its value from the variable CODEBOX_ and its name
+upper-cased, - as _ (CODEBOX_INDEX_DIR for --index-dir); a flag on the command
+line wins. It serves tools; it never calls a model. See docs/cli.md.

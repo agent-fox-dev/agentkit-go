@@ -1,6 +1,6 @@
-// Command toolserver shows agentkit-tools, the command that serves AgentKit's
-// tools, code_search and code_mode for one directory, as another harness or
-// a relay uses it:
+// Command toolserver shows codebox, the command that serves AgentKit's tools,
+// code_search and code_mode for one directory, as another harness or a relay
+// uses it:
 //
 //	cd examples/toolserver && go run .
 //
@@ -38,7 +38,7 @@ func main() {
 }
 
 func run(out io.Writer) error {
-	tmp, err := os.MkdirTemp("", "agentkit-toolserver-example-")
+	tmp, err := os.MkdirTemp("", "codeboxerver-example-")
 	if err != nil {
 		return err
 	}
@@ -46,12 +46,12 @@ func run(out io.Writer) error {
 
 	// The command is a tool of this module (the `tool` line of go.mod), so
 	// the go command builds it at the version this module requires.
-	bin := filepath.Join(tmp, "agentkit-tools")
+	bin := filepath.Join(tmp, "codebox")
 	if runtime.GOOS == "windows" {
 		bin += ".exe"
 	}
-	if b, err := exec.Command("go", "build", "-o", bin, "github.com/agent-fox-dev/agentkit-go/cmd/agentkit-tools").CombinedOutput(); err != nil {
-		return fmt.Errorf("building agentkit-tools: %v\n%s", err, b)
+	if b, err := exec.Command("go", "build", "-o", bin, "github.com/agent-fox-dev/agentkit-go/cmd/codebox").CombinedOutput(); err != nil {
+		return fmt.Errorf("building codebox: %v\n%s", err, b)
 	}
 	dir := filepath.Join(tmp, "sample")
 	for name, body := range sample {
@@ -68,7 +68,7 @@ func run(out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "agentkit-tools serves %d tools: %s\n", len(names), strings.Join(names, ", "))
+	fmt.Fprintf(out, "codebox serves %s\n", strings.Join(names, ", "))
 	search := slices.Contains(names, "code_search")
 	if !search {
 		fmt.Fprintln(out, "code_search is not served on this platform; the searches are left out")
@@ -109,11 +109,11 @@ result = len(files)`
 	return nil
 }
 
-// listTools runs `agentkit-tools tools` and returns the names it lists.
+// listTools runs `codebox tools` and returns the names it lists.
 func listTools(bin, dir string) ([]string, error) {
 	b, err := exec.Command(bin, "tools", "--dir", dir).Output()
 	if err != nil {
-		return nil, fmt.Errorf("agentkit-tools tools: %v", err)
+		return nil, fmt.Errorf("codebox tools: %v", err)
 	}
 	var defs []struct {
 		Name string `json:"name"`
@@ -128,7 +128,7 @@ func listTools(bin, dir string) ([]string, error) {
 	return names, nil
 }
 
-// session starts `agentkit-tools mcp`, connects AgentKit's MCP client to its
+// session starts `codebox mcp`, connects AgentKit's MCP client to its
 // stdin and stdout, searches, edits a file and searches again, then closes
 // the session and waits for the command to exit.
 func session(out io.Writer, bin, dir string, search bool) error {
@@ -151,11 +151,11 @@ func session(out io.Writer, bin, dir string, search bool) error {
 	go func() { _, _ = io.Copy(io.Discard, bufio.NewReader(stderr)) }() // the command's logs
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	conn, err := agentmcp.Connect(ctx, agentmcp.ServerConfig{Name: "agentkit-tools", Timeout: time.Minute},
+	conn, err := agentmcp.Connect(ctx, agentmcp.ServerConfig{Name: "codebox", Timeout: time.Minute},
 		agentmcp.NewPipeTransport(stdout, stdin, wire.Defaults()), agentmcp.ConnectionOptions{})
 	if err != nil {
 		_ = cmd.Process.Kill()
-		return fmt.Errorf("connecting to agentkit-tools mcp: %v", err)
+		return fmt.Errorf("connecting to codebox mcp: %v", err)
 	}
 	if search {
 		text, err := callText(ctx, conn, "code_search", map[string]any{"query": "needle"})
@@ -177,9 +177,9 @@ func session(out io.Writer, bin, dir string, search bool) error {
 	}
 	_ = conn.Close()
 	if err := cmd.Wait(); err != nil {
-		return fmt.Errorf("agentkit-tools mcp: %v", err)
+		return fmt.Errorf("codebox mcp: %v", err)
 	}
-	fmt.Fprintln(out, "session: closed; agentkit-tools exited 0")
+	fmt.Fprintln(out, "session: closed; codebox exited 0")
 	return nil
 }
 
@@ -201,7 +201,7 @@ func callText(ctx context.Context, conn *agentmcp.ServerConnection, name string,
 	return b.String(), nil
 }
 
-// result is what `agentkit-tools call` writes.
+// result is what `codebox call` writes.
 type result struct {
 	OK     bool   `json:"ok"`
 	Error  string `json:"error"`
@@ -209,9 +209,9 @@ type result struct {
 	Text   string `json:"text"`
 }
 
-// call writes req to a request file and runs `agentkit-tools call` on it.
+// call writes req to a request file and runs `codebox call` on it.
 func call(bin, dir string, req map[string]any) (result, error) {
-	f, err := os.CreateTemp("", "agentkit-toolserver-example-request-*.json")
+	f, err := os.CreateTemp("", "codeboxerver-example-request-*.json")
 	if err != nil {
 		return result{}, err
 	}
@@ -226,7 +226,7 @@ func call(bin, dir string, req map[string]any) (result, error) {
 	b, err := exec.Command(bin, "call", "--dir", dir, "--request", f.Name()).Output()
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {
-		return result{}, fmt.Errorf("agentkit-tools call: exit %d: %s", ee.ExitCode(), ee.Stderr)
+		return result{}, fmt.Errorf("codebox call: exit %d: %s", ee.ExitCode(), ee.Stderr)
 	}
 	if err != nil {
 		return result{}, err

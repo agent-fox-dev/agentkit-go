@@ -17,7 +17,7 @@ func TestTheProgramDrivesTheCommandInBothModes(t *testing.T) {
 	if res.Exit != 0 {
 		t.Fatalf("go run exited %d:\n%s\n%s", res.Exit, res.Stdout, res.Stderr)
 	}
-	wants := []string{"agentkit-tools serves 13 tools: read_file", "code_mode", "toolserver example completed successfully"}
+	wants := []string{"codebox serves read_file", "code_mode", "toolserver example completed successfully"}
 	if runtime.GOOS == "windows" {
 		wants = []string{"code_search is not served on this platform", "toolserver example completed successfully"}
 	} else {

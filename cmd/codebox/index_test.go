@@ -52,14 +52,15 @@ func TestTheIndexDirComesFromTheFlagThenTheVariable(t *testing.T) {
 	dir := sampleTree(t)
 	for _, c := range []struct {
 		name  string
-		flag  *string
-		env   bool
-		where string // "flag", "env"
+		flag  *string // "flag" names the flag's directory
+		env   string  // the variable that names the env directory
+		where string  // "flag", "env", or "" for a temporary index
 	}{
-		{"the flag alone, its directory missing", new("flag"), false, "flag"},
-		{"the variable alone", nil, true, "env"},
-		{"both: the flag wins", new("flag"), true, "flag"},
-		{"an empty flag and the variable", new(""), true, "env"},
+		{"the flag alone, its directory missing", new("flag"), "", "flag"},
+		{"the variable alone", nil, "CODEBOX_INDEX_DIR", "env"},
+		{"both: the flag wins", new("flag"), "CODEBOX_INDEX_DIR", "flag"},
+		{"an empty flag wins over the variable", new(""), "CODEBOX_INDEX_DIR", ""},
+		{"the old variable is not read", nil, "AGENTKIT_INDEX_DIR", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			base := t.TempDir()
@@ -73,22 +74,20 @@ func TestTheIndexDirComesFromTheFlagThenTheVariable(t *testing.T) {
 				args = append(args, "--index-dir", v)
 			}
 			env := testEnv()
-			if c.env {
-				env = testEnv("AGENTKIT_INDEX_DIR=" + envDir)
+			if c.env != "" {
+				env = testEnv(c.env + "=" + envDir)
 			}
 			res := runIn(t, "", env, args...)
 			if res.exit != 0 || !parseCall(t, res.stdout).OK {
 				t.Fatalf("exit %d, stdout %s, stderr %s", res.exit, res.stdout, res.stderr)
 			}
-			want, other := flagDir, envDir
-			if c.where == "env" {
-				want, other = envDir, flagDir
-			}
-			if len(manifests(want)) != 1 {
-				t.Errorf("no stored index under %s: %v", want, manifests(want))
-			}
-			if len(manifests(other)) != 0 {
-				t.Errorf("a stored index under %s", other)
+			for _, d := range []struct {
+				dir  string
+				want bool
+			}{{flagDir, c.where == "flag"}, {envDir, c.where == "env"}} {
+				if got := len(manifests(d.dir)) == 1; got != d.want {
+					t.Errorf("a stored index under %s: %v, want %v", d.dir, got, d.want)
+				}
 			}
 		})
 	}
@@ -121,7 +120,7 @@ func TestAnIndexDirInsideTheServedDirectoryIsRefused(t *testing.T) {
 	}{
 		{"the served directory", []string{"--index-dir", dir}, nil},
 		{"under it", []string{"--index-dir", filepath.Join(dir, ".index")}, nil},
-		{"the variable under it", nil, []string{"AGENTKIT_INDEX_DIR=" + filepath.Join(dir, "x")}},
+		{"the variable under it", nil, []string{"CODEBOX_INDEX_DIR=" + filepath.Join(dir, "x")}},
 		{"a link into it", []string{"--index-dir", filepath.Join(link, "y")}, nil},
 	} {
 		for _, sub := range [][]string{{"call", "--request", req}, {"tools"}, {"mcp"}} {

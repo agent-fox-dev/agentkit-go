@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -39,27 +38,27 @@ type request struct {
 // non-empty string name and an optional input, passed to the runner as it is.
 func readRequest(path string) (request, error) {
 	if path == "" {
-		return request{}, errors.New("agentkit-tools call: --request <file> is required")
+		return request{}, errors.New("codebox call: --request <file> is required")
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		return request{}, fmt.Errorf("agentkit-tools call: reading the request: %v", err)
+		return request{}, fmt.Errorf("codebox call: reading the request: %v", err)
 	}
 	defer f.Close()
 	b, err := io.ReadAll(io.LimitReader(f, maxRequestBytes+1))
 	if err != nil {
-		return request{}, fmt.Errorf("agentkit-tools call: reading the request: %v", err)
+		return request{}, fmt.Errorf("codebox call: reading the request: %v", err)
 	}
 	if len(b) > maxRequestBytes {
-		return request{}, fmt.Errorf("agentkit-tools call: the request %s is larger than 16 MiB", path)
+		return request{}, fmt.Errorf("codebox call: the request %s is larger than 16 MiB", path)
 	}
 	var obj map[string]json.RawMessage
 	if err := json.Unmarshal(b, &obj); err != nil || obj == nil {
-		return request{}, fmt.Errorf("agentkit-tools call: the request %s is not a JSON object", path)
+		return request{}, fmt.Errorf("codebox call: the request %s is not a JSON object", path)
 	}
 	var name string
 	if raw, ok := obj["name"]; !ok || json.Unmarshal(raw, &name) != nil || name == "" {
-		return request{}, fmt.Errorf("agentkit-tools call: the request %s has no non-empty string name", path)
+		return request{}, fmt.Errorf("codebox call: the request %s has no non-empty string name", path)
 	}
 	return request{name: name, input: obj["input"]}, nil
 }
@@ -83,30 +82,28 @@ func servedText(res core.ToolResult) string {
 	return strings.Join(parts, "\n")
 }
 
+// startup reads and checks a command's flags. A command line it cannot read
+// prints the usage; a refusal is one line. Either way the status is 2, and 0
+// when the command may go on.
+func startup(mode string, args []string, stderr io.Writer) (settings, int) {
+	c, err := readCommandLine(mode, args, stderr)
+	if err != nil {
+		return settings{}, 2
+	}
+	s, err := c.settings()
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return s, 2
+	}
+	return s, 0
+}
+
 // runCall makes one tool call and writes its result. The call ran when the
 // command exits 0, whether the tool succeeded or not.
 func runCall(args []string, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet("call", flag.ContinueOnError)
-	var s settings
-	s.register(fs)
-	reqPath := fs.String("request", "", "")
-	timeoutArg := fs.String("timeout", defaultTimeout.String(), "")
-	if parse(fs, args, stderr) != nil {
-		return 2
-	}
-	if err := s.checkDir(); err != nil {
-		fmt.Fprintln(stderr, err)
-		return 2
-	}
-	timeout, err := time.ParseDuration(*timeoutArg)
-	if err != nil || timeout <= 0 {
-		fmt.Fprintf(stderr, "agentkit-tools call: --timeout must be a positive duration such as 30s or 10m, not %q\n", *timeoutArg)
-		return 2
-	}
-	req, err := readRequest(*reqPath)
-	if err != nil {
-		fmt.Fprintln(stderr, err)
-		return 2
+	s, code := startup("call", args, stderr)
+	if code != 0 {
+		return code
 	}
 	srv, err := open(s, stderr)
 	if err != nil {
@@ -114,6 +111,7 @@ func runCall(args []string, stdout, stderr io.Writer) int {
 		return exitCode(err)
 	}
 	defer srv.close()
+	req, timeout := s.request, s.timeout
 
 	ctx, signalled, stop := withSignals(context.Background())
 	defer stop()
@@ -142,7 +140,7 @@ func runCall(args []string, stdout, stderr io.Writer) int {
 	}
 	b, err := json.Marshal(callOutput{ToolResult: res, Text: servedText(res)})
 	if err != nil {
-		fmt.Fprintf(stderr, "agentkit-tools call: the result: %v\n", err)
+		fmt.Fprintf(stderr, "codebox call: the result: %v\n", err)
 		return 1
 	}
 	fmt.Fprintf(stdout, "%s\n", b)

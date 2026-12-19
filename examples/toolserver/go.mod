@@ -13,7 +13,7 @@ require (
 	cloud.google.com/go/compute/metadata v0.9.0 // indirect
 	github.com/OpenRouterTeam/go-sdk v0.9.66 // indirect
 	github.com/RoaringBitmap/roaring/v2 v2.30.0 // indirect
-	github.com/agent-fox-dev/agentkit-go/cmd/agentkit-tools v0.0.0 // indirect
+	github.com/agent-fox-dev/agentkit-go/cmd/codebox v0.0.0 // indirect
 	github.com/agent-fox-dev/agentkit-go/codesearch v0.0.0 // indirect
 	github.com/agent-fox-dev/agentkit-go/mcpserve v0.0.0-00010101000000-000000000000 // indirect
 	github.com/anthropics/anthropic-sdk-go/v2 v2.17.0 // indirect
@@ -119,11 +119,11 @@ require (
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
 
-tool github.com/agent-fox-dev/agentkit-go/cmd/agentkit-tools
+tool github.com/agent-fox-dev/agentkit-go/cmd/codebox
 
 replace (
 	github.com/agent-fox-dev/agentkit-go => ../..
-	github.com/agent-fox-dev/agentkit-go/cmd/agentkit-tools => ../../cmd/agentkit-tools
+	github.com/agent-fox-dev/agentkit-go/cmd/codebox => ../../cmd/codebox
 	github.com/agent-fox-dev/agentkit-go/codesearch => ../../codesearch
 	github.com/agent-fox-dev/agentkit-go/mcpserve => ../../mcpserve
 )

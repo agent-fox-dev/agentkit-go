@@ -1,8 +1,9 @@
-// cmd/agentkit-tools is a SEPARATE MODULE: the agentkit-tools command serves
-// the built-in tools, code_search and code_mode for one directory. It needs the
-// codesearch module (zoekt) and the mcpserve module, whose graphs the root
-// module does not carry, so it is built from a nested module as they are.
-module github.com/agent-fox-dev/agentkit-go/cmd/agentkit-tools
+// cmd/codebox is a SEPARATE MODULE: the codebox command serves one git
+// repository to a model through code mode. It needs the codesearch module
+// (zoekt), the mcpserve module and the gittools module (go-git), whose graphs
+// the root module does not carry, so it is built from a nested module as they
+// are.
+module github.com/agent-fox-dev/agentkit-go/cmd/codebox
 
 go 1.27
 

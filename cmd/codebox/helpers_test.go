@@ -28,12 +28,12 @@ var (
 func binary(t testing.TB) string {
 	t.Helper()
 	buildOnce.Do(func() {
-		dir, err := os.MkdirTemp("", "agentkit-tools-test-")
+		dir, err := os.MkdirTemp("", "codebox-test-")
 		if err != nil {
 			buildErr = err
 			return
 		}
-		binPath = filepath.Join(dir, "agentkit-tools")
+		binPath = filepath.Join(dir, "codebox")
 		if runtime.GOOS == "windows" {
 			binPath += ".exe"
 		}
@@ -43,7 +43,7 @@ func binary(t testing.TB) string {
 		}
 	})
 	if buildErr != nil {
-		t.Fatalf("building agentkit-tools: %v", buildErr)
+		t.Fatalf("building codebox: %v", buildErr)
 	}
 	return binPath
 }
@@ -102,7 +102,7 @@ func runIn(t testing.TB, dir string, env []string, args ...string) result {
 	case errors.As(err, &ee):
 		res.exit = ee.ExitCode()
 	case err != nil:
-		t.Fatalf("running agentkit-tools %v: %v", args, err)
+		t.Fatalf("running codebox %v: %v", args, err)
 	}
 	return res
 }
@@ -120,6 +120,35 @@ func inProcess(args ...string) result {
 	return result{stdout: stdout.String(), stderr: stderr.String(), exit: code}
 }
 
+// scriptRequest writes a request file for a code_mode call of script and
+// returns its path.
+func scriptRequest(t *testing.T, script string) string {
+	t.Helper()
+	body, err := json.Marshal(map[string]any{"name": "code_mode", "input": map[string]string{"script": script}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return writeRequest(t, string(body))
+}
+
+// script runs `codebox call --dir dir` with a code_mode request holding
+// script, and the further args, and returns the result it wrote. The command
+// must exit 0.
+func script(t *testing.T, dir, script string, args ...string) callResult {
+	t.Helper()
+	return scriptIn(t, testEnv(), dir, script, args...)
+}
+
+// scriptIn is script with the environment env.
+func scriptIn(t *testing.T, env []string, dir, src string, args ...string) callResult {
+	t.Helper()
+	res := runIn(t, "", env, append([]string{"call", "--dir", dir, "--request", scriptRequest(t, src)}, args...)...)
+	if res.exit != 0 {
+		t.Fatalf("codebox call: exit %d, stderr %s", res.exit, res.stderr)
+	}
+	return parseCall(t, res.stdout)
+}
+
 // sampleTree is a small Go project with the word needle in a.go.
 func sampleTree(t testing.TB) string {
 	t.Helper()
@@ -132,7 +161,7 @@ func sampleTree(t testing.TB) string {
 	})
 }
 
-// listing is the parsed output of `agentkit-tools tools`.
+// listing is the parsed output of `codebox tools`.
 type listing []map[string]json.RawMessage
 
 // names are the tool names of l, in order.

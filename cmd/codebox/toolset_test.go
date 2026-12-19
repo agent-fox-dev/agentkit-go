@@ -103,22 +103,81 @@ func TestTheDirectoryIsServedWithThePackagesToolsInServingOrder(t *testing.T) {
 
 func TestADirectoryThatIsMissingOrAFileServesNothing(t *testing.T) {
 	dir := sampleTree(t)
-	req := filepath.Join(t.TempDir(), "req.json")
-	if err := os.WriteFile(req, []byte(`{"name":"read_file","input":{"path":"a.go"}}`), 0o644); err != nil {
-		t.Fatal(err)
+	tmp := t.TempDir()
+	file := func(name, body string) string {
+		p := filepath.Join(tmp, name)
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
 	}
-	for _, sub := range [][]string{{"mcp"}, {"call", "--request", req}, {"tools"}} {
-		for _, path := range []string{filepath.Join(dir, "missing"), filepath.Join(dir, "a.go")} {
-			t.Run(sub[0]+"/"+filepath.Base(path), func(t *testing.T) {
-				res := run(t, append(slices.Clone(sub), "--dir", path)...)
-				if res.exit != 2 || res.stdout != "" {
-					t.Fatalf("exit %d, stdout %q", res.exit, res.stdout)
+	blank := file("blank-token", "  \n")
+	notPEM := file("not.pem", "not pem")
+	keyOnly := file("key.pem", "-----BEGIN RSA PRIVATE KEY-----\nAAAA\n-----END RSA PRIVATE KEY-----\n")
+	missing, aFile := filepath.Join(dir, "missing"), filepath.Join(dir, "a.go")
+	noToken, noCA := filepath.Join(tmp, "no-token"), filepath.Join(tmp, "no-ca.pem")
+	inside, outside := filepath.Join(dir, "idx"), filepath.Join(tmp, "outside-idx")
+	req := scriptRequest(t, `write_file(path="marker.txt", content="x")`)
+	cases := []struct {
+		name string
+		args []string
+		env  []string
+		want []string // what the one line names
+	}{
+		{"--dir missing", []string{"--dir", missing}, nil, []string{missing}},
+		{"--dir a file", []string{"--dir", aFile}, nil, []string{aFile}},
+		{"CODEBOX_READ_ONLY=maybe", nil, []string{"CODEBOX_READ_ONLY=maybe"}, []string{"CODEBOX_READ_ONLY", "--read-only"}},
+		{"--script-timeout 0s", []string{"--script-timeout", "0s"}, nil, []string{"--script-timeout"}},
+		{"--script-timeout -1s", []string{"--script-timeout", "-1s"}, nil, []string{"--script-timeout"}},
+		{"--script-timeout soon", []string{"--script-timeout", "soon"}, nil, []string{"--script-timeout"}},
+		{"--script-max-calls 0", []string{"--script-max-calls", "0"}, nil, []string{"--script-max-calls"}},
+		{"--script-max-calls -5", []string{"--script-max-calls", "-5"}, nil, []string{"--script-max-calls"}},
+		{"--script-max-calls two", []string{"--script-max-calls", "two"}, nil, []string{"--script-max-calls"}},
+		{"--git-token-file missing", []string{"--git-token-file", noToken}, nil, []string{"--git-token-file", noToken}},
+		{"a blank token file", []string{"--git-token-file", blank}, nil, []string{"--git-token-file", blank}},
+		{"--git-ca-file missing", []string{"--git-ca-file", noCA}, nil, []string{"--git-ca-file", noCA}},
+		{"a CA file that is not PEM", []string{"--git-ca-file", notPEM}, nil, []string{"--git-ca-file", notPEM}},
+		{"a CA file with no certificate", []string{"--git-ca-file", keyOnly}, nil, []string{"--git-ca-file", keyOnly}},
+		{"--read-only=maybe", []string{"--read-only=maybe"}, nil, []string{"--read-only"}},
+		{"an index dir inside --dir", []string{"--index-dir", inside}, nil, []string{"--index-dir", inside}},
+	}
+	for i, c := range cases {
+		for _, sub := range [][]string{{"tools"}, {"mcp"}, {"call", "--request", req}} {
+			t.Run(c.name+"/"+sub[0], func(t *testing.T) {
+				args := slices.Clone(sub)
+				if !slices.Contains(c.args, "--dir") {
+					args = append(args, "--dir", dir)
 				}
-				if l := lines(res.stderr); len(l) != 1 || !strings.Contains(l[0], path) {
-					t.Fatalf("stderr = %q, want one line naming %s", res.stderr, path)
+				args = append(args, c.args...)
+				if i < len(cases)-1 {
+					args = append(args, "--index-dir", outside)
+				}
+				res := runIn(t, "", testEnv(c.env...), args...)
+				if res.exit != 2 || res.stdout != "" {
+					t.Fatalf("exit %d, stdout %q, stderr %q", res.exit, res.stdout, res.stderr)
+				}
+				l := lines(res.stderr)
+				if len(l) != 1 || !strings.HasPrefix(l[0], "codebox") {
+					t.Fatalf("stderr = %q, want one line beginning codebox", res.stderr)
+				}
+				for _, w := range c.want {
+					if !strings.Contains(l[0], w) {
+						t.Errorf("the line does not name %s: %s", w, l[0])
+					}
+				}
+				for _, p := range []string{inside, outside, filepath.Join(dir, "marker.txt")} {
+					if _, err := os.Stat(p); err == nil {
+						t.Fatalf("%s exists after a refusal", p)
+					}
 				}
 			})
 		}
+	}
+
+	secret := file("secret-token", "s3cret-token")
+	res := run(t, "tools", "--dir", dir, "--git-token-file", secret, "--git-ca-file", noCA)
+	if res.exit != 2 || strings.Contains(res.stderr, "s3cret-token") {
+		t.Fatalf("exit %d, stderr %q: want 2 and no token", res.exit, res.stderr)
 	}
 }
 
@@ -163,15 +222,18 @@ func TestVersionPrintsTheModuleVersion(t *testing.T) {
 	if res.exit != 0 || res.stdout != "(devel)\n" || res.stderr != "" {
 		t.Fatalf("--version: exit %d, stdout %q, stderr %q", res.exit, res.stdout, res.stderr)
 	}
+	const self = "github.com/agent-fox-dev/agentkit-go/cmd/codebox"
 	for _, c := range []struct {
 		bi   *debug.BuildInfo
 		want string
 	}{
 		{nil, "(devel)"},
-		{&debug.BuildInfo{Main: debug.Module{Path: selfPath, Version: "v1.2.3"}}, "v1.2.3"},
-		{&debug.BuildInfo{Main: debug.Module{Path: "example.test/x"}, Deps: []*debug.Module{{Path: selfPath, Version: "v0.4.0"}}}, "v0.4.0"},
-		{&debug.BuildInfo{Main: debug.Module{Path: "example.test/x"}, Deps: []*debug.Module{{Path: selfPath, Version: "v0.4.0", Replace: &debug.Module{Version: "v0.5.0"}}}}, "v0.5.0"},
-		{&debug.BuildInfo{Main: debug.Module{Path: selfPath}}, "(devel)"},
+		{&debug.BuildInfo{Main: debug.Module{Path: self, Version: "v1.2.3"}}, "v1.2.3"},
+		{&debug.BuildInfo{Main: debug.Module{Path: "example.test/x"}, Deps: []*debug.Module{{Path: self, Version: "v0.4.0"}}}, "v0.4.0"},
+		{&debug.BuildInfo{Main: debug.Module{Path: "example.test/x"}, Deps: []*debug.Module{{Path: self, Version: "v0.4.0", Replace: &debug.Module{Version: "v0.5.0"}}}}, "v0.5.0"},
+		{&debug.BuildInfo{Main: debug.Module{Path: self}}, "(devel)"},
+		// The command's old module path is not its own.
+		{&debug.BuildInfo{Main: debug.Module{Path: "github.com/agent-fox-dev/agentkit-go/cmd/agentkit-tools", Version: "v1.2.3"}}, "(devel)"},
 	} {
 		if got := versionFrom(c.bi); got != c.want {
 			t.Errorf("versionFrom = %q, want %q", got, c.want)
@@ -184,54 +246,25 @@ func TestAMisspelledCommandLinePrintsUsage(t *testing.T) {
 	if err := os.WriteFile(req, []byte(`{"name":"read_file"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	for _, args := range [][]string{{}, {"serve"}, {"tools", "--bogus"}, {"mcp", "--request", req}, {"tools", "--timeout", "1s"}} {
+	for _, args := range [][]string{
+		{},
+		{"serv"},
+		{"mcp", "--guard", "allow-all"},
+		{"tools", "--guard", "restricted"},
+		{"tools", "extra"},
+		{"call", "--nope"},
+		{"mcp", "--request", req},
+		{"tools", "--timeout", "1s"},
+	} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			res := run(t, args...)
 			if res.exit != 2 || res.stdout != "" {
 				t.Fatalf("exit %d, stdout %q", res.exit, res.stdout)
 			}
-			for _, w := range []string{"mcp", "call", "tools"} {
-				if !strings.Contains(res.stderr, w) {
-					t.Errorf("usage does not name %s:\n%s", w, res.stderr)
-				}
+			if !strings.Contains(res.stderr, "usage: codebox <command> [flags]") {
+				t.Errorf("stderr holds no usage:\n%s", res.stderr)
 			}
 		})
-	}
-}
-
-func TestTheGuardFlagChoosesHowTheShellIsAuthorized(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("needs a POSIX shell")
-	}
-	dir := sampleTree(t)
-	req := writeRequest(t, `{"name":"execute","input":{"command":"echo hi"}}`)
-	for _, c := range []struct {
-		flags []string
-		ok    bool
-	}{{nil, true}, {[]string{"--guard", "allow-all"}, true}, {[]string{"--guard", "restricted"}, false}} {
-		t.Run(strings.Join(append([]string{"guard"}, c.flags...), " "), func(t *testing.T) {
-			res := run(t, append([]string{"call", "--dir", dir, "--request", req}, c.flags...)...)
-			if res.exit != 0 {
-				t.Fatalf("exit %d, stderr %s", res.exit, res.stderr)
-			}
-			got := parseCall(t, res.stdout)
-			if c.ok && (!got.OK || !strings.Contains(got.Text, "hi")) {
-				t.Fatalf("echo hi: ok %v, error %q, text %q", got.OK, got.Error, got.Text)
-			}
-			if !c.ok && (got.OK || got.Error != "blocked_by_policy") {
-				t.Fatalf("echo hi: ok %v, error %q; want blocked_by_policy", got.OK, got.Error)
-			}
-		})
-	}
-}
-
-func TestAnUnknownGuardIsRefused(t *testing.T) {
-	res := run(t, "tools", "--dir", sampleTree(t), "--guard", "none")
-	if res.exit != 2 || res.stdout != "" {
-		t.Fatalf("exit %d, stdout %q", res.exit, res.stdout)
-	}
-	if l := lines(res.stderr); len(l) != 1 || !strings.Contains(l[0], "allow-all") || !strings.Contains(l[0], "restricted") {
-		t.Fatalf("stderr = %q, want one line naming allow-all and restricted", res.stderr)
 	}
 }
 
