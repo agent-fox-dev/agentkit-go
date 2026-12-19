@@ -11,6 +11,7 @@ own flags in their `README.md`.
 - [`codebox`](#codebox)
   - [Installing](#installing)
   - [The served tool](#the-served-tool)
+  - [Paths codebox writes](#paths-codebox-writes)
   - [The shell and the .git directory](#the-shell-and-the-git-directory)
   - [The git tools](#the-git-tools)
   - [`codebox mcp`](#codebox-mcp)
@@ -21,6 +22,7 @@ own flags in their `README.md`.
   - [The audit record](#the-audit-record)
   - [Flags](#flags)
   - [Exit codes](#exit-codes)
+  - [Running the image](#running-the-image)
 
 ## `codebox`
 
@@ -92,6 +94,33 @@ answered `unknown_tool`, and no tool runs.
   then a later process on the same directory loads it, revalidates it against
   the tree and answers without building. Two processes at once build it once.
   `find_symbol` answers from a complete stored index too.
+- Only the ignore files in the tree decide what the file tools leave out:
+  codebox reads no `core.excludesFile`, no `$XDG_CONFIG_HOME/git/ignore` and
+  no `~/.config/git/ignore`, runs no `git config`, and needs no `HOME`. Its
+  commits and annotated tags carry the operator's author, or
+  `codebox <codebox@localhost>`, whatever a global or system git
+  configuration names.
+
+### Paths codebox writes
+
+Every mode checks, before anything is cloned, indexed or served, that it can
+write what it will write: the temporary directory (`TMPDIR`, else `/tmp`)
+always, and `--dir` unless `--read-only` is given without `--clone-url`. With
+`--clone-url` it always checks `--dir`, `--read-only` or not, since the clone
+writes it, and creates a missing `--dir` (mode 0755) first; a clone that
+fails then removes what it created. Each check creates and removes a
+`.codebox-probe-*` file. A path that cannot be written exits 1 with one line
+on stderr and nothing on stdout:
+
+```
+codebox: /repo cannot be written: permission denied
+```
+
+The checks come right before the index directory's, so a refused start
+leaves no index directory behind, and `serve` says nothing of a missing
+token. With `--read-only` and no `--clone-url`, a `--dir` that cannot be
+written is served. An `--index-dir` that cannot be written is not refused:
+stderr says so once and the index is temporary.
 
 ### The shell and the .git directory
 
@@ -379,6 +408,66 @@ empty list, which is not the same as an absent flag.
 | Code | When |
 |---|---|
 | 0 | `tools` listed `code_mode`; `call` wrote a result, whether the call succeeded or not; `mcp` ended because the client closed its end; `--version`. |
-| 1 | What is served could not be built (the clone, the git tools, the index, the workspace), `serve` could not listen, or an `mcp` session ended with an error, such as a rejected frame. |
+| 1 | A path codebox writes cannot be written (`codebox: <path> cannot be written: <error>`), what is served could not be built (the clone, the git tools, the index, the workspace), `serve` could not listen, or an `mcp` session ended with an error, such as a rejected frame. |
 | 2 | The command line, a flag's value or the request file is refused: usage, `--dir`, a value that does not parse (a `--protect` pattern among them), `--tools`, `--allow` naming `git`, `--remotes`, `--git-token-file`, `--git-ca-file`, `--index-dir`, `--clone-url`, `--ref`, `--token-file`, `CODEBOX_TOKEN`, `--request`, `--timeout`. Stderr holds one line beginning `codebox` (or the usage, for a command line it cannot read); nothing is served and nothing is written to stdout. |
 | 130, 143 | SIGINT or SIGTERM ended `mcp`, `call` or `serve`. |
+
+### Running the image
+
+`ghcr.io/agent-fox-dev/codebox` is a UBI 10 minimal image holding codebox
+and nothing it does not need: no git, no Go, no compiler. Its entrypoint is
+`codebox`, so a container's arguments are codebox's (`mcp`, `serve`, `call`,
+`tools`). It runs as UID 1001, serves `/repo` (the working directory, so
+`--dir` defaults to it) and keeps the index in `/var/lib/codebox/index`
+(`CODEBOX_INDEX_DIR`). `/repo` and `/var/lib/codebox` belong to group 0 and
+are group-writable, and the index directory is writable by every user, so the
+image runs as an arbitrary UID in group 0, as OpenShift's `restricted-v2`
+runs it, and as the developer under rootless Podman. Each `cmd/codebox/vX.Y.Z`
+tag publishes it as `:X.Y.Z` and `:latest`, for linux/amd64 and linux/arm64.
+
+**Claude Code on a developer's machine.** Add codebox as a stdio MCP server
+whose command is Podman, with the checkout mounted at `/repo`:
+
+```bash
+podman run -i --rm --userns=keep-id -v "$PWD:/repo:Z" \
+  -e CODEBOX_AUTHOR_NAME="Your Name" -e CODEBOX_AUTHOR_EMAIL=you@example.com \
+  ghcr.io/agent-fox-dev/codebox mcp --dir /repo
+```
+
+`--userns=keep-id` runs codebox as your UID, so the files and objects it
+writes in the checkout are yours. The model sees `code_mode` alone; turn off
+Claude Code's own file and shell tools so that it is the only door. Add
+`-e CODEBOX_ALLOW=go,make` (and a toolchain image, see
+[the guide](guide.md#serving-a-repository-from-the-command-line)) for a shell.
+
+**OpenShift.** The image runs unchanged under `restricted-v2`: an arbitrary
+UID, group 0, no capabilities, no privilege escalation and no `HOME` of its
+choosing. Mount the git credential and the bearer token from Secrets and
+publish port 8080:
+
+```yaml
+containers:
+  - name: codebox
+    image: ghcr.io/agent-fox-dev/codebox:<version>
+    args: [serve, --listen, ":8080", --clone-url, "https://github.com/acme/app.git",
+           --ref, main, --allow, "go,make", --protect, main]
+    ports:
+      - containerPort: 8080
+    env:
+      - name: CODEBOX_TOKEN
+        valueFrom: {secretKeyRef: {name: codebox, key: token}}
+      - name: CODEBOX_GIT_TOKEN_FILE
+        value: /run/secrets/git/token
+      - {name: CODEBOX_AUTHOR_NAME, value: "Acme Agent"}
+      - {name: CODEBOX_AUTHOR_EMAIL, value: agent@acme.example}
+    volumeMounts:
+      - {name: git, mountPath: /run/secrets/git, readOnly: true}
+volumes:
+  - name: git
+    secret: {secretName: git-credential}
+```
+
+codebox clones `main` into `/repo` and serves; a volume mounted at `/repo`
+keeps the clone across a restart, which then serves it as it is. TLS, the
+Route and the Service are the platform's. A program on the allowlist can read
+every file the process can, the mounted credential included.
