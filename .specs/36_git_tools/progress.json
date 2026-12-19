@@ -3,7 +3,7 @@
   "spec_id": "36",
   "spec_name": "git_tools",
   "schema_version": 3,
-  "updated_at": "2026-12-19T04:43:38Z",
+  "updated_at": "2026-12-19T04:51:57Z",
   "activation": {
     "profile": "full",
     "intent_hash": "b948216798dbcdd4fd59cc87848967d200262c30723b24ad5fc446f027aa6a5e",
@@ -1082,7 +1082,271 @@
     },
     {
       "id": 5,
-      "state": "pending"
+      "state": "done",
+      "evidence": [
+        {
+          "covers": "REQ-6.1",
+          "changed_after_red": "after the failing run two fixtures were corrected, not the assertions: the untrusted-certificate row of TestRemotes_ReportAnUnreachableRemote trusted another httptest server, whose certificate is the same built-in one, so helpers_test.go gained untrustedCA, a fresh self-signed bundle; and TestPull_FastForwardsFromUpstream makes its second branch through git_branch and git_checkout, because the fixture's own repository handle does not see the pack the first pull wrote",
+          "tests": [
+            {
+              "test": "./gittools:TestFetch_UpdatesRemoteTrackingRefs",
+              "failed": {
+                "at": "2026-12-19T04:46:59Z",
+                "tree": "9058bb8f87d4ccf60d95e24d3dadcf051534a185",
+                "commit": "98cb39cd88382cec78e36b07f413875b97316b0e",
+                "patch": "95b0925948b51ccfd5c69e10bcd4a42c4f0b04996e05dcf0de1b90b0f1f618fa"
+              },
+              "passed": {
+                "at": "2026-12-19T04:51:51Z",
+                "tree": "a6469b38ac3c7b368c46028ec11668f227c58426"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/remote_test.go",
+              "red": "f0f168e7abb060c2fa41ba8dfc8c17eaba2847c0a45b23b311f9f4f108b9e824",
+              "green": "925d68a9dc4280566eba83af3d303099bf88b35682864faedddb7f873674e00d"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "a31f420ae1e5e45481a8fe625cfe26ba81c48de1218530ba5a340b012fab0bc8",
+              "green": "0b8332f38cebeb1a3f24787df6a7d26b72c9f5bf7f659f7bb886db301f75c7a9"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-6.2",
+          "changed_after_red": "after the failing run two fixtures were corrected, not the assertions: the untrusted-certificate row of TestRemotes_ReportAnUnreachableRemote trusted another httptest server, whose certificate is the same built-in one, so helpers_test.go gained untrustedCA, a fresh self-signed bundle; and TestPull_FastForwardsFromUpstream makes its second branch through git_branch and git_checkout, because the fixture's own repository handle does not see the pack the first pull wrote",
+          "tests": [
+            {
+              "test": "./gittools:TestPull_FastForwardsFromUpstream",
+              "failed": {
+                "at": "2026-12-19T04:46:59Z",
+                "tree": "9058bb8f87d4ccf60d95e24d3dadcf051534a185",
+                "commit": "98cb39cd88382cec78e36b07f413875b97316b0e",
+                "patch": "95b0925948b51ccfd5c69e10bcd4a42c4f0b04996e05dcf0de1b90b0f1f618fa"
+              },
+              "passed": {
+                "at": "2026-12-19T04:51:51Z",
+                "tree": "a6469b38ac3c7b368c46028ec11668f227c58426"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/remote_test.go",
+              "red": "f0f168e7abb060c2fa41ba8dfc8c17eaba2847c0a45b23b311f9f4f108b9e824",
+              "green": "925d68a9dc4280566eba83af3d303099bf88b35682864faedddb7f873674e00d"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "a31f420ae1e5e45481a8fe625cfe26ba81c48de1218530ba5a340b012fab0bc8",
+              "green": "0b8332f38cebeb1a3f24787df6a7d26b72c9f5bf7f659f7bb886db301f75c7a9"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-6.3",
+          "changed_after_red": "after the failing run two fixtures were corrected, not the assertions: the untrusted-certificate row of TestRemotes_ReportAnUnreachableRemote trusted another httptest server, whose certificate is the same built-in one, so helpers_test.go gained untrustedCA, a fresh self-signed bundle; and TestPull_FastForwardsFromUpstream makes its second branch through git_branch and git_checkout, because the fixture's own repository handle does not see the pack the first pull wrote",
+          "tests": [
+            {
+              "test": "./gittools:TestPull_RefusesDivergedHistory",
+              "failed": {
+                "at": "2026-12-19T04:46:59Z",
+                "tree": "9058bb8f87d4ccf60d95e24d3dadcf051534a185",
+                "commit": "98cb39cd88382cec78e36b07f413875b97316b0e",
+                "patch": "95b0925948b51ccfd5c69e10bcd4a42c4f0b04996e05dcf0de1b90b0f1f618fa"
+              },
+              "passed": {
+                "at": "2026-12-19T04:51:51Z",
+                "tree": "a6469b38ac3c7b368c46028ec11668f227c58426"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/remote_test.go",
+              "red": "f0f168e7abb060c2fa41ba8dfc8c17eaba2847c0a45b23b311f9f4f108b9e824",
+              "green": "925d68a9dc4280566eba83af3d303099bf88b35682864faedddb7f873674e00d"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "a31f420ae1e5e45481a8fe625cfe26ba81c48de1218530ba5a340b012fab0bc8",
+              "green": "0b8332f38cebeb1a3f24787df6a7d26b72c9f5bf7f659f7bb886db301f75c7a9"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-6.4",
+          "changed_after_red": "after the failing run two fixtures were corrected, not the assertions: the untrusted-certificate row of TestRemotes_ReportAnUnreachableRemote trusted another httptest server, whose certificate is the same built-in one, so helpers_test.go gained untrustedCA, a fresh self-signed bundle; and TestPull_FastForwardsFromUpstream makes its second branch through git_branch and git_checkout, because the fixture's own repository handle does not see the pack the first pull wrote",
+          "tests": [
+            {
+              "test": "./gittools:TestPush_UpdatesTheRemote",
+              "failed": {
+                "at": "2026-12-19T04:46:59Z",
+                "tree": "9058bb8f87d4ccf60d95e24d3dadcf051534a185",
+                "commit": "98cb39cd88382cec78e36b07f413875b97316b0e",
+                "patch": "95b0925948b51ccfd5c69e10bcd4a42c4f0b04996e05dcf0de1b90b0f1f618fa"
+              },
+              "passed": {
+                "at": "2026-12-19T04:51:51Z",
+                "tree": "a6469b38ac3c7b368c46028ec11668f227c58426"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/remote_test.go",
+              "red": "f0f168e7abb060c2fa41ba8dfc8c17eaba2847c0a45b23b311f9f4f108b9e824",
+              "green": "925d68a9dc4280566eba83af3d303099bf88b35682864faedddb7f873674e00d"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "a31f420ae1e5e45481a8fe625cfe26ba81c48de1218530ba5a340b012fab0bc8",
+              "green": "0b8332f38cebeb1a3f24787df6a7d26b72c9f5bf7f659f7bb886db301f75c7a9"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-6.5",
+          "changed_after_red": "after the failing run two fixtures were corrected, not the assertions: the untrusted-certificate row of TestRemotes_ReportAnUnreachableRemote trusted another httptest server, whose certificate is the same built-in one, so helpers_test.go gained untrustedCA, a fresh self-signed bundle; and TestPull_FastForwardsFromUpstream makes its second branch through git_branch and git_checkout, because the fixture's own repository handle does not see the pack the first pull wrote",
+          "tests": [
+            {
+              "test": "./gittools:TestPush_RejectsANonFastForward",
+              "failed": {
+                "at": "2026-12-19T04:46:59Z",
+                "tree": "9058bb8f87d4ccf60d95e24d3dadcf051534a185",
+                "commit": "98cb39cd88382cec78e36b07f413875b97316b0e",
+                "patch": "95b0925948b51ccfd5c69e10bcd4a42c4f0b04996e05dcf0de1b90b0f1f618fa"
+              },
+              "passed": {
+                "at": "2026-12-19T04:51:51Z",
+                "tree": "a6469b38ac3c7b368c46028ec11668f227c58426"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/remote_test.go",
+              "red": "f0f168e7abb060c2fa41ba8dfc8c17eaba2847c0a45b23b311f9f4f108b9e824",
+              "green": "925d68a9dc4280566eba83af3d303099bf88b35682864faedddb7f873674e00d"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "a31f420ae1e5e45481a8fe625cfe26ba81c48de1218530ba5a340b012fab0bc8",
+              "green": "0b8332f38cebeb1a3f24787df6a7d26b72c9f5bf7f659f7bb886db301f75c7a9"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-6.6",
+          "changed_after_red": "after the failing run two fixtures were corrected, not the assertions: the untrusted-certificate row of TestRemotes_ReportAnUnreachableRemote trusted another httptest server, whose certificate is the same built-in one, so helpers_test.go gained untrustedCA, a fresh self-signed bundle; and TestPull_FastForwardsFromUpstream makes its second branch through git_branch and git_checkout, because the fixture's own repository handle does not see the pack the first pull wrote",
+          "tests": [
+            {
+              "test": "./gittools:TestRemotes_RefuseANameNotAllowed",
+              "failed": {
+                "at": "2026-12-19T04:46:59Z",
+                "tree": "9058bb8f87d4ccf60d95e24d3dadcf051534a185",
+                "commit": "98cb39cd88382cec78e36b07f413875b97316b0e",
+                "patch": "95b0925948b51ccfd5c69e10bcd4a42c4f0b04996e05dcf0de1b90b0f1f618fa"
+              },
+              "passed": {
+                "at": "2026-12-19T04:51:51Z",
+                "tree": "a6469b38ac3c7b368c46028ec11668f227c58426"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/remote_test.go",
+              "red": "f0f168e7abb060c2fa41ba8dfc8c17eaba2847c0a45b23b311f9f4f108b9e824",
+              "green": "925d68a9dc4280566eba83af3d303099bf88b35682864faedddb7f873674e00d"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "a31f420ae1e5e45481a8fe625cfe26ba81c48de1218530ba5a340b012fab0bc8",
+              "green": "0b8332f38cebeb1a3f24787df6a7d26b72c9f5bf7f659f7bb886db301f75c7a9"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-6.7",
+          "changed_after_red": "after the failing run two fixtures were corrected, not the assertions: the untrusted-certificate row of TestRemotes_ReportAnUnreachableRemote trusted another httptest server, whose certificate is the same built-in one, so helpers_test.go gained untrustedCA, a fresh self-signed bundle; and TestPull_FastForwardsFromUpstream makes its second branch through git_branch and git_checkout, because the fixture's own repository handle does not see the pack the first pull wrote",
+          "tests": [
+            {
+              "test": "./gittools:TestRemotes_ReportCredentialErrors",
+              "failed": {
+                "at": "2026-12-19T04:46:59Z",
+                "tree": "9058bb8f87d4ccf60d95e24d3dadcf051534a185",
+                "commit": "98cb39cd88382cec78e36b07f413875b97316b0e",
+                "patch": "95b0925948b51ccfd5c69e10bcd4a42c4f0b04996e05dcf0de1b90b0f1f618fa"
+              },
+              "passed": {
+                "at": "2026-12-19T04:51:51Z",
+                "tree": "a6469b38ac3c7b368c46028ec11668f227c58426"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/remote_test.go",
+              "red": "f0f168e7abb060c2fa41ba8dfc8c17eaba2847c0a45b23b311f9f4f108b9e824",
+              "green": "925d68a9dc4280566eba83af3d303099bf88b35682864faedddb7f873674e00d"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "a31f420ae1e5e45481a8fe625cfe26ba81c48de1218530ba5a340b012fab0bc8",
+              "green": "0b8332f38cebeb1a3f24787df6a7d26b72c9f5bf7f659f7bb886db301f75c7a9"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-6.8",
+          "changed_after_red": "after the failing run two fixtures were corrected, not the assertions: the untrusted-certificate row of TestRemotes_ReportAnUnreachableRemote trusted another httptest server, whose certificate is the same built-in one, so helpers_test.go gained untrustedCA, a fresh self-signed bundle; and TestPull_FastForwardsFromUpstream makes its second branch through git_branch and git_checkout, because the fixture's own repository handle does not see the pack the first pull wrote",
+          "tests": [
+            {
+              "test": "./gittools:TestRemotes_ReportAnUnreachableRemote",
+              "failed": {
+                "at": "2026-12-19T04:46:59Z",
+                "tree": "9058bb8f87d4ccf60d95e24d3dadcf051534a185",
+                "commit": "98cb39cd88382cec78e36b07f413875b97316b0e",
+                "patch": "95b0925948b51ccfd5c69e10bcd4a42c4f0b04996e05dcf0de1b90b0f1f618fa"
+              },
+              "passed": {
+                "at": "2026-12-19T04:51:51Z",
+                "tree": "a6469b38ac3c7b368c46028ec11668f227c58426"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/remote_test.go",
+              "red": "f0f168e7abb060c2fa41ba8dfc8c17eaba2847c0a45b23b311f9f4f108b9e824",
+              "green": "925d68a9dc4280566eba83af3d303099bf88b35682864faedddb7f873674e00d"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "a31f420ae1e5e45481a8fe625cfe26ba81c48de1218530ba5a340b012fab0bc8",
+              "green": "0b8332f38cebeb1a3f24787df6a7d26b72c9f5bf7f659f7bb886db301f75c7a9"
+            }
+          ]
+        }
+      ],
+      "touched": [
+        {
+          "path": "gittools/errors.go",
+          "sha256": "3705259af583b3b1ef894cab438a467e99725cfd4547b48099568a7c6ec1786f"
+        },
+        {
+          "path": "gittools/remote.go",
+          "absent": true
+        },
+        {
+          "path": "gittools/remote_test.go",
+          "sha256": "f0f168e7abb060c2fa41ba8dfc8c17eaba2847c0a45b23b311f9f4f108b9e824"
+        }
+      ]
     },
     {
       "id": 6,

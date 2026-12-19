@@ -2,11 +2,24 @@ package gittools
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/json"
+	"encoding/pem"
+	"math/big"
+	"net/http"
+	"net/http/cgi"
+	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"sort"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -334,4 +347,185 @@ func (f *fixture) onDisk(rel string) bool {
 	f.t.Helper()
 	_, err := os.Lstat(filepath.Join(f.dir, filepath.FromSlash(rel)))
 	return err == nil
+}
+
+// A gitServer is a bare repository served over HTTPS by git http-backend,
+// with pushes enabled, counting every request it receives.
+type gitServer struct {
+	t     *testing.T
+	URL   string // the repository's URL
+	CAPEM []byte // the server's certificate, for Options.CABundle
+	Dir   string // the bare repository on disk
+
+	requests atomic.Int64
+	srv      *httptest.Server
+}
+
+// serverOptions shape a gitServer. With Token set every request must carry
+// basic auth x-access-token:<Token> or it gets 401; a request carrying
+// Forbidden as its password gets 403. Hang makes every request wait until
+// the client gives up.
+type serverOptions struct {
+	Token     string
+	Forbidden string
+	Hang      bool
+}
+
+// gitBinary is the git on PATH; the test skips without one.
+func gitBinary(t *testing.T) string {
+	t.Helper()
+	p, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git is not on PATH")
+	}
+	return p
+}
+
+// runGit runs git with args in dir, failing the test on an error.
+func runGit(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command(gitBinary(t), append([]string{
+		"-c", "user.name=" + fixtureName, "-c", "user.email=" + fixtureEmail,
+		"-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main",
+	}, args...)...)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// serve starts a gitServer whose repository is a bare clone of f, and adds
+// it to f as the remote name, with remote-tracking refs for each of f's
+// branches as a fetch would leave them.
+func serve(t *testing.T, f *fixture, name string, o serverOptions) *gitServer {
+	t.Helper()
+	git := gitBinary(t)
+	root := t.TempDir()
+	dir := filepath.Join(root, "repo.git")
+	runGit(t, root, "clone", "-q", "--bare", f.dir, dir)
+	runGit(t, dir, "config", "http.receivepack", "true")
+	s := &gitServer{t: t, Dir: dir}
+	backend := &cgi.Handler{
+		Path:       git,
+		Args:       []string{"http-backend"},
+		Env:        []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1"},
+		InheritEnv: []string{"PATH", "HOME", "XDG_CONFIG_HOME", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM"},
+	}
+	stop := make(chan struct{})
+	s.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		s.requests.Add(1)
+		if o.Hang {
+			select {
+			case <-req.Context().Done():
+			case <-stop:
+			}
+			return
+		}
+		if o.Token != "" {
+			user, pass, ok := req.BasicAuth()
+			if ok && o.Forbidden != "" && pass == o.Forbidden {
+				http.Error(w, "forbidden", http.StatusForbidden)
+				return
+			}
+			if !ok || user != "x-access-token" || pass != o.Token {
+				w.Header().Set("WWW-Authenticate", `Basic realm="git"`)
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
+				return
+			}
+		}
+		backend.ServeHTTP(w, req)
+	}))
+	t.Cleanup(func() {
+		close(stop)
+		s.srv.Close()
+	})
+	s.URL = s.srv.URL + "/repo.git"
+	s.CAPEM = pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: s.srv.Certificate().Raw})
+	f.addRemote(name, s.URL)
+	it, err := f.repo.Branches()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = it.ForEach(func(r *plumbing.Reference) error {
+		f.setRef("refs/remotes/"+name+"/"+r.Name().Short(), r.Hash())
+		return nil
+	})
+	return s
+}
+
+// count is how many requests the server has received.
+func (s *gitServer) count() int64 { return s.requests.Load() }
+
+// ref is the SHA the server's ref name points at, or "" when it has none.
+func (s *gitServer) ref(name string) string {
+	s.t.Helper()
+	cmd := exec.Command(gitBinary(s.t), "--git-dir", s.Dir, "rev-parse", "--verify", "-q", name)
+	out, err := cmd.Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// commit makes a commit on the server's branch (creating it from main when
+// it does not exist) that writes files, through a clone on disk, and
+// returns its SHA.
+func (s *gitServer) commit(branch string, files map[string]string) string {
+	s.t.Helper()
+	work := filepath.Join(s.t.TempDir(), "work")
+	runGit(s.t, filepath.Dir(work), "clone", "-q", s.Dir, work)
+	if s.ref("refs/heads/"+branch) != "" {
+		runGit(s.t, work, "checkout", "-q", branch)
+	} else {
+		runGit(s.t, work, "checkout", "-q", "-b", branch)
+	}
+	for name, content := range files {
+		p := filepath.Join(work, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			s.t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			s.t.Fatal(err)
+		}
+	}
+	runGit(s.t, work, "add", "-A")
+	runGit(s.t, work, "commit", "-q", "-m", "server commit on "+branch)
+	runGit(s.t, work, "push", "-q", "origin", "HEAD:refs/heads/"+branch)
+	return runGit(s.t, work, "rev-parse", "HEAD")
+}
+
+// tag creates the lightweight tag name at the server's main.
+func (s *gitServer) tag(name string) {
+	s.t.Helper()
+	runGit(s.t, s.Dir, "tag", name, "main")
+}
+
+// close stops the server: a later request finds no one listening.
+func (s *gitServer) close() { s.srv.Close() }
+
+// untrustedCA is the PEM of a fresh self-signed certificate: a CA bundle
+// that trusts no test server (every httptest TLS server shares one
+// certificate, so another server's is no use).
+func untrustedCA(t *testing.T) []byte {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: "untrusted test CA"},
+		NotBefore:             t0,
+		NotAfter:              t0.AddDate(100, 0, 0),
+		IsCA:                  true,
+		BasicConstraintsValid: true,
+		KeyUsage:              x509.KeyUsageCertSign,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
 }

@@ -3,7 +3,6 @@ package gittools
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 
 	"github.com/agent-fox-dev/agentkit-go/core"
@@ -38,9 +37,9 @@ func (r *Repo) Tools() []core.Tool {
 		r.tool("git_merge", mergeDescription, mergeInput(), mergeOutput(), r.merge),
 		r.tool("git_reset", resetDescription, resetInput(), resetOutput(), r.reset),
 		r.tool("git_tag", tagDescription, tagInput(), tagOutput(), r.tag),
-		r.tool("git_fetch", fetchDescription, fetchInput(), fetchOutput(), r.notYet),
-		r.tool("git_pull", pullDescription, pullInput(), pullOutput(), r.notYet),
-		r.tool("git_push", pushDescription, pushInput(), pushOutput(), r.notYet),
+		r.tool("git_fetch", fetchDescription, fetchInput(), fetchOutput(), r.fetch),
+		r.tool("git_pull", pullDescription, pullInput(), pullOutput(), r.pull),
+		r.tool("git_push", pushDescription, pushInput(), pushOutput(), r.push),
 	)
 }
 
@@ -63,19 +62,16 @@ func (r *Repo) tool(name, description string, in, out *schema.Schema, h handler)
 				return core.AbortedResult()
 			}
 			data, text, err := h(ctx, input)
-			if err != nil {
-				return errorResult(err)
-			}
 			res := core.OKResult(data)
+			if err != nil {
+				res = errorResult(err)
+			}
 			res.Text = text
+			// A result never carries the token or an allowed remote's URL.
+			res.Detail, res.Text = r.scrub(res.Detail), r.scrub(res.Text)
 			return res
 		},
 	}
-}
-
-// notYet answers a tool whose behaviour is still to come.
-func (r *Repo) notYet(context.Context, json.RawMessage) (map[string]any, string, error) {
-	return nil, "", errors.New("not implemented yet")
 }
 
 // decode parses a call's input into an A; an empty input is {}.
