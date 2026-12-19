@@ -13,6 +13,7 @@ require (
 	github.com/agent-fox-dev/agentkit-go/gittools v0.0.0
 	github.com/agent-fox-dev/agentkit-go/mcpserve v0.0.0-00010101000000-000000000000
 	github.com/go-git/go-git/v5 v5.19.3
+	github.com/modelcontextprotocol/go-sdk v1.9.0
 )
 
 require (
@@ -70,7 +71,6 @@ require (
 	github.com/kevinburke/ssh_config v1.2.0 // indirect
 	github.com/mailru/easyjson v0.7.7 // indirect
 	github.com/mattn/go-pointer v0.0.1 // indirect
-	github.com/modelcontextprotocol/go-sdk v1.9.0 // indirect
 	github.com/mschoch/smat v0.2.0 // indirect
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect
 	github.com/ollama/ollama v0.40.7 // indirect

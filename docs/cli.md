@@ -2,7 +2,7 @@
 
 AgentKit is a library, and it ships one program: `codebox`, which serves one
 directory, a git repository, to a model through code mode, for a harness or a
-relay that runs beside it. This page is for whoever runs or integrates that
+relay that runs beside it or reaches it over HTTP. This page is for whoever runs or integrates that
 command. The runnable programs under [`examples/`](../examples) document their
 own flags in their `README.md`.
 
@@ -16,16 +16,20 @@ own flags in their `README.md`.
   - [`codebox mcp`](#codebox-mcp)
   - [`codebox call`](#codebox-call)
   - [`codebox tools`](#codebox-tools)
+  - [`codebox serve`](#codebox-serve)
+  - [Cloning at start-up](#cloning-at-start-up)
+  - [The audit record](#the-audit-record)
   - [Flags](#flags)
   - [Exit codes](#exit-codes)
 
 ## `codebox`
 
 `codebox` serves one tool, `code_mode`, whose Starlark scripts call AgentKit's
-file tools, `code_search` and the git tools for one directory. It runs in two
-modes: an MCP session on stdin and stdout, for a harness in the same sandbox
-(Claude Code, Pi), and a single tool call read from a file, for a relay that
-can only start a process and read its output. It serves tools; it never calls
+file tools, `code_search` and the git tools for one directory. It runs in
+three modes: an MCP session on stdin and stdout, for a harness in the same
+sandbox (Claude Code, Pi); MCP over Streamable HTTP, one session at a time,
+for a harness that reaches it from outside; and a single tool call read from
+a file, for a relay that can only start a process and read its output. It serves tools; it never calls
 a model. Isolation is the sandbox's: the command is meant to run inside one
 someone else provides
 ([ADR 08](adr/08-leave-sandboxes-to-the-platform-that-runs-them.md)), and why
@@ -36,6 +40,7 @@ it serves `code_mode` alone is
 codebox mcp   [flags]
 codebox call  [flags] --request <file>
 codebox tools [flags]
+codebox serve [flags]
 codebox --version
 ```
 
@@ -220,6 +225,122 @@ Writes the served tool definition to stdout as a JSON array of one element,
 [{"name": "code_mode", "description": "...", "input_schema": {"type": "object", "...": "..."}, "output_schema": {"...": "..."}}]
 ```
 
+### `codebox serve`
+
+Serves MCP over Streamable HTTP at `/mcp` on `--listen` (default `:8080`),
+one session at a time, until SIGINT or SIGTERM. It is the mode for a harness
+that is not in the same sandbox: a pod beside it, reached through a Service
+or a Route whose ingress terminates TLS. The command writes, once it
+listens:
+
+```
+codebox serve: serving MCP at http://<address>/mcp
+```
+
+- **The token.** The bearer token every request must carry, as
+  `Authorization: Bearer <token>`, is the trimmed content of `--token-file`,
+  else the variable `CODEBOX_TOKEN`, else none. Without one the command says
+  so once on stderr,
+  `codebox serve: no token is set (--token-file, CODEBOX_TOKEN); serving without authentication`,
+  and serves any client. A `--token-file` that cannot be read or is empty,
+  and a `CODEBOX_TOKEN` set to the empty string with no `--token-file`, exit
+  2 before anything is served; the refusal never holds the token.
+- **One session at a time.** A request without an `Mcp-Session-Id` header
+  while a session is open, or one is being opened, is answered 409. The
+  slot frees when the session ends: the client's `DELETE`, or 30 minutes
+  without a request.
+- **Refused requests.** In this order: a missing or wrong token 401, a path
+  other than `/mcp` 404, a second session 409, then the wire limits (16 MiB
+  a message) 413 or 400.
+  A refused request never reaches the session, and is written to the audit
+  as a `request refused` record.
+- **Stopping.** SIGINT or SIGTERM closes the endpoint, letting the running
+  requests finish for 2 seconds and ending the open session, and exits 130
+  or 143.
+- A `--listen` address the command cannot listen on exits 1:
+  `codebox serve: cannot listen on <address>: <cause>`.
+
+A harness connects with any Streamable HTTP MCP client, for example in
+Claude Code's `--mcp-config`:
+
+```json
+{"mcpServers": {"codebox": {"type": "http", "url": "https://codebox.example.com/mcp", "headers": {"Authorization": "Bearer <token>"}}}}
+```
+
+### Cloning at start-up
+
+With `--clone-url`, every command clones the repository into `--dir` before
+it serves it, so a pod can start on an empty volume:
+
+```
+codebox serve --clone-url https://github.com/acme/app.git --ref main \
+  --dir /work/app --git-token-file /var/run/secrets/git/token
+```
+
+- The URL must begin with `https://` and carry no user name or password;
+  the token belongs in `--git-token-file`. Any other URL exits 2 with one
+  line that never repeats the user information.
+- `--dir` may be missing, created with its parents, or empty: a directory
+  named `lost+found` alone, as a fresh volume holds, counts as empty and is
+  kept. One that holds anything else exits 2 with one line naming `--dir`,
+  unless it is already a clone of the URL (below).
+- The clone holds every branch of the remote under `refs/remotes/origin`
+  and every tag, with the token and `--git-ca-file`, and
+  `refs/remotes/origin/HEAD` names the remote's default branch, the branch
+  the git tools protect when `--protect` is absent.
+- `--ref` is what is checked out: a branch, a tag (detached at its commit)
+  or a full 40-character commit SHA (detached); by default the remote's
+  default branch. `--ref` without `--clone-url` exits 2:
+  `codebox <mode>: --ref: needs --clone-url`.
+- **A restart** finds the clone it made: a `--dir` with a `.git` entry whose
+  remote `origin` has the URL as its first URL is served as it is, without
+  contacting the remote or checking out `--ref`, and the command says
+  `codebox: <dir> already holds a clone of <url>; serving it as it is`.
+- With `--clone-url`, `--remotes` may name `origin` only, any other name
+  refused as `codebox <mode>: --remotes: the clone has no remote <name>`,
+  and `--tools` is checked by name before the clone; both refusals, which
+  come before the refusal of `--dir`, exit 2 before the remote is
+  contacted.
+- SIGINT or SIGTERM during the clone of `mcp`, `call` or `serve` stops it,
+  leaves `--dir` as it was, and exits 130 or 143.
+
+The clone writes `codebox: cloning <url> into <dir>` before and
+`codebox: cloned <url> at <sha> (<ref>)` after, where `<ref>` is the branch
+or tag, or `detached` for a commit. A clone that fails exits 1 with
+`codebox: cloning <url> failed: <cause>`, the cause one of
+`the remote cannot be reached`, `the credential was refused`,
+`the remote needs a credential` and `ref <ref> does not exist`, and leaves
+`--dir` holding only what it held before: what the clone wrote is removed,
+and so are the directories it created.
+
+### The audit record
+
+Every command writes an audit on stderr, one JSON object a line, beside the
+plain text lines this page quotes. Every record has `time`, `level` and
+`msg`:
+
+| `msg` | Fields | Written |
+|---|---|---|
+| `codebox start` | `version`, `mode`, `dir`, `tools` (the bound tool names, in order), `allow`, `protected`, `remotes` | Once what is served is built, before anything is served. |
+| `session open` | `session`, `transport` (`stdio` or `http`) | When a session opens: `codebox mcp`'s one session, `stdio`; a `codebox serve` session, its `Mcp-Session-Id`. |
+| `session close` | `session` | When it ends, and for `serve` also for a session still open when the command stops. |
+| `tool call` | `session`, `id`, `parent`, `tool`, `duration_ms`, `ok`, and `error` for a failed call | For every call: the client's `code_mode` call (`parent` empty) and every call its script made (`parent` the `code_mode` call's `id`), refused ones included. |
+| `ref change` | `session`, `tool`, `op`, `ref`, `old`, `new`, and `remote` and `forced` for a push | For every ref a git tool moves, before that call's `tool call` record. |
+| `request refused` | `peer`, `reason` (level `WARN`) | For every HTTP request `codebox serve` refuses. |
+
+- `session` is `stdio` for `codebox mcp`, the `Mcp-Session-Id` for
+  `codebox serve`, and `call` for `codebox call`, which writes no session
+  records; `codebox tools` writes `codebox start` alone.
+- `error` is the tool's error code when it is 1 to 40 characters of `a`–`z`,
+  `0`–`9` and `_`, else `other`; `blocked_by_policy` for a call the guard
+  refused, and `not_run` for one that failed before it ran (an unknown tool,
+  invalid arguments).
+- `op` is one of `commit`, `branch_create`, `branch_delete`, `checkout`,
+  `merge`, `reset`, `tag_create`, `tag_delete`, `pull` and `push`; `old` and
+  `new` are full SHAs, empty for a ref that did not exist or no longer does.
+- No record holds a file's contents, a script's text, a tool's arguments or
+  results, an HTTP header, the bearer token or the git token.
+
 ### Flags
 
 Flags follow the command. Each one also takes its value from the variable
@@ -245,8 +366,12 @@ empty list, which is not the same as an absent flag.
 | `--script-timeout <duration>` | all | `10m` | The wall time of one script, a positive Go duration; any other value exits 2. |
 | `--script-max-calls <n>` | all | `50` | The tool calls of one script, a positive integer; any other value exits 2. |
 | `--index-dir <path>` | all | none | Keep the `code_search` index there, so a later process on the same directory loads it instead of building ([the stored index](codesearch.md#the-stored-index)). The command creates it when missing. One that is the served directory or lies inside it exits 2 with a line saying it must be outside; one that cannot be created or written is said once on stderr, and the process keeps a temporary index. An empty value means a temporary index. |
+| `--clone-url <url>` | all | none | Clone this `https://` repository into `--dir` at start-up, unless `--dir` already holds a clone of it ([cloning](#cloning-at-start-up)). |
+| `--ref <ref>` | all | the remote's default branch | What the clone checks out: a branch, a tag or a full commit SHA. Needs `--clone-url`. |
 | `--request <file>` | `call` | none | The request file. |
 | `--timeout <duration>` | `call` | `10m` | The bound on the call, a Go duration (`30s`, `10m`). One that does not parse or is not positive exits 2. |
+| `--listen <host:port>` | `serve` | `:8080` | The address to serve on. |
+| `--token-file <path>` | `serve` | `CODEBOX_TOKEN`, else none | The bearer token clients must present, the file's content trimmed. One that cannot be read or is empty exits 2. |
 | `--version` | alone | | Print the version and exit 0. |
 
 ### Exit codes
@@ -254,6 +379,6 @@ empty list, which is not the same as an absent flag.
 | Code | When |
 |---|---|
 | 0 | `tools` listed `code_mode`; `call` wrote a result, whether the call succeeded or not; `mcp` ended because the client closed its end; `--version`. |
-| 1 | What is served could not be built (the git tools, the index, the workspace), or an `mcp` session ended with an error, such as a rejected frame. |
-| 2 | The command line, a flag's value or the request file is refused: usage, `--dir`, a value that does not parse (a `--protect` pattern among them), `--tools`, `--allow` naming `git`, `--remotes`, `--git-token-file`, `--git-ca-file`, `--index-dir`, `--request`, `--timeout`. Stderr holds one line beginning `codebox` (or the usage, for a command line it cannot read); nothing is served and nothing is written to stdout. |
-| 130, 143 | SIGINT or SIGTERM ended `mcp` or `call`. |
+| 1 | What is served could not be built (the clone, the git tools, the index, the workspace), `serve` could not listen, or an `mcp` session ended with an error, such as a rejected frame. |
+| 2 | The command line, a flag's value or the request file is refused: usage, `--dir`, a value that does not parse (a `--protect` pattern among them), `--tools`, `--allow` naming `git`, `--remotes`, `--git-token-file`, `--git-ca-file`, `--index-dir`, `--clone-url`, `--ref`, `--token-file`, `CODEBOX_TOKEN`, `--request`, `--timeout`. Stderr holds one line beginning `codebox` (or the usage, for a command line it cannot read); nothing is served and nothing is written to stdout. |
+| 130, 143 | SIGINT or SIGTERM ended `mcp`, `call` or `serve`. |

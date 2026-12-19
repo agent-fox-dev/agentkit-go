@@ -243,7 +243,7 @@ func TestWithoutCodeSearchOnThePlatformTheOtherToolsAreServed(t *testing.T) {
 	res := inProcess("tools", "--dir", dir)
 	desc := servedDescription(t, res)
 	declaresExactly(t, desc, allTools(t, dir), append(slices.Clone(builtinNames), gitNames...))
-	if l := lines(res.stderr); len(l) != 1 || !strings.Contains(l[0], "code_search") {
+	if l := textLines(res.stderr); len(l) != 1 || !strings.Contains(l[0], "code_search") {
 		t.Fatalf("stderr = %q, want one line naming code_search", res.stderr)
 	}
 

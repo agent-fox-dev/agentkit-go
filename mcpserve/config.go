@@ -7,7 +7,7 @@ import "encoding/json"
 const defaultServerName = "agentkit"
 
 // ClaudeConfig is the JSON Claude Code's --mcp-config takes to connect to this
-// endpoint as the MCP server called name (empty means "agentkit"): a server of
+// endpoint, made for the Endpoint ServeLoopback returns as the MCP server called name (empty means "agentkit"): a server of
 // type http, with the endpoint's URL and its bearer token in the Authorization
 // header.
 //

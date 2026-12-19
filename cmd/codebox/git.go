@@ -68,12 +68,14 @@ func (l *lateIndex) Invalidate(rel string) {
 
 func (l *lateIndex) Close() error { return nil }
 
-// openGit builds the git tools over the served directory as the flags ask: a
-// list flag that is absent is nil, so gittools takes its default. A remote
+// openGit builds the git tools over the served directory as the flags ask,
+// reporting every ref change they make to onRefChange: a list flag that is
+// absent is nil, so gittools takes its default. A remote
 // gittools cannot serve is a refusal, naming the remote and not its URL; any
 // other error is a failure.
-func (s settings) openGit(index tools.Index) (*gittools.Repo, error) {
+func (s settings) openGit(index tools.Index, onRefChange func(gittools.RefChange)) (*gittools.Repo, error) {
 	repo, err := gittools.New(s.dir, gittools.Options{
+		OnRefChange: onRefChange,
 		Remotes:     s.remotes,
 		Protect:     s.protect,
 		Token:       s.token,

@@ -85,6 +85,19 @@ func lines(s string) []string {
 	return out
 }
 
+// textLines are the non-empty lines of s that are not JSON objects: what is
+// left of stderr without the audit's records.
+func textLines(s string) []string {
+	var out []string
+	for _, l := range lines(s) {
+		var obj map[string]any
+		if json.Unmarshal([]byte(l), &obj) != nil {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
 // testAuthor is the commit author the tests' runs of codebox are given, so
 // that codebox writes no line about a missing author.
 var testAuthor = []string{"CODEBOX_AUTHOR_NAME=Test", "CODEBOX_AUTHOR_EMAIL=test@example.com"}

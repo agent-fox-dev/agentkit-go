@@ -1,0 +1,760 @@
+diff --git a/cmd/codebox/clone_test.go b/cmd/codebox/clone_test.go
+new file mode 100644
+index 0000000..a47d9ca
+--- /dev/null
++++ b/cmd/codebox/clone_test.go
+@@ -0,0 +1,331 @@
++package main
++
++import (
++	"maps"
++	"os"
++	"os/exec"
++	"path/filepath"
++	"strings"
++	"testing"
++
++	"github.com/go-git/go-git/v5"
++	"github.com/go-git/go-git/v5/plumbing"
++
++	"github.com/agent-fox-dev/agentkit-go/internal/testutil"
++)
++
++// gitCLI runs git in dir with a fixed identity, trusting ca, and returns its
++// trimmed output.
++func gitCLI(t *testing.T, dir, ca string, args ...string) string {
++	t.Helper()
++	cmd := exec.Command("git", append([]string{"-c", "user.name=Remote", "-c", "user.email=remote@example.com",
++		"-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", "-c", "init.defaultBranch=trunk", "-c", "http.sslCAInfo=" + ca}, args...)...)
++	cmd.Dir = dir
++	out, err := cmd.CombinedOutput()
++	if err != nil {
++		t.Fatalf("git %v: %v\n%s", args, err, out)
++	}
++	return strings.TrimSpace(string(out))
++}
++
++// A cloneRemote is a testutil.GitServer whose repository has trunk (its HEAD,
++// the default branch), main and dev, the lightweight tag v1 at main and the
++// annotated tag v2 at dev, with the files a client needs to reach it.
++type cloneRemote struct {
++	*testutil.Git
++	ca, token        string // the CA file and the token file
++	trunk, main, dev string // the branches' commits
++}
++
++// newCloneRemote starts a cloneRemote that requires the token tok and
++// answers the password denied with 403.
++func newCloneRemote(t *testing.T) *cloneRemote {
++	t.Helper()
++	g := testutil.GitServer(t, testutil.GitServerOptions{Token: "tok", ForbiddenToken: "denied"})
++	tmp := t.TempDir()
++	r := &cloneRemote{Git: g, ca: filepath.Join(tmp, "ca.pem"), token: filepath.Join(tmp, "token")}
++	if err := os.WriteFile(r.ca, g.CAPEM, 0o600); err != nil {
++		t.Fatal(err)
++	}
++	if err := os.WriteFile(r.token, []byte("tok\n"), 0o600); err != nil {
++		t.Fatal(err)
++	}
++	work := filepath.Join(tmp, "work")
++	testutil.WriteTree(t, work, sampleFiles())
++	gitCLI(t, work, r.ca, "init", "-q")
++	gitCLI(t, work, r.ca, "add", "-A")
++	gitCLI(t, work, r.ca, "commit", "-q", "-m", "trunk")
++	r.trunk = gitCLI(t, work, r.ca, "rev-parse", "HEAD")
++	for _, b := range []string{"main", "dev"} {
++		gitCLI(t, work, r.ca, "checkout", "-q", "-b", b, "trunk")
++		testutil.WriteTree(t, work, map[string]string{b + ".txt": b + "\n"})
++		gitCLI(t, work, r.ca, "add", "-A")
++		gitCLI(t, work, r.ca, "commit", "-q", "-m", b)
++	}
++	r.main = gitCLI(t, work, r.ca, "rev-parse", "main")
++	r.dev = gitCLI(t, work, r.ca, "rev-parse", "dev")
++	gitCLI(t, work, r.ca, "tag", "v1", "main")
++	gitCLI(t, work, r.ca, "tag", "-a", "-m", "release two", "v2", "dev")
++	authed := strings.Replace(g.URL, "https://", "https://x-access-token:tok@", 1)
++	gitCLI(t, work, r.ca, "push", "-q", authed, "--all")
++	gitCLI(t, work, r.ca, "push", "-q", authed, "--tags")
++	gitCLI(t, work, r.ca, "--git-dir", g.Dir, "symbolic-ref", "HEAD", "refs/heads/trunk")
++	return r
++}
++
++// args are the flags that clone r into dir with its token and CA.
++func (r *cloneRemote) args(dir string) []string {
++	return []string{"--clone-url", r.URL, "--dir", dir, "--git-token-file", r.token, "--git-ca-file", r.ca}
++}
++
++// branchScript prints the branch git_status reports.
++const branchScript = `print(git_status()["branch"])`
++
++// entries are the names in dir, or nil when it does not exist.
++func entries(t *testing.T, dir string) []string {
++	t.Helper()
++	es, err := os.ReadDir(dir)
++	if err != nil {
++		return nil
++	}
++	var names []string
++	for _, e := range es {
++		names = append(names, e.Name())
++	}
++	return names
++}
++
++func TestTheCloneHoldsTheWholeRemote(t *testing.T) {
++	r := newCloneRemote(t)
++	for _, c := range []struct {
++		ref    string // "" for none
++		branch string // the branch checked out, "" when detached
++		at     string // the commit HEAD is at
++		label  string
++	}{
++		{"", "trunk", r.trunk, "trunk"},
++		{"dev", "dev", r.dev, "dev"},
++		{"v1", "", r.main, "v1"},
++		{"v2", "", r.dev, "v2"},
++		{r.dev, "", r.dev, "detached"},
++	} {
++		t.Run("ref "+c.label, func(t *testing.T) {
++			dir := filepath.Join(t.TempDir(), "missing", "repo")
++			args := r.args(dir)
++			if c.ref != "" {
++				args = append(args, "--ref", c.ref)
++			}
++			res := runIn(t, "", testEnv(), append(append([]string{"call"}, args...), "--request", scriptRequest(t, branchScript))...)
++			if res.exit != 0 {
++				t.Fatalf("exit %d, stderr %s", res.exit, res.stderr)
++			}
++			if c.branch != "" && output(t, parseCall(t, res.stdout)) != c.branch {
++				t.Errorf("git_status reports %q, want %s", output(t, parseCall(t, res.stdout)), c.branch)
++			}
++			repo, err := git.PlainOpen(dir)
++			if err != nil {
++				t.Fatal(err)
++			}
++			if rem, err := repo.Remote("origin"); err != nil || rem.Config().URLs[0] != r.URL {
++				t.Errorf("origin is %v (%v), want %s", rem, err, r.URL)
++			}
++			for _, name := range []string{"refs/remotes/origin/trunk", "refs/remotes/origin/main", "refs/remotes/origin/dev", "refs/tags/v1", "refs/tags/v2"} {
++				if _, err := repo.Reference(plumbing.ReferenceName(name), false); err != nil {
++					t.Errorf("the clone has no %s: %v", name, err)
++				}
++			}
++			head, err := repo.Reference(plumbing.HEAD, false)
++			switch {
++			case err != nil:
++				t.Fatal(err)
++			case c.branch != "" && head.Target() != plumbing.NewBranchReferenceName(c.branch):
++				t.Errorf("HEAD is %v, want on %s", head, c.branch)
++			case c.branch == "" && (head.Type() != plumbing.HashReference || head.Hash().String() != c.at):
++				t.Errorf("HEAD is %v, want detached at %s", head, c.at)
++			}
++			if resolved, err := repo.Head(); err != nil || resolved.Hash().String() != c.at {
++				t.Errorf("HEAD resolves to %v (%v), want %s", resolved, err, c.at)
++			}
++			if oh, err := repo.Reference(plumbing.NewRemoteHEADReferenceName("origin"), false); err != nil ||
++				oh.Type() != plumbing.SymbolicReference || oh.Target() != "refs/remotes/origin/trunk" {
++				t.Errorf("refs/remotes/origin/HEAD is %v (%v), want symbolic to refs/remotes/origin/trunk", oh, err)
++			}
++			saidOnce(t, res.stderr, "codebox: cloning ", "codebox: cloning "+r.URL+" into "+dir)
++			saidOnce(t, res.stderr, "codebox: cloned ", "codebox: cloned "+r.URL+" at "+c.at+" ("+c.label+")")
++		})
++	}
++}
++
++func TestARestartServesTheCloneItMade(t *testing.T) {
++	r := newCloneRemote(t)
++	dir := filepath.Join(t.TempDir(), "repo")
++	if res := runIn(t, "", testEnv(), append([]string{"tools"}, r.args(dir)...)...); res.exit != 0 {
++		t.Fatalf("the first clone: exit %d, stderr %s", res.exit, res.stderr)
++	}
++	repo, err := git.PlainOpen(dir)
++	if err != nil {
++		t.Fatal(err)
++	}
++	wt, _ := repo.Worktree()
++	if err := wt.Checkout(&git.CheckoutOptions{Branch: plumbing.NewRemoteReferenceName("origin", "dev"), Force: true}); err != nil {
++		t.Fatal(err)
++	}
++	if err := os.WriteFile(filepath.Join(dir, "a.go"), []byte("package sample // changed\n"), 0o644); err != nil {
++		t.Fatal(err)
++	}
++	head, _ := repo.Head()
++	before := r.Requests()
++	res := runIn(t, "", testEnv(), append(append([]string{"tools"}, r.args(dir)...), "--ref", "main")...)
++	if res.exit != 0 {
++		t.Fatalf("the restart: exit %d, stderr %s", res.exit, res.stderr)
++	}
++	again, _ := git.PlainOpen(dir)
++	now, _ := again.Head()
++	b, _ := os.ReadFile(filepath.Join(dir, "a.go"))
++	if r.Requests() != before || now.Hash() != head.Hash() || now.Name() != head.Name() || string(b) != "package sample // changed\n" {
++		t.Errorf("the restart made %d requests, HEAD %v (was %v), a.go %q; want none, HEAD unchanged and the change kept", r.Requests()-before, now, head, b)
++	}
++	saidOnce(t, res.stderr, "already holds a clone", "codebox: "+dir+" already holds a clone of "+r.URL+"; serving it as it is")
++}
++
++func TestACloneRefusesADirectoryThatHoldsSomethingElse(t *testing.T) {
++	r := newCloneRemote(t)
++	for name, fill := range map[string]func(dir string){
++		"a file": func(dir string) { testutil.WriteTree(t, dir, map[string]string{"a.txt": "x\n"}) },
++		"a clone of another remote": func(dir string) {
++			g := newGitRepo(t, sampleFiles()).remote("origin", "https://other.example/r.git")
++			if err := os.Rename(g.dir, dir); err != nil {
++				t.Fatal(err)
++			}
++		},
++		"a repository without origin": func(dir string) {
++			if err := os.Rename(newGitRepo(t, sampleFiles()).dir, dir); err != nil {
++				t.Fatal(err)
++			}
++		},
++	} {
++		t.Run(name, func(t *testing.T) {
++			dir := filepath.Join(t.TempDir(), "repo")
++			fill(dir)
++			before, requests := snapshot(t, dir), r.Requests()
++			res := runIn(t, "", testEnv(), append([]string{"tools"}, r.args(dir)...)...)
++			if res.exit != 2 || !strings.Contains(res.stderr, "--dir") || len(lines(res.stderr)) != 1 ||
++				!maps.Equal(snapshot(t, dir), before) || r.Requests() != requests {
++				t.Fatalf("exit %d, stderr %q, %d requests, directory changed %v; want 2, one line naming --dir, none and unchanged",
++					res.exit, res.stderr, r.Requests()-requests, !maps.Equal(snapshot(t, dir), before))
++			}
++		})
++	}
++	t.Run("only lost+found", func(t *testing.T) {
++		dir := t.TempDir()
++		if err := os.Mkdir(filepath.Join(dir, "lost+found"), 0o700); err != nil {
++			t.Fatal(err)
++		}
++		if res := runIn(t, "", testEnv(), append([]string{"tools"}, r.args(dir)...)...); res.exit != 0 {
++			t.Fatalf("exit %d, stderr %s", res.exit, res.stderr)
++		}
++		if fi, err := os.Stat(filepath.Join(dir, "lost+found")); err != nil || !fi.IsDir() {
++			t.Fatalf("lost+found is gone: %v", err)
++		}
++		if _, err := git.PlainOpen(dir); err != nil {
++			t.Fatalf("no clone beside lost+found: %v", err)
++		}
++	})
++}
++
++func TestACloneURLMustBeHTTPSWithoutCredentials(t *testing.T) {
++	r := newCloneRemote(t)
++	hostPort := strings.TrimPrefix(strings.TrimSuffix(r.URL, "/repo.git"), "https://")
++	for _, u := range []string{
++		"http://host.example/r.git",
++		"git@host.example:r.git",
++		"file:///tmp/r",
++		"https://u7xk:s3cret-pass@" + hostPort + "/repo.git",
++		"https://u7xk@" + hostPort + "/repo.git",
++	} {
++		t.Run(u, func(t *testing.T) {
++			dir, idx := t.TempDir(), filepath.Join(t.TempDir(), "idx")
++			requests := r.Requests()
++			res := runIn(t, "", testEnv(), "tools", "--clone-url", u, "--dir", dir, "--index-dir", idx, "--git-token-file", r.token, "--git-ca-file", r.ca)
++			if res.exit != 2 || len(lines(res.stderr)) != 1 || strings.Contains(res.stderr, "u7xk") || strings.Contains(res.stderr, "s3cret-pass") ||
++				len(entries(t, dir)) != 0 || r.Requests() != requests || entries(t, idx) != nil {
++				t.Fatalf("exit %d, stderr %q, %d requests, --dir %v, --index-dir %v; want 2, one line without the user information, none, empty and absent",
++					res.exit, res.stderr, r.Requests()-requests, entries(t, dir), entries(t, idx))
++			}
++			if _, err := os.Stat(idx); err == nil {
++				t.Fatal("the index directory was created")
++			}
++		})
++	}
++	idx := filepath.Join(t.TempDir(), "idx")
++	res := run(t, "tools", "--ref", "main", "--dir", sampleTree(t), "--index-dir", idx)
++	if res.exit != 2 || strings.TrimSpace(res.stderr) != "codebox tools: --ref: needs --clone-url" {
++		t.Fatalf("--ref without --clone-url: exit %d, stderr %q", res.exit, res.stderr)
++	}
++	if _, err := os.Stat(idx); err == nil {
++		t.Fatal("the index directory was created")
++	}
++}
++
++func TestAFailedCloneLeavesTheDirectoryAsItWas(t *testing.T) {
++	r := newCloneRemote(t)
++	closed := newCloneRemote(t)
++	closed.Close()
++	tmp := t.TempDir()
++	wrong, denied := filepath.Join(tmp, "wrong"), filepath.Join(tmp, "denied")
++	_ = os.WriteFile(wrong, []byte("not-the-token\n"), 0o600)
++	_ = os.WriteFile(denied, []byte("denied\n"), 0o600)
++	missingCommit := strings.Repeat("ab", 20)
++	for _, c := range []struct {
++		name  string
++		args  func(dir string) []string
++		cause string
++	}{
++		{"an unreachable remote", func(dir string) []string { return closed.args(dir) }, "the remote cannot be reached"},
++		{"a wrong token", func(dir string) []string {
++			return []string{"--clone-url", r.URL, "--dir", dir, "--git-token-file", wrong, "--git-ca-file", r.ca}
++		}, "the credential was refused"},
++		{"a denied token", func(dir string) []string {
++			return []string{"--clone-url", r.URL, "--dir", dir, "--git-token-file", denied, "--git-ca-file", r.ca}
++		}, "the credential was refused"},
++		{"no token", func(dir string) []string { return []string{"--clone-url", r.URL, "--dir", dir, "--git-ca-file", r.ca} }, "the remote needs a credential"},
++		{"a ref that names nothing", func(dir string) []string { return append(r.args(dir), "--ref", "nope") }, "ref nope does not exist"},
++		{"a commit the remote does not have", func(dir string) []string { return append(r.args(dir), "--ref", missingCommit) }, "ref " + missingCommit + " does not exist"},
++	} {
++		for kind, mk := range map[string]func(t *testing.T) (dir, gone string){
++			"an empty directory": func(t *testing.T) (string, string) { return t.TempDir(), "" },
++			"only lost+found": func(t *testing.T) (string, string) {
++				dir := t.TempDir()
++				if err := os.Mkdir(filepath.Join(dir, "lost+found"), 0o700); err != nil {
++					t.Fatal(err)
++				}
++				return dir, ""
++			},
++			"a missing directory": func(t *testing.T) (string, string) {
++				missing := filepath.Join(t.TempDir(), "missing")
++				return filepath.Join(missing, "repo"), missing
++			},
++		} {
++			t.Run(c.name+"/"+kind, func(t *testing.T) {
++				dir, gone := mk(t)
++				before := entries(t, dir)
++				res := runIn(t, "", testEnv(), append([]string{"tools"}, c.args(dir)...)...)
++				url := r.URL
++				if c.name == "an unreachable remote" {
++					url = closed.URL
++				}
++				if res.exit != 1 || !strings.Contains(res.stderr, "codebox: cloning "+url+" failed: "+c.cause+"\n") {
++					t.Fatalf("exit %d, stderr %q; want 1 and the cause %q", res.exit, res.stderr, c.cause)
++				}
++				if got := entries(t, dir); strings.Join(got, ",") != strings.Join(before, ",") {
++					t.Errorf("--dir holds %v, want %v as before", got, before)
++				}
++				if gone != "" {
++					if _, err := os.Stat(gone); err == nil {
++						t.Errorf("%s was created and left behind", gone)
++					}
++				}
++			})
++		}
++	}
++}
+diff --git a/cmd/codebox/config.go b/cmd/codebox/config.go
+index dd94b9c..87f2cb1 100644
+--- a/cmd/codebox/config.go
++++ b/cmd/codebox/config.go
+@@ -18,7 +18,8 @@ import (
+ // them; callFlags are call's own and serveFlags serve's.
+ var (
+ 	everyFlag = []string{"dir", "tools", "read-only", "index-dir", "allow", "protect", "remotes",
+-		"git-token-file", "git-ca-file", "author-name", "author-email", "script-timeout", "script-max-calls"}
++		"git-token-file", "git-ca-file", "author-name", "author-email", "script-timeout", "script-max-calls",
++		"clone-url", "ref"}
+ 	callFlags  = []string{"request", "timeout"}
+ 	serveFlags = []string{"listen", "token-file"}
+ )
+diff --git a/gittools/helpers_test.go b/gittools/helpers_test.go
+index 757540f..f6c29cb 100644
+--- a/gittools/helpers_test.go
++++ b/gittools/helpers_test.go
+@@ -10,16 +10,12 @@ import (
+ 	"encoding/json"
+ 	"encoding/pem"
+ 	"math/big"
+-	"net/http"
+-	"net/http/cgi"
+-	"net/http/httptest"
+ 	"os"
+ 	"os/exec"
+ 	"path/filepath"
+ 	"slices"
+ 	"sort"
+ 	"strings"
+-	"sync/atomic"
+ 	"testing"
+ 	"time"
+ 
+@@ -358,15 +354,15 @@ func (f *fixture) onDisk(rel string) bool {
+ }
+ 
+ // A gitServer is a bare repository served over HTTPS by git http-backend,
+-// with pushes enabled, counting every request it receives.
++// with pushes enabled, counting every request it receives: a
++// testutil.GitServer filled from a fixture.
+ type gitServer struct {
+ 	t     *testing.T
+ 	URL   string // the repository's URL
+-	CAPEM []byte // the server's certificate, for Options.CABundle
++	CAPEM []byte // the CA of the server's certificate, for Options.CABundle
+ 	Dir   string // the bare repository on disk
+ 
+-	requests atomic.Int64
+-	srv      *httptest.Server
++	git *testutil.Git
+ }
+ 
+ // serverOptions shape a gitServer. With Token set every request must carry
+@@ -405,57 +401,14 @@ func runGit(t *testing.T, dir string, args ...string) string {
+ 	return strings.TrimSpace(string(out))
+ }
+ 
+-// serve starts a gitServer whose repository is a bare clone of f, and adds
+-// it to f as the remote name, with remote-tracking refs for each of f's
+-// branches as a fetch would leave them.
++// serve starts a gitServer whose repository holds f's branches and tags, as a
++// bare clone of f would, and adds it to f as the remote name, with
++// remote-tracking refs for each of f's branches as a fetch would leave them.
+ func serve(t *testing.T, f *fixture, name string, o serverOptions) *gitServer {
+ 	t.Helper()
+-	git := gitBinary(t)
+-	root := t.TempDir()
+-	dir := filepath.Join(root, "repo.git")
+-	runGit(t, root, "clone", "-q", "--bare", f.dir, dir)
+-	runGit(t, dir, "config", "http.receivepack", "true")
+-	s := &gitServer{t: t, Dir: dir}
+-	backend := &cgi.Handler{
+-		Path:       git,
+-		Args:       []string{"http-backend"},
+-		Env:        []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1"},
+-		InheritEnv: []string{"PATH", "HOME", "XDG_CONFIG_HOME", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM"},
+-	}
+-	stop := make(chan struct{})
+-	s.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+-		s.requests.Add(1)
+-		if o.Hang {
+-			select {
+-			case <-req.Context().Done():
+-			case <-stop:
+-			}
+-			return
+-		}
+-		if o.DenyAll {
+-			http.Error(w, "forbidden", http.StatusForbidden)
+-			return
+-		}
+-		if o.Token != "" {
+-			user, pass, ok := req.BasicAuth()
+-			if ok && o.Forbidden != "" && pass == o.Forbidden {
+-				http.Error(w, "forbidden", http.StatusForbidden)
+-				return
+-			}
+-			if !ok || user != "x-access-token" || pass != o.Token {
+-				w.Header().Set("WWW-Authenticate", `Basic realm="git"`)
+-				http.Error(w, "unauthorized", http.StatusUnauthorized)
+-				return
+-			}
+-		}
+-		backend.ServeHTTP(w, req)
+-	}))
+-	t.Cleanup(func() {
+-		close(stop)
+-		s.srv.Close()
+-	})
+-	s.URL = s.srv.URL + "/repo.git"
+-	s.CAPEM = pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: s.srv.Certificate().Raw})
++	g := testutil.GitServer(t, testutil.GitServerOptions{Token: o.Token, ForbiddenToken: o.Forbidden, Hang: o.Hang, DenyAll: o.DenyAll})
++	runGit(t, g.Dir, "fetch", "-q", f.dir, "+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*")
++	s := &gitServer{t: t, URL: g.URL, CAPEM: g.CAPEM, Dir: g.Dir, git: g}
+ 	f.addRemote(name, s.URL)
+ 	it, err := f.repo.Branches()
+ 	if err != nil {
+@@ -469,7 +422,7 @@ func serve(t *testing.T, f *fixture, name string, o serverOptions) *gitServer {
+ }
+ 
+ // count is how many requests the server has received.
+-func (s *gitServer) count() int64 { return s.requests.Load() }
++func (s *gitServer) count() int64 { return s.git.Requests() }
+ 
+ // ref is the SHA the server's ref name points at, or "" when it has none.
+ func (s *gitServer) ref(name string) string {
+@@ -516,11 +469,10 @@ func (s *gitServer) tag(name string) {
+ }
+ 
+ // close stops the server: a later request finds no one listening.
+-func (s *gitServer) close() { s.srv.Close() }
++func (s *gitServer) close() { s.git.Close() }
+ 
+ // untrustedCA is the PEM of a fresh self-signed certificate: a CA bundle
+-// that trusts no test server (every httptest TLS server shares one
+-// certificate, so another server's is no use).
++// that trusts no test server.
+ func untrustedCA(t *testing.T) []byte {
+ 	t.Helper()
+ 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+diff --git a/internal/testutil/gitserver.go b/internal/testutil/gitserver.go
+new file mode 100644
+index 0000000..412c95c
+--- /dev/null
++++ b/internal/testutil/gitserver.go
+@@ -0,0 +1,192 @@
++package testutil
++
++import (
++	"crypto/ecdsa"
++	"crypto/elliptic"
++	"crypto/rand"
++	"crypto/tls"
++	"crypto/x509"
++	"crypto/x509/pkix"
++	"encoding/pem"
++	"math/big"
++	"net"
++	"net/http"
++	"net/http/cgi"
++	"net/http/httptest"
++	"os/exec"
++	"path/filepath"
++	"sync"
++	"sync/atomic"
++	"testing"
++	"time"
++)
++
++// GitServerOptions shape a GitServer.
++type GitServerOptions struct {
++	// Token, when set, is required as basic auth x-access-token:<Token>; any
++	// other credential, or none, is answered 401.
++	Token string
++	// ForbiddenToken, when set, is a password answered 403, as a remote
++	// answers a credential it knows but denies.
++	ForbiddenToken string
++	// Listen is the address to listen on; empty means 127.0.0.1:0.
++	Listen string
++	// Hosts are DNS names the certificate is valid for besides 127.0.0.1.
++	Hosts []string
++	// Hang makes every request wait until its client gives up or the server
++	// is closed, as a remote that accepts connections and never answers.
++	Hang bool
++	// DenyAll answers 403 to every request.
++	DenyAll bool
++}
++
++// A Git is a bare repository served over HTTPS by git http-backend, pushes
++// included, behind a certificate of its own.
++type Git struct {
++	// URL is the repository's URL, https://127.0.0.1:<port>/repo.git.
++	URL string
++	// CAPEM is the PEM of the CA that signed the server's certificate, for a
++	// client to trust.
++	CAPEM []byte
++	// Dir is the bare repository on disk. It starts empty, with HEAD naming
++	// refs/heads/main; a test fills it by pushing or fetching into it.
++	Dir string
++
++	srv       *httptest.Server
++	requests  atomic.Int64
++	stop      chan struct{}
++	closeOnce sync.Once
++}
++
++// GitServer starts a Git that stops with the test. It skips the test when git
++// is not on PATH.
++func GitServer(t testing.TB, o GitServerOptions) *Git {
++	t.Helper()
++	git, err := exec.LookPath("git")
++	if err != nil {
++		t.Skip("git is not on PATH")
++	}
++	root := t.TempDir()
++	g := &Git{Dir: filepath.Join(root, "repo.git"), stop: make(chan struct{})}
++	for _, args := range [][]string{
++		{"init", "-q", "--bare", g.Dir},
++		{"--git-dir", g.Dir, "symbolic-ref", "HEAD", "refs/heads/main"},
++		{"--git-dir", g.Dir, "config", "http.receivepack", "true"},
++	} {
++		if out, err := exec.Command(git, args...).CombinedOutput(); err != nil {
++			t.Fatalf("git %v: %v\n%s", args, err, out)
++		}
++	}
++	backend := &cgi.Handler{
++		Path:       git,
++		Args:       []string{"http-backend"},
++		Env:        []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1"},
++		InheritEnv: []string{"PATH", "HOME", "XDG_CONFIG_HOME", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM"},
++	}
++	cert, caPEM := serverCertificate(t, o.Hosts)
++	addr := o.Listen
++	if addr == "" {
++		addr = "127.0.0.1:0"
++	}
++	l, err := net.Listen("tcp", addr)
++	if err != nil {
++		t.Fatalf("listening on %s: %v", addr, err)
++	}
++	g.srv = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		g.requests.Add(1)
++		switch {
++		case o.Hang:
++			select {
++			case <-r.Context().Done():
++			case <-g.stop:
++			}
++			return
++		case o.DenyAll:
++			http.Error(w, "forbidden", http.StatusForbidden)
++			return
++		case o.Token != "":
++			user, pass, ok := r.BasicAuth()
++			if ok && o.ForbiddenToken != "" && pass == o.ForbiddenToken {
++				http.Error(w, "forbidden", http.StatusForbidden)
++				return
++			}
++			if !ok || user != "x-access-token" || pass != o.Token {
++				w.Header().Set("WWW-Authenticate", `Basic realm="git"`)
++				http.Error(w, "unauthorized", http.StatusUnauthorized)
++				return
++			}
++		}
++		backend.ServeHTTP(w, r)
++	}))
++	_ = g.srv.Listener.Close()
++	g.srv.Listener = l
++	g.srv.TLS = &tls.Config{Certificates: []tls.Certificate{cert}}
++	g.srv.StartTLS()
++	t.Cleanup(g.Close)
++	g.URL = g.srv.URL + "/repo.git"
++	g.CAPEM = caPEM
++	return g
++}
++
++// Requests is how many requests the server has received.
++func (g *Git) Requests() int64 { return g.requests.Load() }
++
++// Close stops the server, so its URL refuses connections. It is safe to call
++// more than once.
++func (g *Git) Close() {
++	g.closeOnce.Do(func() {
++		close(g.stop)
++		g.srv.Close()
++	})
++}
++
++// serverCertificate is a certificate for 127.0.0.1 and hosts, signed by a CA
++// made for it, and that CA's PEM.
++func serverCertificate(t testing.TB, hosts []string) (tls.Certificate, []byte) {
++	t.Helper()
++	now := time.Now()
++	caKey := newKey(t)
++	caTmpl := &x509.Certificate{
++		SerialNumber:          big.NewInt(1),
++		Subject:               pkix.Name{CommonName: "testutil git server CA"},
++		NotBefore:             now.Add(-time.Hour),
++		NotAfter:              now.Add(24 * time.Hour),
++		IsCA:                  true,
++		BasicConstraintsValid: true,
++		KeyUsage:              x509.KeyUsageCertSign,
++	}
++	caDER, err := x509.CreateCertificate(rand.Reader, caTmpl, caTmpl, &caKey.PublicKey, caKey)
++	if err != nil {
++		t.Fatal(err)
++	}
++	ca, err := x509.ParseCertificate(caDER)
++	if err != nil {
++		t.Fatal(err)
++	}
++	key := newKey(t)
++	tmpl := &x509.Certificate{
++		SerialNumber: big.NewInt(2),
++		Subject:      pkix.Name{CommonName: "127.0.0.1"},
++		NotBefore:    now.Add(-time.Hour),
++		NotAfter:     now.Add(24 * time.Hour),
++		IPAddresses:  []net.IP{net.IPv4(127, 0, 0, 1)},
++		DNSNames:     hosts,
++		KeyUsage:     x509.KeyUsageDigitalSignature,
++		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
++	}
++	der, err := x509.CreateCertificate(rand.Reader, tmpl, ca, &key.PublicKey, caKey)
++	if err != nil {
++		t.Fatal(err)
++	}
++	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key},
++		pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caDER})
++}
++
++func newKey(t testing.TB) *ecdsa.PrivateKey {
++	t.Helper()
++	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
++	if err != nil {
++		t.Fatal(err)
++	}
++	return k
++}
+diff --git a/internal/testutil/gitserver_test.go b/internal/testutil/gitserver_test.go
+new file mode 100644
+index 0000000..351435a
+--- /dev/null
++++ b/internal/testutil/gitserver_test.go
+@@ -0,0 +1,77 @@
++package testutil
++
++import (
++	"crypto/tls"
++	"crypto/x509"
++	"net/http"
++	"os"
++	"os/exec"
++	"path/filepath"
++	"strings"
++	"testing"
++)
++
++// get is the status of a smart-HTTP ref advertisement request to g with the
++// password pass ("" for no credential), trusting only g's CA.
++func get(t *testing.T, g *Git, pass string) int {
++	t.Helper()
++	pool := x509.NewCertPool()
++	if !pool.AppendCertsFromPEM(g.CAPEM) {
++		t.Fatal("CAPEM holds no certificate")
++	}
++	c := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool}}}
++	req, _ := http.NewRequest(http.MethodGet, g.URL+"/info/refs?service=git-upload-pack", nil)
++	if pass != "" {
++		req.SetBasicAuth("x-access-token", pass)
++	}
++	res, err := c.Do(req)
++	if err != nil {
++		return 0
++	}
++	_ = res.Body.Close()
++	return res.StatusCode
++}
++
++func TestGitServerServesItsRepositoryBehindItsTokenAndCertificate(t *testing.T) {
++	g := GitServer(t, GitServerOptions{Token: "tok", ForbiddenToken: "denied"})
++	for pass, want := range map[string]int{"tok": http.StatusOK, "": http.StatusUnauthorized, "wrong": http.StatusUnauthorized, "denied": http.StatusForbidden} {
++		if got := get(t, g, pass); got != want {
++			t.Errorf("password %q: %d, want %d", pass, got, want)
++		}
++	}
++	if n := g.Requests(); n != 4 {
++		t.Errorf("Requests() = %d after four requests", n)
++	}
++
++	work := t.TempDir()
++	ca := filepath.Join(t.TempDir(), "ca.pem")
++	if err := os.WriteFile(ca, g.CAPEM, 0o600); err != nil {
++		t.Fatal(err)
++	}
++	authed := strings.Replace(g.URL, "https://", "https://x-access-token:tok@", 1)
++	git := func(args ...string) string {
++		t.Helper()
++		cmd := exec.Command("git", append([]string{"-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false",
++			"-c", "http.sslCAInfo=" + ca, "-c", "init.defaultBranch=main"}, args...)...)
++		cmd.Dir = work
++		out, err := cmd.CombinedOutput()
++		if err != nil {
++			t.Fatalf("git %v: %v\n%s", args, err, out)
++		}
++		return strings.TrimSpace(string(out))
++	}
++	git("init", "-q")
++	git("commit", "-q", "--allow-empty", "-m", "first")
++	git("push", "-q", authed, "HEAD:refs/heads/main")
++	head := git("rev-parse", "HEAD")
++	served, err := exec.Command("git", "--git-dir", g.Dir, "rev-parse", "refs/heads/main").Output()
++	if err != nil || strings.TrimSpace(string(served)) != head {
++		t.Fatalf("the bare repository's main is %q (%v), want the pushed %s", served, err, head)
++	}
++
++	g.Close()
++	g.Close()
++	if got := get(t, g, "tok"); got != 0 {
++		t.Errorf("after Close a request was answered %d, want a refused connection", got)
++	}
++}

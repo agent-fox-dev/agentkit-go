@@ -15,11 +15,13 @@ import (
 )
 
 // everyFlag are the flags every command takes, in the order the usage lists
-// them; callFlags are call's own.
+// them; callFlags are call's own and serveFlags serve's.
 var (
 	everyFlag = []string{"dir", "tools", "read-only", "index-dir", "allow", "protect", "remotes",
-		"git-token-file", "git-ca-file", "author-name", "author-email", "script-timeout", "script-max-calls"}
-	callFlags = []string{"request", "timeout"}
+		"git-token-file", "git-ca-file", "author-name", "author-email", "script-timeout", "script-max-calls",
+		"clone-url", "ref"}
+	callFlags  = []string{"request", "timeout"}
+	serveFlags = []string{"listen", "token-file"}
 )
 
 const (
@@ -63,8 +65,11 @@ type commandLine struct {
 // stray argument prints the usage and is errUsage.
 func readCommandLine(mode string, args []string, stderr io.Writer) (*commandLine, error) {
 	names := everyFlag
-	if mode == "call" {
+	switch mode {
+	case "call":
 		names = append(append([]string(nil), everyFlag...), callFlags...)
+	case "serve":
+		names = append(append([]string(nil), everyFlag...), serveFlags...)
 	}
 	c := &commandLine{mode: mode, flags: map[string]*textFlag{}}
 	fs := flag.NewFlagSet(mode, flag.ContinueOnError)
@@ -176,8 +181,10 @@ func (c *commandLine) settings() (settings, error) {
 }
 
 // checkDir resolves the served directory, the working directory when --dir is
-// absent or empty, and refuses one that does not exist or is not a directory.
-// workspace.Open accepts a root that does not exist, so this runs first.
+// absent or empty, and refuses one that does not exist or is not a directory;
+// with --clone-url one that does not exist is accepted, since the clone
+// creates it. workspace.Open accepts a root that does not exist, so this runs
+// first.
 func (c *commandLine) checkDir(s *settings) error {
 	s.dir, _ = c.given("dir")
 	if s.dir == "" {
@@ -187,8 +194,12 @@ func (c *commandLine) checkDir(s *settings) error {
 		}
 		s.dir = wd
 	}
+	_, cloning := c.given("clone-url")
 	fi, err := os.Stat(s.dir)
 	switch {
+	case errors.Is(err, fs.ErrNotExist) && cloning:
+		// The clone creates it, once the refusals have passed.
+		return nil
 	case errors.Is(err, fs.ErrNotExist):
 		return c.refuse("dir", "%s does not exist", s.dir)
 	case err != nil:
@@ -254,6 +265,24 @@ func (c *commandLine) values(s *settings) error {
 	}
 	s.authorName, _ = c.given("author-name")
 	s.authorEmail, _ = c.given("author-email")
+	if v, ok := c.given("clone-url"); ok {
+		if problem := cloneURLProblem(v); problem != "" {
+			return c.refuse("clone-url", "%s", problem)
+		}
+		s.cloneURL = v
+	}
+	if v, ok := c.given("ref"); ok {
+		if _, cloning := c.given("clone-url"); !cloning {
+			return c.refuse("ref", "needs --clone-url")
+		}
+		s.ref = v
+	}
+	if c.mode == "serve" {
+		s.listen = defaultListen
+		if v, ok := c.given("listen"); ok {
+			s.listen = v
+		}
+	}
 	return nil
 }
 
@@ -279,6 +308,35 @@ func (c *commandLine) files(s *settings) error {
 			return c.refuse("git-ca-file", "%s holds no PEM certificate", p)
 		}
 		s.caBundle = b
+	}
+	if c.mode == "serve" {
+		return c.serveToken(s)
+	}
+	return nil
+}
+
+// serveToken reads the bearer token serve's clients must present: the content
+// of --token-file, trimmed, when it is given; else the value of CODEBOX_TOKEN
+// when that is set; else none. A token file that cannot be read or is empty,
+// and a CODEBOX_TOKEN set to the empty string, are refused: an empty secret is
+// a mistake, not a choice to serve without one. A refusal never holds the
+// token.
+func (c *commandLine) serveToken(s *settings) error {
+	if p, ok := c.given("token-file"); ok {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return c.refuse("token-file", "cannot read %s: %v", p, unwrapPath(err))
+		}
+		if s.serveToken = strings.TrimSpace(string(b)); s.serveToken == "" {
+			return c.refuse("token-file", "%s is empty", p)
+		}
+		return nil
+	}
+	if v, ok := os.LookupEnv(tokenVariable); ok {
+		if v == "" {
+			return &refusal{fmt.Sprintf("codebox %s: %s is set but empty", c.mode, tokenVariable)}
+		}
+		s.serveToken = v
 	}
 	return nil
 }

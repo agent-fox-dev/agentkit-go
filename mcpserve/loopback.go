@@ -23,6 +23,11 @@ import (
 const (
 	// endpointPath is the one path an endpoint serves.
 	endpointPath = "/mcp"
+	// sessionHeader names the session a Streamable HTTP request belongs to.
+	sessionHeader = "Mcp-Session-Id"
+	// sessionOpen is the answer, and the logged reason, for a request that
+	// would open a second session.
+	sessionOpen = "a session is already open"
 	// tokenBytes is the size of a bearer token before it is hex-encoded.
 	tokenBytes = 24
 	// shutdownGrace is how long a stopping endpoint lets its requests finish
@@ -39,8 +44,8 @@ var (
 	headerTimeout            = 10 * time.Second
 	listenLoopback           = func() (net.Listener, error) { return net.Listen("tcp", "127.0.0.1:0") }
 	randomSource   io.Reader = rand.Reader
-	newSDKHandler            = func(srv *sdk.Server) http.Handler {
-		return sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return srv }, nil)
+	newSDKHandler            = func(srv *sdk.Server, opts *sdk.StreamableHTTPOptions) http.Handler {
+		return sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return srv }, opts)
 	}
 )
 
@@ -50,9 +55,10 @@ var (
 // It listens on 127.0.0.1 on a port the system chooses, with a token generated
 // for this call. Every request must carry "Authorization: Bearer <token>",
 // compared in constant time, or it is refused with 401 before its body is read;
-// only /mcp is served; and a request body is read up to wire.Defaults()'s message
-// size (413 above it) and must pass wire.Guard (400 if it does not) before the
-// SDK's handler, with its default stateful sessions, sees it.
+// only /mcp is served (404, and a "request refused" record, otherwise); and a
+// request body is read up to wire.Defaults()'s message size (413 above it) and
+// must pass wire.Guard (400 if it does not) before the SDK's handler, with its
+// default stateful sessions, sees it.
 //
 // The endpoint serves until Endpoint.Close is called or ctx ends, whichever
 // comes first. It then stops accepting connections, lets requests in flight
@@ -74,14 +80,28 @@ func (s *Server) ServeLoopback(ctx context.Context) (*Endpoint, error) {
 		_ = l.Close()
 		return nil, fmt.Errorf("mcpserve: generating a token: %w", err)
 	}
+	guarded := s.guarded(token, nil, newSDKHandler(s.srv, &sdk.StreamableHTTPOptions{MaxRequestBodyBytes: wire.Defaults().MaxMessageBytes}))
+	return &Endpoint{
+		URL:   "http://" + l.Addr().String() + endpointPath,
+		Token: token,
+		stop:  s.serveOn(ctx, l, guarded, nil),
+	}, nil
+}
+
+// serveOn serves handler on l until the stop it returns is called or ctx
+// ends, whichever comes first. Stopping stops accepting connections, lets
+// requests in flight finish for up to shutdownGrace, then closes what remains
+// and cancels the calls still running; then it runs after, when there is one,
+// and returns. The stop is safe to call more than once and from several
+// goroutines.
+func (s *Server) serveOn(ctx context.Context, l net.Listener, handler http.Handler, after func()) func() {
 	// life ends when the endpoint is force-closed. The SDK cancels a call only
 	// when its client asks, so each request carries life for the call handler
 	// to obey (see endWithLifetime).
 	life, end := context.WithCancel(context.Background())
-	guarded := s.guarded(token, newSDKHandler(s.srv))
 	hs := &http.Server{
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			guarded.ServeHTTP(w, r.WithContext(withLifetime(r.Context(), life)))
+			handler.ServeHTTP(w, r.WithContext(withLifetime(r.Context(), life)))
 		}),
 		ReadHeaderTimeout: headerTimeout,
 		BaseContext:       func(net.Listener) context.Context { return ctx },
@@ -94,12 +114,15 @@ func (s *Server) ServeLoopback(ctx context.Context) (*Endpoint, error) {
 	stop := func() {
 		once.Do(func() {
 			defer close(stopped)
-			defer end()
 			grace, cancel := context.WithTimeout(context.Background(), shutdownGrace)
 			defer cancel()
 			if hs.Shutdown(grace) != nil {
 				end()
 				_ = hs.Close()
+			}
+			end()
+			if after != nil {
+				after()
 			}
 		})
 	}
@@ -110,11 +133,7 @@ func (s *Server) ServeLoopback(ctx context.Context) (*Endpoint, error) {
 		case <-stopped:
 		}
 	}()
-	return &Endpoint{
-		URL:   "http://" + l.Addr().String() + endpointPath,
-		Token: token,
-		stop:  stop,
-	}, nil
+	return stop
 }
 
 // serverErrors receives what net/http reports about its own failures, such as a
@@ -139,21 +158,39 @@ func newToken() (string, error) {
 
 // guarded is the endpoint's trust boundary, in front of the SDK's handler. The
 // order matters: an unauthenticated peer learns nothing about the server and
-// makes it read no body, then only /mcp is served, and only then is the body
-// read, bounded and checked by wire.Guard, so the SDK's decoder, which accepts
-// a duplicate key, never sees a body wire would refuse.
-func (s *Server) guarded(token string, next http.Handler) http.Handler {
+// makes it read no body, then only /mcp is served, then a request that would
+// open a second session is refused (when the endpoint keeps a slot), and only
+// then is the body read, bounded and checked by wire.Guard, so the SDK's
+// decoder, which accepts a duplicate key, never sees a body wire would
+// refuse. An empty token serves every request without an Authorization check;
+// a nil slot admits any number of sessions.
+func (s *Server) guarded(token string, sl *slot, next http.Handler) http.Handler {
 	want := []byte("Bearer " + token)
 	limits := wire.Defaults()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if got := r.Header.Values("Authorization"); len(got) != 1 || subtle.ConstantTimeCompare([]byte(got[0]), want) != 1 {
-			w.Header().Set("WWW-Authenticate", "Bearer")
-			s.refuse(w, r, http.StatusUnauthorized, "unauthorized", "missing or wrong token")
-			return
+		if token != "" {
+			if got := r.Header.Values("Authorization"); len(got) != 1 || subtle.ConstantTimeCompare([]byte(got[0]), want) != 1 {
+				w.Header().Set("WWW-Authenticate", "Bearer")
+				s.refuse(w, r, http.StatusUnauthorized, "unauthorized", "missing or wrong token")
+				return
+			}
 		}
 		if r.URL.Path != endpointPath {
-			http.NotFound(w, r)
+			s.refuse(w, r, http.StatusNotFound, "not found", "path not served")
 			return
+		}
+		if sl != nil && r.Header.Get(sessionHeader) == "" {
+			if !sl.take() {
+				s.refuse(w, r, http.StatusConflict, sessionOpen, sessionOpen)
+				return
+			}
+			// The slot is the request's until it ends: a session the SDK
+			// opened for it keeps it, every other way out frees it. The
+			// session's opening is told before its id leaves in the
+			// response, so nothing the client does with it comes first.
+			ow := &openingWriter{ResponseWriter: w, sl: sl}
+			defer func() { sl.settle(ow.Header().Get(sessionHeader), ow.told) }()
+			w = ow
 		}
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limits.MaxMessageBytes))
 		var tooBig *http.MaxBytesError

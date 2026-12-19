@@ -39,7 +39,7 @@ func TestEachCallRefusalAndFailureIsLoggedOnceWithoutWorkspaceContentOrTheToken(
 	c.send(initFrame, readyFrame, call("1", `{"name":"t","arguments":{"ARGS":1,"ARGS":2}}`))
 	<-c.done //nolint:errcheck // the session ends on the bad frame; its log is what is checked
 	old := newSDKHandler
-	newSDKHandler = func(*sdk.Server) http.Handler {
+	newSDKHandler = func(*sdk.Server, *sdk.StreamableHTTPOptions) http.Handler {
 		return http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic("PANIC") })
 	}
 	bad := serveLoop(t, s)

@@ -28,7 +28,7 @@ AgentKit answers them once, as a library:
 | Stay in control of the shell | A shell guard that reads every command on a line and allows only the programs you list. An agent with a shell tool and no guard is refused at construction. |
 | Fewer round trips | Code mode: the model writes one short Starlark script that calls many tools, instead of one tool call per turn. |
 | Connect other tools | An MCP client that imports the tools of any MCP server, and an MCP server that serves AgentKit's tools to another harness such as Claude Code. |
-| Serve a repository without Go | `codebox`, one command that serves a git repository to a model through code mode alone (the file tools, code search, the git tools and an allowlisted shell, all called from scripts) as an MCP session on stdio or as a single call read from a file, inside a sandbox someone else runs. |
+| Serve a repository without Go | `codebox`, one command that serves a git repository to a model through code mode alone (the file tools, code search, the git tools and an allowlisted shell, all called from scripts) as an MCP session on stdio or over HTTP, one session at a time, or as a single call read from a file, inside a sandbox someone else runs; it can clone the repository at start-up and writes a JSON audit of every call and ref change. |
 | Run the model | A minimal agent loop with turn, cost and time limits, an event stream, and providers for Anthropic (direct, Vertex AI, Bedrock), OpenRouter and Ollama. |
 
 Each part works on its own: you can use the tools and the guard in your own

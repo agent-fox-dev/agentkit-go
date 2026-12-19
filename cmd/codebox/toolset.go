@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -14,6 +15,7 @@ import (
 	"github.com/agent-fox-dev/agentkit-go/codemode"
 	"github.com/agent-fox-dev/agentkit-go/codesearch"
 	"github.com/agent-fox-dev/agentkit-go/core"
+	"github.com/agent-fox-dev/agentkit-go/gittools"
 	"github.com/agent-fox-dev/agentkit-go/internal/pathutil"
 	"github.com/agent-fox-dev/agentkit-go/tools"
 	"github.com/agent-fox-dev/agentkit-go/workspace"
@@ -43,6 +45,14 @@ type settings struct {
 	// request and timeout are call's.
 	request request
 	timeout time.Duration
+	// cloneURL and ref are --clone-url and --ref: the repository to clone into
+	// dir at start-up, "" for none, and what to check out, "" for the remote's
+	// default branch.
+	cloneURL, ref string
+	// listen and serveToken are serve's: the address to listen on, and the
+	// bearer token its clients must present, "" for none.
+	listen     string
+	serveToken string
 }
 
 // refuse is the one-line refusal of a flag's value.
@@ -158,11 +168,12 @@ var newIndex = func(ws *workspace.Workspace, indexDir string) (tools.Index, erro
 	return codesearch.New(ws, codesearch.Options{IndexDir: indexDir})
 }
 
-// served is what a command serves: the runner over code_mode, and the index
-// it holds open.
+// served is what a command serves: the runner over code_mode, the index it
+// holds open, and the audit that records its calls.
 type served struct {
 	runner *agentkit.Runner
 	index  tools.Index
+	audit  *audit
 }
 
 // close releases the index, which removes its temporary directory.
@@ -187,14 +198,40 @@ func (s *served) close() {
 // counted where the platform may not serve it. A platform without zoekt gets
 // code_mode without code_search and one line on stderr. What an operator
 // would otherwise have to guess about the git tools is said on stderr last,
-// when nothing can be refused any more.
-func open(s settings, stderr io.Writer) (*served, error) {
+// when nothing can be refused any more, followed by the audit's codebox start
+// record.
+//
+// With --clone-url a --dir that already holds a clone of it is served as it
+// is, said once nothing can be refused. Otherwise the refusals run first, the
+// git tools' against a fresh empty directory and --remotes against origin,
+// then the refusal of a --dir that holds something else, then the index
+// directory's probe, and only then the clone, until ctx ends, after which the
+// git tools open over it.
+func open(ctx context.Context, s settings, stderr io.Writer) (*served, error) {
+	held, cloning := s.cloneState()
+	a := newAudit(stderr, sessionOf(s.mode))
+	var err error
 	late := &lateIndex{}
-	repo, err := s.openGit(late)
+	var repo *gittools.Repo
+	// The tools are named over servedDir; a clone names them over an empty
+	// directory, since --dir holds nothing yet and a workspace over a
+	// directory that does not exist cannot resolve its path's links.
+	servedDir := s.dir
+	if cloning {
+		var empty string
+		if empty, err = os.MkdirTemp("", "codebox-tools-"); err != nil {
+			return nil, fmt.Errorf("codebox: the tools: %v", err)
+		}
+		defer func() { _ = os.RemoveAll(empty) }()
+		servedDir = empty
+		repo, err = s.preCloneGit(empty)
+	} else {
+		repo, err = s.openGit(late, a.refChange)
+	}
 	if err != nil {
 		return nil, err
 	}
-	ws, err := workspace.Open(s.dir, workspace.Options{})
+	ws, err := workspace.Open(servedDir, workspace.Options{})
 	if err != nil {
 		return nil, fmt.Errorf("codebox: opening %s: %v", s.dir, err)
 	}
@@ -213,10 +250,26 @@ func open(s settings, stderr io.Writer) (*served, error) {
 	if err != nil {
 		return nil, err
 	}
+	if cloning {
+		if err := s.refuseOccupied(); err != nil {
+			return nil, err
+		}
+	}
 
 	indexDir, err := s.storeDir(stderr)
 	if err != nil {
 		return nil, err
+	}
+	if held {
+		s.sayHeld(stderr)
+	}
+	if cloning {
+		if repo, err = s.cloneAndOpen(ctx, late, a.refChange, stderr); err != nil {
+			return nil, err
+		}
+		if ws, err = workspace.Open(s.dir, workspace.Options{}); err != nil {
+			return nil, fmt.Errorf("codebox: opening %s: %v", s.dir, err)
+		}
 	}
 	idx, err := newIndex(ws, indexDir)
 	switch {
@@ -228,7 +281,7 @@ func open(s settings, stderr io.Writer) (*served, error) {
 		opts.Index = idx
 		late.set(idx)
 	}
-	out := &served{index: opts.Index}
+	out := &served{index: opts.Index, audit: a}
 	all, err := tools.For(ws, opts)
 	if err != nil {
 		out.close()
@@ -245,12 +298,13 @@ func open(s settings, stderr io.Writer) (*served, error) {
 		out.close()
 		return nil, fmt.Errorf("codebox: code_mode: %v", err)
 	}
-	out.runner, err = agentkit.NewRunner(agentkit.Toolset{Tools: []core.Tool{cm}, Guard: newGuard(ws, s.allow)})
+	out.runner, err = agentkit.NewRunner(a.toolset([]core.Tool{cm}, newGuard(ws, s.allow)))
 	if err != nil {
 		out.close()
 		return nil, fmt.Errorf("codebox: the runner: %v", err)
 	}
 	s.gitNotices(repo, stderr)
+	a.start(versionFrom(buildInfo()), s.mode, s.dir, toolNames(bound), s.allow, repo.Protected(), repo.Remotes())
 	return out, nil
 }
 

@@ -409,7 +409,17 @@ fmt.Println(ep.ClaudeConfig("agentkit")) // pass to `claude --mcp-config`
 ```
 
 `srv.ServeStdio(ctx)` serves on the process's stdin and stdout instead, for a
-harness that starts your program as a child. Every call goes through
+harness that starts your program as a child. For a harness that is not on
+the machine, a pod reaching a container through its platform's ingress,
+`srv.ServeListen` serves on an address, one session at a time, behind an
+optional token:
+
+```go
+ep, err := srv.ServeListen(ctx, mcpserve.ListenOptions{Addr: ":8080", Token: token})
+```
+
+A second session while one is open gets 409, and `ListenOptions.OnSession`
+is told when each session opens and ends. Every call goes through
 `Runner.Call`, so a guard block reaches the harness as an error result.
 Options and limits:
 [MCP serving](configuration.md#mcp-serving-mcpserveoptions).
@@ -462,6 +472,25 @@ what changed since:
 export CODEBOX_INDEX_DIR=/var/cache/codebox-index   # or --index-dir on each call
 codebox call --dir /work/checkout --request /tmp/request.json
 ```
+
+A harness that is not in the same sandbox, in a pod beside it, connects
+over HTTP: `codebox serve` serves one MCP session at a time at `/mcp` on
+`--listen` (`:8080`), behind the bearer token in `--token-file` or
+`CODEBOX_TOKEN`, and a second session at once is refused with 409. With
+`--clone-url` it clones the repository into `--dir` first, so the pod can
+start on an empty volume, and serves the clone it already made when it
+restarts:
+
+```bash
+export CODEBOX_TOKEN=$(cat /var/run/secrets/codebox/token)
+codebox serve --clone-url https://github.com/acme/app.git --ref main \
+  --dir /work/app --git-token-file /var/run/secrets/git/token
+```
+
+Every command writes an audit on stderr, one JSON line per tool call, a
+script's nested calls included, and one per ref a git tool moves, with its
+old and new SHA, and never a file's contents, a script, arguments, results or
+a token; a log pipeline reads it as it is.
 
 Every flag has a `CODEBOX_` variable, so a container image sets them in its
 environment. The branch the remote's HEAD names is protected unless
