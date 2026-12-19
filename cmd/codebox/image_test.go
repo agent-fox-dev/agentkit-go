@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -36,23 +35,11 @@ var (
 	derived   []string
 )
 
-// repoRoot is the repository's top-level directory, the image's build
+// imageTestsOn skips the test unless the image tests are turned on, Podman
+// is on PATH, the run is not -short and the repository root's .git is a
+// directory, and otherwise returns the repository root, the image's build
 // context.
-func repoRoot(t testing.TB) string {
-	t.Helper()
-	root, err := filepath.Abs(filepath.Join("..", ".."))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return root
-}
-
-// testImage skips the test unless the image tests are turned on, Podman is on
-// PATH, the run is not -short and the repository root's .git is a directory,
-// and otherwise returns the codebox image built from the repository's
-// Containerfile, once per test binary. The build keeps no layer images, which
-// would otherwise leave gigabytes behind on every run.
-func testImage(t *testing.T) string {
+func imageTestsOn(t *testing.T) string {
 	t.Helper()
 	switch {
 	case os.Getenv(imageTestsVariable) != "1":
@@ -63,14 +50,27 @@ func testImage(t *testing.T) string {
 	if _, err := exec.LookPath("podman"); err != nil {
 		t.Skip("podman is not on PATH")
 	}
-	root := repoRoot(t)
+	root := testutil.RepoRoot(t)
 	if fi, err := os.Stat(filepath.Join(root, ".git")); err != nil || !fi.IsDir() {
 		t.Skip("the repository root's .git is not a directory, so the build could not stamp codebox's version")
 	}
+	return root
+}
+
+// testImage is imageTestsOn, then the codebox image built from the
+// repository's Containerfile, once per test binary. The build keeps no layer
+// images, which would otherwise leave gigabytes behind on every run.
+func testImage(t *testing.T) string {
+	t.Helper()
+	root := imageTestsOn(t)
 	imageOnce.Do(func() {
 		name := fmt.Sprintf("localhost/codebox-test:%d", os.Getpid())
-		res := podmanRun(t, 40*time.Minute, "", "build", "--layers=false", "-t", name, "-f", filepath.Join(root, "containers", "codebox", "Containerfile"), root)
-		if res.exit != 0 {
+		res, err := podmanExec(40*time.Minute, "", "build", "--layers=false", "-t", name, "-f", filepath.Join(root, "containers", "codebox", "Containerfile"), root)
+		switch {
+		case err != nil:
+			imageErr = fmt.Errorf("podman build: %v", err)
+			return
+		case res.exit != 0:
 			imageErr = fmt.Errorf("podman build: exit %d\n%s", res.exit, tail(res.stdout+res.stderr, 40))
 			return
 		}
@@ -113,22 +113,26 @@ func removeImages() {
 	}
 }
 
-// podmanRun runs podman with args and stdin, bounded at d.
-func podmanRun(t testing.TB, d time.Duration, stdin string, args ...string) result {
-	t.Helper()
+// podmanExec runs podman with args and stdin, bounded at d; the error says
+// podman could not run.
+func podmanExec(d time.Duration, stdin string, args ...string) (result, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), d)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "podman", args...)
 	cmd.Stdin = strings.NewReader(stdin)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	err := cmd.Run()
-	res := result{stdout: stdout.String(), stderr: stderr.String()}
-	var ee *exec.ExitError
-	switch {
-	case errors.As(err, &ee):
-		res.exit = ee.ExitCode()
-	case err != nil:
+	res := result{}
+	code, err := exitOf(cmd.Run())
+	res.stdout, res.stderr, res.exit = stdout.String(), stderr.String(), code
+	return res, err
+}
+
+// podmanRun is podmanExec, failing the test when podman could not run.
+func podmanRun(t testing.TB, d time.Duration, stdin string, args ...string) result {
+	t.Helper()
+	res, err := podmanExec(d, stdin, args...)
+	if err != nil {
 		t.Fatalf("podman %v: %v", args, err)
 	}
 	return res
@@ -147,16 +151,6 @@ func tail(s string, n int) string {
 		ls = ls[len(ls)-n:]
 	}
 	return strings.Join(ls, "\n")
-}
-
-// requestBody is a code_mode call of script, as codebox call reads it.
-func requestBody(t *testing.T, script string) string {
-	t.Helper()
-	body, err := json.Marshal(map[string]any{"name": "code_mode", "input": map[string]string{"script": script}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(body)
 }
 
 // listedNames are the tool names of codebox tools' output.
@@ -351,13 +345,14 @@ func worldReadable(t *testing.T, name string, content []byte) string {
 }
 
 func TestImageKeepsTheDevelopersOwnership(t *testing.T) {
-	img := testImage(t)
+	imageTestsOn(t)
 	if runtime.GOOS != "linux" {
 		t.Skip("--userns=keep-id gives the developer's ownership only on a Linux host")
 	}
 	if res := podman(t, "info", "--format", "{{.Host.Security.Rootless}}"); strings.TrimSpace(res.stdout) != "true" {
 		t.Skip("podman is not rootless, so --userns=keep-id does not map the developer's UID")
 	}
+	img := testImage(t)
 	g := newGitRepo(t, map[string]string{"a.txt": "a\n"}).remote("origin", "https://127.0.0.1:1/r.git").branch("fix/x", nil).checkout("fix/x")
 	start := time.Now().Add(-time.Second)
 	req := requestBody(t, `write_file(path="new.txt", content="n")

@@ -448,7 +448,8 @@ publish port 8080:
 ```yaml
 containers:
   - name: codebox
-    image: ghcr.io/agent-fox-dev/codebox:<version>
+    # derived from ghcr.io/agent-fox-dev/codebox with go and make added
+    image: ghcr.io/acme/app-codebox:<version>
     args: [serve, --listen, ":8080", --clone-url, "https://github.com/acme/app.git",
            --ref, main, --allow, "go,make", --protect, main]
     ports:

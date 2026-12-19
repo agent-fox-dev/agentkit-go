@@ -269,22 +269,7 @@ func open(ctx context.Context, s settings, stderr io.Writer) (*served, error) {
 	if err != nil {
 		return nil, err
 	}
-	ws, err := workspace.Open(servedDir, workspaceOptions)
-	if err != nil {
-		return nil, fmt.Errorf("codebox: opening %s: %v", s.dir, err)
-	}
-	opts := tools.Options{Env: tools.ReducedEnv(os.Environ(), "CODEBOX_")}
-	builtin, err := tools.For(ws, opts)
-	if err != nil {
-		return nil, fmt.Errorf("codebox: the tools: %v", err)
-	}
-	if len(s.allow) == 0 {
-		builtin = slices.DeleteFunc(builtin, func(t core.Tool) bool { return isShell(t.Name) })
-	}
-	names := toolNames(builtin)
-	names = append(names, "code_search")
-	names = append(names, toolNames(repo.Tools())...)
-	chosen, err := s.choose(names)
+	ws, opts, chosen, err := s.selection(servedDir, repo)
 	if err != nil {
 		return nil, err
 	}
@@ -349,6 +334,32 @@ func open(ctx context.Context, s settings, stderr io.Writer) (*served, error) {
 	s.gitNotices(repo, stderr)
 	a.start(versionFrom(buildInfo()), s.mode, s.dir, toolNames(bound), s.allow, repo.Protected(), repo.Remotes())
 	return out, nil
+}
+
+// selection opens the workspace over dir and checks the --tools and
+// --read-only selection, by name, against what codebox serves: the built-in
+// tools (the shell tools only with --allow), code_search, counted where the
+// platform may not serve it, and repo's git tools. It creates nothing.
+func (s settings) selection(dir string, repo *gittools.Repo) (*workspace.Workspace, tools.Options, []string, error) {
+	opts := tools.Options{Env: tools.ReducedEnv(os.Environ(), "CODEBOX_")}
+	ws, err := workspace.Open(dir, workspaceOptions)
+	if err != nil {
+		return nil, opts, nil, fmt.Errorf("codebox: opening %s: %v", s.dir, err)
+	}
+	builtin, err := tools.For(ws, opts)
+	if err != nil {
+		return nil, opts, nil, fmt.Errorf("codebox: the tools: %v", err)
+	}
+	if len(s.allow) == 0 {
+		builtin = slices.DeleteFunc(builtin, func(t core.Tool) bool { return isShell(t.Name) })
+	}
+	names := append(toolNames(builtin), "code_search")
+	names = append(names, toolNames(repo.Tools())...)
+	chosen, err := s.choose(names)
+	if err != nil {
+		return nil, opts, nil, err
+	}
+	return ws, opts, chosen, nil
 }
 
 // workspaceOptions open the workspace without git's global excludes, so no

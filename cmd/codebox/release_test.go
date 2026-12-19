@@ -11,9 +11,6 @@ import (
 	"github.com/agent-fox-dev/agentkit-go/internal/testutil"
 )
 
-// versionScript is the script the image workflow runs for the version.
-var versionScript = filepath.Join("..", "..", ".github", "scripts", "image-version.sh")
-
 func TestTheImageVersionComesFromThePrefixedTag(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the release workflow runs the script with bash on Linux")
@@ -23,11 +20,8 @@ func TestTheImageVersionComesFromThePrefixedTag(t *testing.T) {
 			t.Skip(tool + " is not on PATH")
 		}
 	}
+	script := filepath.Join(testutil.RepoRoot(t), ".github", "scripts", "image-version.sh")
 	testutil.Hermetic(t)
-	script, err := filepath.Abs(versionScript)
-	if err != nil {
-		t.Fatal(err)
-	}
 	git := func(t *testing.T, dir string, args ...string) string {
 		t.Helper()
 		cmd := exec.Command("git", append([]string{"-c", "user.name=R", "-c", "user.email=r@x", "-c", "commit.gpgsign=false",

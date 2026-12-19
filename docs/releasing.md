@@ -26,7 +26,7 @@ Nothing else is published: no binaries, archives, formulae or charts.
    `make test-image`, which builds the codebox image with Podman and runs
    it.
 2. Tag the release commit for the root module and the nested modules, and
-   push the tags together:
+   push the codebox tag on its own, after the others:
 
    ```bash
    git tag v0.10.0
@@ -34,11 +34,15 @@ Nothing else is published: no binaries, archives, formulae or charts.
    git tag mcpserve/v0.10.0
    git tag gittools/v0.10.0
    git tag cmd/codebox/v0.10.0
-   git push origin v0.10.0 codesearch/v0.10.0 mcpserve/v0.10.0 gittools/v0.10.0 cmd/codebox/v0.10.0
+   git push origin v0.10.0 codesearch/v0.10.0 mcpserve/v0.10.0 gittools/v0.10.0
+   git push origin cmd/codebox/v0.10.0
    ```
 
-   The `cmd/codebox/v0.10.0` tag starts the image build, which publishes
-   `ghcr.io/agent-fox-dev/codebox:0.10.0` and moves `:latest` to it.
+   The `cmd/codebox/v0.10.0` push starts the image build, which publishes
+   `ghcr.io/agent-fox-dev/codebox:0.10.0` and moves `:latest` to it. It gets
+   a push of its own because GitHub starts no workflow for the tags of a push
+   that carries more than three. When a build did not start, run
+   `build-codebox-image.yaml` by hand on the tag.
 
 ## The codebox image
 
@@ -48,8 +52,8 @@ hand (`workflow_dispatch`), through the reusable `inc-build.yaml` with
 version from the `cmd/codebox/v*` tags alone, so the root's and the other
 modules' tags on the same commit do not count: the tag on the commit is a
 release (`0.10.0`), and any other commit gets `git describe` of the nearest
-such tag (`0.10.0-3-gabc1234`), or its short SHA. Only a release tag moves
-`latest`; a manual run never does.
+such tag (`0.10.0-3-gabc1234`), or its short SHA. Only a run on a release tag
+moves `latest`; a manual run from a branch never does.
 
 Before the first release, set in the repository's settings:
 

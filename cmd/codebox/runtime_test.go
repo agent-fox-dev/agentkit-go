@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -58,11 +57,7 @@ func runMode(t *testing.T, mode string, env []string, args ...string) result {
 		t.Fatalf("codebox %s ran past ten seconds (%v); stderr:\n%s", mode, <-done, stderr.String())
 	}
 	res := result{stdout: stdout.String(), stderr: stderr.String()}
-	var ee *exec.ExitError
-	switch {
-	case errors.As(err, &ee):
-		res.exit = ee.ExitCode()
-	case err != nil:
+	if res.exit, err = exitOf(err); err != nil {
 		t.Fatalf("running codebox %s: %v", mode, err)
 	}
 	return res
