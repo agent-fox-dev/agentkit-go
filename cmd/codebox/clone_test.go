@@ -78,8 +78,12 @@ func (r *cloneRemote) args(dir string) []string {
 	return []string{"--clone-url", r.URL, "--dir", dir, "--git-token-file", r.token, "--git-ca-file", r.ca}
 }
 
-// branchScript prints the branch git_status reports.
-const branchScript = `print(git_status()["branch"])`
+// branchScript writes a file, failing when the write does, and prints the
+// branch git_status reports.
+const branchScript = `w = write_file(path="served.txt", content="x")
+if is_error(w):
+    fail(w.error + ": " + w.detail)
+print(git_status()["branch"])`
 
 // entries are the names in dir, or nil when it does not exist.
 func entries(t *testing.T, dir string) []string {
@@ -118,6 +122,9 @@ func TestTheCloneHoldsTheWholeRemote(t *testing.T) {
 			res := runIn(t, "", testEnv(), append(append([]string{"call"}, args...), "--request", scriptRequest(t, branchScript))...)
 			if res.exit != 0 {
 				t.Fatalf("exit %d, stderr %s", res.exit, res.stderr)
+			}
+			if !parseCall(t, res.stdout).OK {
+				t.Fatalf("the script failed over the clone: %s", res.stdout)
 			}
 			if c.branch != "" && output(t, parseCall(t, res.stdout)) != c.branch {
 				t.Errorf("git_status reports %q, want %s", output(t, parseCall(t, res.stdout)), c.branch)

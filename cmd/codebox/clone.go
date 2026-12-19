@@ -41,21 +41,16 @@ func (s settings) cloneStart(stderr io.Writer) (bool, error) {
 	return true, s.refuseOccupied()
 }
 
-// preCloneGit is the git tools as the clone will serve them, built over a
-// fresh empty directory so that the selection can be refused before the
+// preCloneGit is the git tools as the clone will serve them, built over the
+// empty directory empty so that the selection can be refused before the
 // clone: their names do not depend on the repository. --remotes is checked
 // against origin, the one remote a clone has.
-func (s settings) preCloneGit() (*gittools.Repo, error) {
+func (s settings) preCloneGit(empty string) (*gittools.Repo, error) {
 	for _, r := range s.remotes {
 		if r != "origin" {
 			return nil, &refusal{fmt.Sprintf("codebox %s: %v", s.mode, fmt.Errorf("%w %q", gittools.ErrUnknownRemote, r))}
 		}
 	}
-	empty, err := os.MkdirTemp("", "codebox-tools-")
-	if err != nil {
-		return nil, fmt.Errorf("codebox: the git tools: %v", err)
-	}
-	defer func() { _ = os.RemoveAll(empty) }()
 	shadow := s
 	shadow.dir, shadow.remotes = empty, nil
 	return shadow.openGit(nil)

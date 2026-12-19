@@ -209,15 +209,25 @@ func open(s settings, stderr io.Writer) (*served, error) {
 	}
 	late := &lateIndex{}
 	var repo *gittools.Repo
+	// The tools are named over servedDir; a clone names them over an empty
+	// directory, since --dir holds nothing yet and a workspace over a
+	// directory that does not exist cannot resolve its path's links.
+	servedDir := s.dir
 	if cloning {
-		repo, err = s.preCloneGit()
+		empty, err := os.MkdirTemp("", "codebox-tools-")
+		if err != nil {
+			return nil, fmt.Errorf("codebox: the tools: %v", err)
+		}
+		defer func() { _ = os.RemoveAll(empty) }()
+		servedDir = empty
+		repo, err = s.preCloneGit(empty)
 	} else {
 		repo, err = s.openGit(late)
 	}
 	if err != nil {
 		return nil, err
 	}
-	ws, err := workspace.Open(s.dir, workspace.Options{})
+	ws, err := workspace.Open(servedDir, workspace.Options{})
 	if err != nil {
 		return nil, fmt.Errorf("codebox: opening %s: %v", s.dir, err)
 	}
@@ -244,6 +254,9 @@ func open(s settings, stderr io.Writer) (*served, error) {
 	if cloning {
 		if repo, err = s.cloneAndOpen(late, stderr); err != nil {
 			return nil, err
+		}
+		if ws, err = workspace.Open(s.dir, workspace.Options{}); err != nil {
+			return nil, fmt.Errorf("codebox: opening %s: %v", s.dir, err)
 		}
 	}
 	idx, err := newIndex(ws, indexDir)
