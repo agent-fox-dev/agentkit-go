@@ -3,7 +3,7 @@
   "spec_id": "39",
   "spec_name": "codebox_image",
   "schema_version": 3,
-  "updated_at": "",
+  "updated_at": "2026-12-19T08:46:10Z",
   "activation": {
     "profile": "full",
     "intent_hash": "b948216798dbcdd4fd59cc87848967d200262c30723b24ad5fc446f027aa6a5e",
@@ -15,7 +15,115 @@
   "tasks": [
     {
       "id": 1,
-      "state": "pending"
+      "state": "done",
+      "evidence": [
+        {
+          "covers": "REQ-1.1",
+          "tests": [
+            {
+              "test": "./cmd/codebox:TestImageRunsCodebox",
+              "failed": {
+                "at": "2026-12-19T08:41:33Z",
+                "tree": "6e405f8fd696d05bf15cc0cad2bd4a1639647f40",
+                "commit": "c25caa783e87cee5404090172c51cca7f2443397",
+                "patch": "489ca98ea93b3159607aa73f84a19184ebbc6d05e85991d1d155abfb4cc7eec1"
+              },
+              "passed": {
+                "at": "2026-12-19T08:44:35Z",
+                "tree": "e29eea9e24bb8ff30643bbe8155840dca3879595"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "cmd/codebox/image_test.go",
+              "red": "e2f9465b98f75bfbc23a7584c33b9bae8af4ac76092b22da9b65c912dc3461de"
+            },
+            {
+              "path": "cmd/codebox/helpers_test.go",
+              "red": "67d6993c883a7321ad0ef82d34ec2f9680182b4d2c935d9b0bf5a8d19ba10e78"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-1.2",
+          "tests": [
+            {
+              "test": "./cmd/codebox:TestImageHoldsOnlyWhatCodeboxNeeds",
+              "failed": {
+                "at": "2026-12-19T08:41:33Z",
+                "tree": "6e405f8fd696d05bf15cc0cad2bd4a1639647f40",
+                "commit": "c25caa783e87cee5404090172c51cca7f2443397",
+                "patch": "489ca98ea93b3159607aa73f84a19184ebbc6d05e85991d1d155abfb4cc7eec1"
+              },
+              "passed": {
+                "at": "2026-12-19T08:44:35Z",
+                "tree": "e29eea9e24bb8ff30643bbe8155840dca3879595"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "cmd/codebox/image_test.go",
+              "red": "e2f9465b98f75bfbc23a7584c33b9bae8af4ac76092b22da9b65c912dc3461de"
+            },
+            {
+              "path": "cmd/codebox/helpers_test.go",
+              "red": "67d6993c883a7321ad0ef82d34ec2f9680182b4d2c935d9b0bf5a8d19ba10e78"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-1.3",
+          "tests": [
+            {
+              "test": "./cmd/codebox:TestImageCanBeDerived",
+              "failed": {
+                "at": "2026-12-19T08:41:33Z",
+                "tree": "6e405f8fd696d05bf15cc0cad2bd4a1639647f40",
+                "commit": "c25caa783e87cee5404090172c51cca7f2443397",
+                "patch": "489ca98ea93b3159607aa73f84a19184ebbc6d05e85991d1d155abfb4cc7eec1"
+              },
+              "passed": {
+                "at": "2026-12-19T08:44:35Z",
+                "tree": "e29eea9e24bb8ff30643bbe8155840dca3879595"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "cmd/codebox/image_test.go",
+              "red": "e2f9465b98f75bfbc23a7584c33b9bae8af4ac76092b22da9b65c912dc3461de"
+            },
+            {
+              "path": "cmd/codebox/helpers_test.go",
+              "red": "67d6993c883a7321ad0ef82d34ec2f9680182b4d2c935d9b0bf5a8d19ba10e78"
+            }
+          ]
+        }
+      ],
+      "touched": [
+        {
+          "path": "Makefile",
+          "sha256": "6dc8a5bba54cd20c904420aa48df00b943c5a5ecda7f5d79434300c34ff3dcfd"
+        },
+        {
+          "path": "cmd/codebox/helpers_test.go",
+          "sha256": "67d6993c883a7321ad0ef82d34ec2f9680182b4d2c935d9b0bf5a8d19ba10e78"
+        },
+        {
+          "path": "cmd/codebox/image_test.go",
+          "sha256": "e2f9465b98f75bfbc23a7584c33b9bae8af4ac76092b22da9b65c912dc3461de"
+        },
+        {
+          "path": "containers/codebox/Containerfile",
+          "absent": true
+        },
+        {
+          "path": "docs/development.md",
+          "sha256": "1307779579249cdd1190a9cf2794cc5c8ed3d628780d40c41abcc92f5348f552"
+        }
+      ]
     },
     {
       "id": 2,

@@ -55,13 +55,14 @@ func binary(t testing.TB) string {
 }
 
 // TestMain gives the in-process runs the test author and removes the built
-// binary after the package's tests.
+// binary, and the images the image tests built, after the package's tests.
 func TestMain(m *testing.M) {
 	for _, kv := range testAuthor {
 		k, v, _ := strings.Cut(kv, "=")
 		_ = os.Setenv(k, v)
 	}
 	code := m.Run()
+	removeImages()
 	if binPath != "" {
 		_ = os.RemoveAll(filepath.Dir(binPath))
 	}

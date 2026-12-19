@@ -1,0 +1,232 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// imageTestsVariable turns the image tests on; make test-image sets it.
+const imageTestsVariable = "AGENTKIT_IMAGE_TESTS"
+
+var (
+	imageOnce sync.Once
+	imageName string
+	imageErr  error
+
+	// derived are the images built from the test image, removed before it.
+	derivedMu sync.Mutex
+	derived   []string
+)
+
+// repoRoot is the repository's top-level directory, the image's build
+// context.
+func repoRoot(t testing.TB) string {
+	t.Helper()
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+// testImage skips the test unless the image tests are turned on, Podman is on
+// PATH, the run is not -short and the repository root's .git is a directory,
+// and otherwise returns the codebox image built from the repository's
+// Containerfile, once per test binary.
+func testImage(t *testing.T) string {
+	t.Helper()
+	switch {
+	case os.Getenv(imageTestsVariable) != "1":
+		t.Skip(imageTestsVariable + "=1 is not set (make test-image sets it)")
+	case testing.Short():
+		t.Skip("the image tests do not run under -short")
+	}
+	if _, err := exec.LookPath("podman"); err != nil {
+		t.Skip("podman is not on PATH")
+	}
+	root := repoRoot(t)
+	if fi, err := os.Stat(filepath.Join(root, ".git")); err != nil || !fi.IsDir() {
+		t.Skip("the repository root's .git is not a directory, so the build could not stamp codebox's version")
+	}
+	imageOnce.Do(func() {
+		name := fmt.Sprintf("localhost/codebox-test:%d", os.Getpid())
+		res := podmanRun(t, 40*time.Minute, "", "build", "-t", name, "-f", filepath.Join(root, "containers", "codebox", "Containerfile"), root)
+		if res.exit != 0 {
+			imageErr = fmt.Errorf("podman build: exit %d\n%s", res.exit, tail(res.stdout+res.stderr, 40))
+			return
+		}
+		imageName = name
+	})
+	if imageErr != nil {
+		t.Fatal(imageErr)
+	}
+	return imageName
+}
+
+// buildDerived builds the Containerfile text in a directory of its own as an
+// image derived from the test image, removed with it.
+func buildDerived(t *testing.T, containerfile string) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "Containerfile"), []byte(containerfile), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	derivedMu.Lock()
+	name := fmt.Sprintf("localhost/codebox-test-derived-%d:%d", len(derived), os.Getpid())
+	derived = append(derived, name)
+	derivedMu.Unlock()
+	res := podmanRun(t, 20*time.Minute, "", "build", "-t", name, dir)
+	if res.exit != 0 {
+		t.Fatalf("podman build of the derived image: exit %d\n%s", res.exit, tail(res.stdout+res.stderr, 40))
+	}
+	return name
+}
+
+// removeImages removes the derived images, then the test image.
+func removeImages() {
+	derivedMu.Lock()
+	names := append(slices.Clone(derived), imageName)
+	derivedMu.Unlock()
+	for _, n := range names {
+		if n != "" {
+			_ = exec.Command("podman", "rmi", "-f", n).Run()
+		}
+	}
+}
+
+// podmanRun runs podman with args and stdin, bounded at d.
+func podmanRun(t testing.TB, d time.Duration, stdin string, args ...string) result {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), d)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "podman", args...)
+	cmd.Stdin = strings.NewReader(stdin)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	err := cmd.Run()
+	res := result{stdout: stdout.String(), stderr: stderr.String()}
+	var ee *exec.ExitError
+	switch {
+	case errors.As(err, &ee):
+		res.exit = ee.ExitCode()
+	case err != nil:
+		t.Fatalf("podman %v: %v", args, err)
+	}
+	return res
+}
+
+// podman runs podman with args, bounded at five minutes.
+func podman(t testing.TB, args ...string) result {
+	t.Helper()
+	return podmanRun(t, 5*time.Minute, "", args...)
+}
+
+// tail is the last n lines of s.
+func tail(s string, n int) string {
+	ls := strings.Split(strings.TrimRight(s, "\n"), "\n")
+	if len(ls) > n {
+		ls = ls[len(ls)-n:]
+	}
+	return strings.Join(ls, "\n")
+}
+
+// requestBody is a code_mode call of script, as codebox call reads it.
+func requestBody(t *testing.T, script string) string {
+	t.Helper()
+	body, err := json.Marshal(map[string]any{"name": "code_mode", "input": map[string]string{"script": script}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(body)
+}
+
+// listedNames are the tool names of codebox tools' output.
+func listedNames(t *testing.T, stdout string) []string {
+	t.Helper()
+	var defs []struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &defs); err != nil {
+		t.Fatalf("codebox tools printed no definitions: %v\n%s", err, stdout)
+	}
+	var names []string
+	for _, d := range defs {
+		names = append(names, d.Name)
+	}
+	return names
+}
+
+func TestImageRunsCodebox(t *testing.T) {
+	img := testImage(t)
+
+	res := podman(t, "run", "--rm", img, "--version")
+	if res.exit != 0 {
+		t.Fatalf("--version: exit %d, stderr %s", res.exit, res.stderr)
+	}
+	if ls := lines(res.stdout); len(ls) != 1 || strings.TrimSpace(ls[0]) == "(devel)" {
+		t.Errorf("--version printed %q, want one line naming a version", res.stdout)
+	}
+
+	res = podman(t, "run", "--rm", img, "tools")
+	if res.exit != 0 {
+		t.Fatalf("tools: exit %d, stderr %s", res.exit, res.stderr)
+	}
+	if names := listedNames(t, res.stdout); !slices.Equal(names, []string{"code_mode"}) {
+		t.Errorf("tools listed %v, want code_mode alone", names)
+	}
+
+	res = podman(t, "run", "--rm", "--entrypoint", "/usr/bin/id", img, "-u")
+	if res.exit != 0 || strings.TrimSpace(res.stdout) != "1001" {
+		t.Errorf("id -u: exit %d, %q, want 1001", res.exit, res.stdout)
+	}
+}
+
+func TestImageHoldsOnlyWhatCodeboxNeeds(t *testing.T) {
+	img := testImage(t)
+
+	res := podman(t, "run", "--rm", "--entrypoint", "/bin/sh", img, "-c",
+		`find / -xdev \( -name git -o -name go -o -name gcc -o -name "cc1*" \) -print; test -e /usr/local/go && echo has-go-root; true`)
+	if res.exit != 0 || strings.TrimSpace(res.stdout+res.stderr) != "" {
+		t.Errorf("the image holds a build tool: exit %d\n%s%s", res.exit, res.stdout, res.stderr)
+	}
+
+	write := `touch /repo/w && touch /var/lib/codebox/index/w && echo ok`
+	res = podman(t, "run", "--rm", "--user", "54321:0", "--entrypoint", "/bin/sh", img, "-c", write)
+	if res.exit != 0 || strings.TrimSpace(res.stdout) != "ok" {
+		t.Errorf("UID 54321 in group 0 cannot write /repo and the index: exit %d, %s%s", res.exit, res.stdout, res.stderr)
+	}
+	res = podman(t, "run", "--rm", "--user", "54321:54321", "--entrypoint", "/bin/sh", img, "-c", write)
+	if res.exit == 0 {
+		t.Errorf("UID 54321 outside group 0 wrote /repo: %s", res.stdout)
+	}
+}
+
+func TestImageCanBeDerived(t *testing.T) {
+	img := testImage(t)
+	withMake := buildDerived(t, "FROM "+img+"\nUSER 0\nRUN microdnf install -y make && microdnf clean all\nUSER 1001\n")
+	req := requestBody(t, `print(run_command(argv=["make", "--version"])["output"])`)
+
+	res := podmanRun(t, 5*time.Minute, req, "run", "--rm", "-i", withMake, "call", "--allow", "make", "--request", "/dev/stdin")
+	if res.exit != 0 {
+		t.Fatalf("call in the derived image: exit %d, stderr %s", res.exit, res.stderr)
+	}
+	if out := output(t, parseCall(t, res.stdout)); !strings.Contains(out, "GNU Make") {
+		t.Errorf("make --version printed %q, want it to name GNU Make", out)
+	}
+
+	res = podmanRun(t, 5*time.Minute, req, "run", "--rm", "-i", img, "call", "--allow", "make", "--request", "/dev/stdin")
+	if got := parseCall(t, res.stdout); got.OK {
+		t.Errorf("the base image ran make: %s", got.Text)
+	}
+}
