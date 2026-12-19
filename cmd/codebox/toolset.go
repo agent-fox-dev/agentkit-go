@@ -14,7 +14,6 @@ import (
 	"github.com/agent-fox-dev/agentkit-go/codemode"
 	"github.com/agent-fox-dev/agentkit-go/codesearch"
 	"github.com/agent-fox-dev/agentkit-go/core"
-	"github.com/agent-fox-dev/agentkit-go/guard"
 	"github.com/agent-fox-dev/agentkit-go/internal/pathutil"
 	"github.com/agent-fox-dev/agentkit-go/tools"
 	"github.com/agent-fox-dev/agentkit-go/workspace"
@@ -173,9 +172,9 @@ func (s *served) close() {
 // open builds the tool set every command serves, in serving order: the tools
 // of tools.For, then code_search, then the git tools, then code_mode bound to
 // exactly the others that are served, behind a runner that allows every call.
-// --tools and --read-only choose from the set. The shell tools run with
-// tools.For's default environment, the process's own as tools.ReducedEnv
-// reduces it. A platform without zoekt gets the set without code_search and
+// --tools and --read-only choose from the set. The shell tools are served
+// only when --allow names a program, and run with the process's environment
+// as tools.ReducedEnv reduces it, without any CODEBOX_ variable. A platform without zoekt gets the set without code_search and
 // one line on stderr. The git tools are built before the index directory is
 // checked, since a remote they cannot serve is a refusal, and see the index
 // once it is built; what they would otherwise leave an operator to guess is
@@ -194,7 +193,7 @@ func open(s settings, stderr io.Writer) (*served, error) {
 	if err != nil {
 		return nil, fmt.Errorf("codebox: opening %s: %v", s.dir, err)
 	}
-	var opts tools.Options
+	opts := tools.Options{Env: tools.ReducedEnv(os.Environ(), "CODEBOX_")}
 	idx, err := newIndex(ws, indexDir)
 	switch {
 	case errors.Is(err, codesearch.ErrUnsupported):
@@ -211,6 +210,9 @@ func open(s settings, stderr io.Writer) (*served, error) {
 		out.close()
 		return nil, fmt.Errorf("codebox: the tools: %v", err)
 	}
+	if len(s.allow) == 0 {
+		ts = slices.DeleteFunc(ts, func(t core.Tool) bool { return isShell(t.Name) })
+	}
 	ts = append(ts, repo.Tools()...)
 	ts, codeMode, err := s.choose(ts)
 	if err != nil {
@@ -225,7 +227,7 @@ func open(s settings, stderr io.Writer) (*served, error) {
 		}
 		ts = append(ts, cm)
 	}
-	out.runner, err = agentkit.NewRunner(agentkit.Toolset{Tools: ts, Guard: guard.AllowAll})
+	out.runner, err = agentkit.NewRunner(agentkit.Toolset{Tools: ts, Guard: newGuard(ws, s.allow)})
 	if err != nil {
 		out.close()
 		return nil, fmt.Errorf("codebox: the runner: %v", err)

@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -222,6 +223,11 @@ func (c *commandLine) values(s *settings) error {
 	}
 	s.tools = c.list("tools")
 	s.allow = c.list("allow")
+	for _, a := range s.allow {
+		if filepath.Base(a) == "git" {
+			return c.refuse("allow", "git is served by the git tools")
+		}
+	}
 	s.protect = c.list("protect")
 	s.remotes = c.list("remotes")
 	if v, ok := c.given("index-dir"); ok {

@@ -3,7 +3,7 @@
   "spec_id": "37",
   "spec_name": "codebox_command",
   "schema_version": 3,
-  "updated_at": "2026-12-19T06:42:56Z",
+  "updated_at": "2026-12-19T06:47:35Z",
   "activation": {
     "profile": "full",
     "intent_hash": "b948216798dbcdd4fd59cc87848967d200262c30723b24ad5fc446f027aa6a5e",
@@ -610,7 +610,170 @@
     },
     {
       "id": 3,
-      "state": "pending"
+      "state": "done",
+      "evidence": [
+        {
+          "covers": "REQ-4.1",
+          "no_red": "before this task the shell tools are always served behind a guard that allows every call, so programs an allowlist names already run; what the allowlist adds, refusing the rest and serving no shell without one, is seen failing in TestAProgramOffTheAllowlistIsBlocked and TestWithoutAnAllowlistThereIsNoShell",
+          "tests": [
+            {
+              "test": "./cmd/codebox:TestTheAllowlistRunsTheProgramsItNames",
+              "passed": {
+                "at": "2026-12-19T06:47:26Z",
+                "tree": "cd476a3a3e89f1352fa2c18d4686c4a57fd75ca8"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "cmd/codebox/guard_test.go",
+              "red": "a789631c00c314cb1b55d2075826d59517d9c4e5d54242a46d266df050a615e0"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-4.2",
+          "tests": [
+            {
+              "test": "./cmd/codebox:TestAProgramOffTheAllowlistIsBlocked",
+              "failed": {
+                "at": "2026-12-19T06:45:05Z",
+                "tree": "52b4a0d55524f88522e6c11dfd12c0c0c728dfc9",
+                "commit": "55f4212098fa78cafe89663cd9b16bb5ad3d80ee",
+                "patch": "d25fb3f946f9334dc7884111754eed38f6af8320c15de0a2b3ea5ee2a92026b1"
+              },
+              "passed": {
+                "at": "2026-12-19T06:47:26Z",
+                "tree": "cd476a3a3e89f1352fa2c18d4686c4a57fd75ca8"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "cmd/codebox/guard_test.go",
+              "red": "a789631c00c314cb1b55d2075826d59517d9c4e5d54242a46d266df050a615e0"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-4.3",
+          "tests": [
+            {
+              "test": "./cmd/codebox:TestWithoutAnAllowlistThereIsNoShell",
+              "failed": {
+                "at": "2026-12-19T06:45:05Z",
+                "tree": "52b4a0d55524f88522e6c11dfd12c0c0c728dfc9",
+                "commit": "55f4212098fa78cafe89663cd9b16bb5ad3d80ee",
+                "patch": "d25fb3f946f9334dc7884111754eed38f6af8320c15de0a2b3ea5ee2a92026b1"
+              },
+              "passed": {
+                "at": "2026-12-19T06:47:26Z",
+                "tree": "cd476a3a3e89f1352fa2c18d4686c4a57fd75ca8"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "cmd/codebox/guard_test.go",
+              "red": "a789631c00c314cb1b55d2075826d59517d9c4e5d54242a46d266df050a615e0"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-4.4",
+          "tests": [
+            {
+              "test": "./cmd/codebox:TestTheShellGetsNoCodeboxVariable",
+              "failed": {
+                "at": "2026-12-19T06:45:05Z",
+                "tree": "52b4a0d55524f88522e6c11dfd12c0c0c728dfc9",
+                "commit": "55f4212098fa78cafe89663cd9b16bb5ad3d80ee",
+                "patch": "d25fb3f946f9334dc7884111754eed38f6af8320c15de0a2b3ea5ee2a92026b1"
+              },
+              "passed": {
+                "at": "2026-12-19T06:47:26Z",
+                "tree": "cd476a3a3e89f1352fa2c18d4686c4a57fd75ca8"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "cmd/codebox/guard_test.go",
+              "red": "a789631c00c314cb1b55d2075826d59517d9c4e5d54242a46d266df050a615e0"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-4.5",
+          "tests": [
+            {
+              "test": "./cmd/codebox:TestGitMayNotBeAllowed",
+              "failed": {
+                "at": "2026-12-19T06:45:05Z",
+                "tree": "52b4a0d55524f88522e6c11dfd12c0c0c728dfc9",
+                "commit": "55f4212098fa78cafe89663cd9b16bb5ad3d80ee",
+                "patch": "d25fb3f946f9334dc7884111754eed38f6af8320c15de0a2b3ea5ee2a92026b1"
+              },
+              "passed": {
+                "at": "2026-12-19T06:47:26Z",
+                "tree": "cd476a3a3e89f1352fa2c18d4686c4a57fd75ca8"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "cmd/codebox/guard_test.go",
+              "red": "a789631c00c314cb1b55d2075826d59517d9c4e5d54242a46d266df050a615e0"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-4.6",
+          "tests": [
+            {
+              "test": "./cmd/codebox:TestTheFileToolsRefuseTheGitDirectory",
+              "failed": {
+                "at": "2026-12-19T06:45:05Z",
+                "tree": "52b4a0d55524f88522e6c11dfd12c0c0c728dfc9",
+                "commit": "55f4212098fa78cafe89663cd9b16bb5ad3d80ee",
+                "patch": "d25fb3f946f9334dc7884111754eed38f6af8320c15de0a2b3ea5ee2a92026b1"
+              },
+              "passed": {
+                "at": "2026-12-19T06:47:26Z",
+                "tree": "cd476a3a3e89f1352fa2c18d4686c4a57fd75ca8"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "cmd/codebox/guard_test.go",
+              "red": "a789631c00c314cb1b55d2075826d59517d9c4e5d54242a46d266df050a615e0"
+            }
+          ]
+        }
+      ],
+      "touched": [
+        {
+          "path": "cmd/codebox/config.go",
+          "sha256": "9292f5b1dbf20915122053803b0d99459134604cf48c26c91e056d313a5e564a"
+        },
+        {
+          "path": "cmd/codebox/guard.go",
+          "absent": true
+        },
+        {
+          "path": "cmd/codebox/guard_test.go",
+          "sha256": "a789631c00c314cb1b55d2075826d59517d9c4e5d54242a46d266df050a615e0"
+        },
+        {
+          "path": "cmd/codebox/toolset.go",
+          "sha256": "e18c882b5be8cfb1df5fe1c2cae260b28c9df9b5a2bbc11301a3a57ac6136379"
+        },
+        {
+          "path": "cmd/codebox/toolset_test.go",
+          "sha256": "7dbba163972bb0c5f08476ca71e9ea54ce65d905e6ded4408cf44d35c237bdaa"
+        }
+      ]
     },
     {
       "id": 4,

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 	"runtime/debug"
 	"slices"
 	"strings"
@@ -19,12 +18,15 @@ import (
 	"github.com/agent-fox-dev/agentkit-go/workspace"
 )
 
+// builtinNames are the tools of tools.For codebox serves without --allow: all
+// but execute and run_command.
 var builtinNames = []string{"read_file", "write_file", "edit_file", "list_files", "find_files", "search_files",
-	"file_outline", "find_symbol", "find_references", "execute", "run_command"}
+	"file_outline", "find_symbol", "find_references"}
 
-// wantTools is the tool set the packages themselves build over dir: the
-// built-in tools, code_search where the platform has it, the git tools, then
-// code_mode over all of them.
+// wantTools is the tool set the packages themselves build over dir, as
+// codebox serves it without --allow: the built-in tools but the shell tools,
+// code_search where the platform has it, the git tools, then code_mode over
+// all of them.
 func wantTools(t *testing.T, dir string) []core.Tool {
 	t.Helper()
 	ws, err := workspace.Open(dir, workspace.Options{})
@@ -45,6 +47,7 @@ func wantTools(t *testing.T, dir string) []core.Tool {
 	if err != nil {
 		t.Fatal(err)
 	}
+	ts = slices.DeleteFunc(ts, func(tl core.Tool) bool { return tl.Name == "execute" || tl.Name == "run_command" })
 	ts = append(ts, gitTools(t, dir)...)
 	cm, _, err := codemode.New(ts, codemode.Options{})
 	if err != nil {
@@ -218,21 +221,6 @@ func TestWithoutCodeSearchOnThePlatformTheOtherToolsAreServed(t *testing.T) {
 	}
 }
 
-func TestTheShellToolsGetTheReducedEnvironment(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("needs a POSIX shell")
-	}
-	req := writeRequest(t, `{"name":"execute","input":{"command":"env"}}`)
-	res := runIn(t, "", testEnv("ANTHROPIC_API_KEY=sk-fake"), "call", "--dir", sampleTree(t), "--request", req)
-	if res.exit != 0 {
-		t.Fatalf("exit %d, stderr %s", res.exit, res.stderr)
-	}
-	got := parseCall(t, res.stdout)
-	if !got.OK || !strings.Contains(got.Text, "PATH=") || strings.Contains(got.Text, "ANTHROPIC_API_KEY") {
-		t.Fatalf("the shell's environment is not the reduced one: ok %v\n%s", got.OK, got.Text)
-	}
-}
-
 func TestVersionPrintsTheModuleVersion(t *testing.T) {
 	res := run(t, "--version")
 	if res.exit != 0 || res.stdout != "(devel)\n" || res.stderr != "" {
@@ -293,7 +281,7 @@ func TestToolsAndReadOnlyChooseWhatIsServed(t *testing.T) {
 	}{
 		{[]string{"--tools", "code_search,read_file"}, []string{"read_file", "code_search"}},
 		{[]string{"--read-only"}, readOnly},
-		{[]string{"--read-only", "--tools", "execute,read_file,code_mode"}, []string{"read_file", "code_mode"}},
+		{[]string{"--read-only", "--allow", "echo", "--tools", "execute,read_file,code_mode"}, []string{"read_file", "code_mode"}},
 		{[]string{"--tools", " read_file , find_files"}, []string{"read_file", "find_files"}},
 	} {
 		t.Run(strings.Join(c.flags, " "), func(t *testing.T) {
