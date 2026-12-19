@@ -3,7 +3,7 @@
   "spec_id": "36",
   "spec_name": "git_tools",
   "schema_version": 3,
-  "updated_at": "2026-12-19T04:33:27Z",
+  "updated_at": "2026-12-19T04:38:04Z",
   "activation": {
     "profile": "full",
     "intent_hash": "b948216798dbcdd4fd59cc87848967d200262c30723b24ad5fc446f027aa6a5e",
@@ -587,7 +587,243 @@
     },
     {
       "id": 3,
-      "state": "pending"
+      "state": "done",
+      "evidence": [
+        {
+          "covers": "REQ-3.1",
+          "tests": [
+            {
+              "test": "./gittools:TestAdd_StagesPaths",
+              "failed": {
+                "at": "2026-12-19T04:35:35Z",
+                "tree": "e200c9b27961794b596876e139ee900fc5ac9979",
+                "commit": "a66a4d3138a38494be0ccb69461d64e25720aa7e",
+                "patch": "24b04c05eff38b0014f5b33eb712c30273a33087025df7376a01483a3d4cae21"
+              },
+              "passed": {
+                "at": "2026-12-19T04:38:02Z",
+                "tree": "894ede064f32b457890296839e0df11e374d9468"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/write_test.go",
+              "red": "430887de8e2568ebad6cb89a24b61da15990aae551faff45a44fefbcf7fee0b8"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "6a63cf4adb409c7db3b28022c0a480c0d215914d97b06081c7ae317cd9971f04"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-3.2",
+          "tests": [
+            {
+              "test": "./gittools:TestRestore_UnstagesOrDiscards",
+              "failed": {
+                "at": "2026-12-19T04:35:35Z",
+                "tree": "e200c9b27961794b596876e139ee900fc5ac9979",
+                "commit": "a66a4d3138a38494be0ccb69461d64e25720aa7e",
+                "patch": "24b04c05eff38b0014f5b33eb712c30273a33087025df7376a01483a3d4cae21"
+              },
+              "passed": {
+                "at": "2026-12-19T04:38:02Z",
+                "tree": "894ede064f32b457890296839e0df11e374d9468"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/write_test.go",
+              "red": "430887de8e2568ebad6cb89a24b61da15990aae551faff45a44fefbcf7fee0b8"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "6a63cf4adb409c7db3b28022c0a480c0d215914d97b06081c7ae317cd9971f04"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-3.3",
+          "tests": [
+            {
+              "test": "./gittools:TestCommit_UsesTheOperatorsAuthor",
+              "failed": {
+                "at": "2026-12-19T04:35:35Z",
+                "tree": "e200c9b27961794b596876e139ee900fc5ac9979",
+                "commit": "a66a4d3138a38494be0ccb69461d64e25720aa7e",
+                "patch": "24b04c05eff38b0014f5b33eb712c30273a33087025df7376a01483a3d4cae21"
+              },
+              "passed": {
+                "at": "2026-12-19T04:38:02Z",
+                "tree": "894ede064f32b457890296839e0df11e374d9468"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/write_test.go",
+              "red": "430887de8e2568ebad6cb89a24b61da15990aae551faff45a44fefbcf7fee0b8"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "6a63cf4adb409c7db3b28022c0a480c0d215914d97b06081c7ae317cd9971f04"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-3.4",
+          "tests": [
+            {
+              "test": "./gittools:TestCommit_RefusesAnEmptyIndex",
+              "failed": {
+                "at": "2026-12-19T04:35:35Z",
+                "tree": "e200c9b27961794b596876e139ee900fc5ac9979",
+                "commit": "a66a4d3138a38494be0ccb69461d64e25720aa7e",
+                "patch": "24b04c05eff38b0014f5b33eb712c30273a33087025df7376a01483a3d4cae21"
+              },
+              "passed": {
+                "at": "2026-12-19T04:38:02Z",
+                "tree": "894ede064f32b457890296839e0df11e374d9468"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/write_test.go",
+              "red": "430887de8e2568ebad6cb89a24b61da15990aae551faff45a44fefbcf7fee0b8"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "6a63cf4adb409c7db3b28022c0a480c0d215914d97b06081c7ae317cd9971f04"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-3.5",
+          "tests": [
+            {
+              "test": "./gittools:TestBranch_ListsCreatesAndDeletes",
+              "failed": {
+                "at": "2026-12-19T04:35:35Z",
+                "tree": "e200c9b27961794b596876e139ee900fc5ac9979",
+                "commit": "a66a4d3138a38494be0ccb69461d64e25720aa7e",
+                "patch": "24b04c05eff38b0014f5b33eb712c30273a33087025df7376a01483a3d4cae21"
+              },
+              "passed": {
+                "at": "2026-12-19T04:38:02Z",
+                "tree": "894ede064f32b457890296839e0df11e374d9468"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/write_test.go",
+              "red": "430887de8e2568ebad6cb89a24b61da15990aae551faff45a44fefbcf7fee0b8"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "6a63cf4adb409c7db3b28022c0a480c0d215914d97b06081c7ae317cd9971f04"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-3.6",
+          "tests": [
+            {
+              "test": "./gittools:TestTag_ListsCreatesAndDeletes",
+              "failed": {
+                "at": "2026-12-19T04:35:35Z",
+                "tree": "e200c9b27961794b596876e139ee900fc5ac9979",
+                "commit": "a66a4d3138a38494be0ccb69461d64e25720aa7e",
+                "patch": "24b04c05eff38b0014f5b33eb712c30273a33087025df7376a01483a3d4cae21"
+              },
+              "passed": {
+                "at": "2026-12-19T04:38:02Z",
+                "tree": "894ede064f32b457890296839e0df11e374d9468"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/write_test.go",
+              "red": "430887de8e2568ebad6cb89a24b61da15990aae551faff45a44fefbcf7fee0b8"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "6a63cf4adb409c7db3b28022c0a480c0d215914d97b06081c7ae317cd9971f04"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-3.7",
+          "tests": [
+            {
+              "test": "./gittools:TestBranchAndTag_RefuseNameConflicts",
+              "failed": {
+                "at": "2026-12-19T04:35:35Z",
+                "tree": "e200c9b27961794b596876e139ee900fc5ac9979",
+                "commit": "a66a4d3138a38494be0ccb69461d64e25720aa7e",
+                "patch": "24b04c05eff38b0014f5b33eb712c30273a33087025df7376a01483a3d4cae21"
+              },
+              "passed": {
+                "at": "2026-12-19T04:38:02Z",
+                "tree": "894ede064f32b457890296839e0df11e374d9468"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/write_test.go",
+              "red": "430887de8e2568ebad6cb89a24b61da15990aae551faff45a44fefbcf7fee0b8"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "6a63cf4adb409c7db3b28022c0a480c0d215914d97b06081c7ae317cd9971f04"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-3.8",
+          "tests": [
+            {
+              "test": "./gittools:TestBranch_RefusesToDeleteTheCurrentBranch",
+              "failed": {
+                "at": "2026-12-19T04:35:35Z",
+                "tree": "e200c9b27961794b596876e139ee900fc5ac9979",
+                "commit": "a66a4d3138a38494be0ccb69461d64e25720aa7e",
+                "patch": "24b04c05eff38b0014f5b33eb712c30273a33087025df7376a01483a3d4cae21"
+              },
+              "passed": {
+                "at": "2026-12-19T04:38:02Z",
+                "tree": "894ede064f32b457890296839e0df11e374d9468"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/write_test.go",
+              "red": "430887de8e2568ebad6cb89a24b61da15990aae551faff45a44fefbcf7fee0b8"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "6a63cf4adb409c7db3b28022c0a480c0d215914d97b06081c7ae317cd9971f04"
+            }
+          ]
+        }
+      ],
+      "touched": [
+        {
+          "path": "gittools/write.go",
+          "absent": true
+        },
+        {
+          "path": "gittools/write_test.go",
+          "sha256": "430887de8e2568ebad6cb89a24b61da15990aae551faff45a44fefbcf7fee0b8"
+        }
+      ]
     },
     {
       "id": 4,

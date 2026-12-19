@@ -286,3 +286,45 @@ func (f *fixture) commitMerge(msg string, when time.Time, parents ...plumbing.Ha
 	}
 	return h
 }
+
+// tag creates the lightweight tag name at h.
+func (f *fixture) tag(name string, h plumbing.Hash) {
+	f.t.Helper()
+	f.setRef("refs/tags/"+name, h)
+}
+
+// pointHEAD makes HEAD a symbolic ref to the branch name without touching
+// the index or the working tree.
+func (f *fixture) pointHEAD(name string) {
+	f.t.Helper()
+	ref := plumbing.NewSymbolicReference(plumbing.HEAD, plumbing.NewBranchReferenceName(name))
+	if err := f.repo.Storer.SetReference(ref); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+// refs is every ref of the repository with the SHA it resolves to.
+func (f *fixture) refs() map[string]string {
+	f.t.Helper()
+	out := map[string]string{}
+	it, err := f.repo.References()
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	_ = it.ForEach(func(r *plumbing.Reference) error {
+		out[r.Name().String()] = f.ref(r.Name().String())
+		return nil
+	})
+	out["HEAD"] = f.head()
+	return out
+}
+
+// read is the working-tree file rel's content.
+func (f *fixture) read(rel string) string {
+	f.t.Helper()
+	b, err := os.ReadFile(filepath.Join(f.dir, filepath.FromSlash(rel)))
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return string(b)
+}
