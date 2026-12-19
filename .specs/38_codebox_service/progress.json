@@ -1,0 +1,37 @@
+{
+  "$schema": "https://agent-fox.dev/schemas/progress.v3.json",
+  "spec_id": "38",
+  "spec_name": "codebox_service",
+  "schema_version": 3,
+  "updated_at": "",
+  "activation": {
+    "profile": "full",
+    "intent_hash": "b948216798dbcdd4fd59cc87848967d200262c30723b24ad5fc446f027aa6a5e",
+    "contract_hash": {
+      "requirements.json": "a163235ae6a3bb8febc4c3d5281b91f54af5e50e67f828f3b787154e99d93a13",
+      "tasks.json": "1e152a6e28d17237c07849fdc260487fed135d037043fe471f930f677108fe35"
+    }
+  },
+  "tasks": [
+    {
+      "id": 1,
+      "state": "pending"
+    },
+    {
+      "id": 2,
+      "state": "pending"
+    },
+    {
+      "id": 3,
+      "state": "pending"
+    },
+    {
+      "id": 4,
+      "state": "pending"
+    },
+    {
+      "id": 5,
+      "state": "pending"
+    }
+  ]
+}

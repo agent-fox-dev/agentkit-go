@@ -1,0 +1,157 @@
+{
+  "$schema": "https://agent-fox.dev/schemas/tasks.v3.json",
+  "spec_id": "38",
+  "spec_name": "codebox_service",
+  "schema_version": 3,
+  "test_commands": {
+    "all_tests": "make check",
+    "linter": "make lint",
+    "spec_tests": "go -C mcpserve test -short -count=1 ./... && go -C cmd/codebox test -short -count=1 ./..."
+  },
+  "dependencies": [
+    {
+      "spec": "36",
+      "reason": "the clone and the audit use the git tools' CABundle, token form and OnRefChange"
+    },
+    {
+      "spec": "37",
+      "reason": "serve, the clone and the audit extend the codebox command"
+    }
+  ],
+  "tasks": [
+    {
+      "id": 1,
+      "title": "Serve MCP on an address with an optional token and one session at a time",
+      "criteria": [
+        "REQ-1"
+      ],
+      "steps": [
+        "Declare ListenOptions, SessionEvent and Server.ServeListen in mcpserve/listen.go with doc comments, as design decision 38 gives them; keep in Server the tool definitions, the implementation's name and version and the instructions New was given, so ServeListen builds its own *sdk.Server from them with ServerOptions.SupportedProtocolVersions set to sdk.SupportedProtocolVersions() without every version >= \"2026-07-28\" (design decision 40)",
+        "Generalise the guarded handler of mcpserve/loopback.go to take the token (an empty token skipping the Authorization check) and the slot, keep ServeLoopback's behaviour, and answer a path other than /mcp through refuse with 404, \"not found\" and the reason \"path not served\", for both endpoints",
+        "Change the newSDKHandler seam to take *sdk.StreamableHTTPOptions; ServeLoopback passes options holding only MaxRequestBodyBytes, ServeListen passes MaxRequestBodyBytes and SessionTimeout (IdleTimeout, or 30 minutes when zero), MaxRequestBodyBytes being wire.Defaults().MaxMessageBytes in both (design decision 41); add a listenAddr seam, func(addr string) (net.Listener, error), defaulting to net.Listen(\"tcp\", addr)",
+        "Implement the slot of design decision 40 in mcpserve/listen.go: a mutex-guarded state (free, opening, open with an id); a request with no Mcp-Session-Id refused with 409, \"a session is already open\" and the reason \"a session is already open\" while not free, the check and the take under one mutex, and the slot freed by a defer on every way the request ends unless a session id took it (a body refusal, a panic in the SDK's handler, a client that goes away); a response writer wrapper that reads the Mcp-Session-Id the SDK sets; on an id, look up the ServerSession with that ID() among Server.Sessions() in the handler, synchronously, after the SDK's handler returns: when found, call OnSession open and start a goroutine that waits on its Wait and then calls OnSession close and frees the slot; when not found, call OnSession open then close and free the slot; with no id, free the slot; guard OnSession close with a per-id sync.Once",
+        "Implement ServeListen: refuse a done ctx with ctx.Err(); listen on Addr (\":8080\" when empty) through listenAddr, wrapping a failure as \"mcpserve: listening on <Addr>: <error>\"; serve the guarded handler with the lifetime context, header timeout and ErrorLog ServeLoopback uses; return an Endpoint with URL http://<listener address>/mcp and Token; stop as ServeLoopback stops, then Close every ServerSession of its SDK server and wait for the goroutines of the slot, so the close of a session still open is reported once",
+        "Correct the doc comments of mcpserve/endpoint.go that hold only for ServeLoopback: URL is http://<listener address>/mcp, Token is the one ServeLoopback generated or the one ListenOptions gave, and Close stops an Endpoint either call returned",
+        "Run make doc first; then document ServeListen in docs/api.md's mcpserve section and in mcpserve's package comment, ServeListen's options and refusals (the 409, the protocol versions, and the 16 MiB body limit now honoured by both endpoints) in docs/configuration.md's MCP serving section, serving on an address in docs/guide.md's section on serving tools over MCP, and the second transport and its refusal order in docs/architecture.md's MCP serving section; commit docs/generated"
+      ],
+      "touches": [
+        "mcpserve/listen.go",
+        "mcpserve/loopback.go",
+        "mcpserve/server.go",
+        "mcpserve/endpoint.go",
+        "mcpserve/doc.go",
+        "docs/configuration.md",
+        "docs/guide.md",
+        "docs/architecture.md",
+        "mcpserve/listen_test.go",
+        "mcpserve/loopback_test.go",
+        "mcpserve/log_test.go",
+        "mcpserve/helpers_test.go",
+        "docs/api.md",
+        "docs/generated"
+      ],
+      "done_when": [
+        "`go -C mcpserve test -short -count=1 ./...` passes"
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Add codebox serve",
+      "criteria": [
+        "REQ-2"
+      ],
+      "steps": [
+        "Add the serve command to cmd/codebox: the flags of every mode plus --listen and --token-file (with CODEBOX_LISTEN and CODEBOX_TOKEN_FILE by the general rule), and a usage entry \"serve   serve MCP sessions over Streamable HTTP\"",
+        "Resolve the token as design decision 42 says, refusing an unreadable or empty token file or an empty CODEBOX_TOKEN with exit 2 and one line beginning \"codebox serve: \"; write the no-token line once when there is none",
+        "Build what every mode serves, then the mcpserve.Server named codebox, and call ServeListen through a package variable serveListen (a seam tests replace) with Addr --listen and IdleTimeout 30*time.Minute; on failure write \"codebox serve: cannot listen on <addr>: <cause>\", <cause> being errors.Unwrap of the error, and exit 1; on success write \"codebox serve: serving MCP at <URL>\"",
+        "Wait for SIGINT or SIGTERM with withSignals, then Close the endpoint and exit 130 or 143",
+        "Document codebox serve in docs/cli.md (its flags, the token's sources, the one-session rule, the 30-minute idle timeout, the exit codes) and its variables in docs/configuration.md, and serve in docs/guide.md's section on serving the tools from the command line"
+      ],
+      "touches": [
+        "cmd/codebox/serve.go",
+        "cmd/codebox/main.go",
+        "docs/guide.md",
+        "cmd/codebox/config.go",
+        "cmd/codebox/serve_test.go",
+        "cmd/codebox/helpers_test.go",
+        "docs/cli.md",
+        "docs/configuration.md"
+      ],
+      "depends_on": [
+        1
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Clone the repository at start-up",
+      "criteria": [
+        "REQ-3"
+      ],
+      "steps": [
+        "Add --clone-url and --ref to every mode (CODEBOX_CLONE_URL, CODEBOX_REF); with --clone-url, --dir is not refused for being missing; after the refusals below have passed, create a missing --dir with os.MkdirAll(dir, 0o755), recording the directories it created",
+        "Refuse before any network call, with exit 2 and one line: a clone URL that does not begin with https:// or carries user information (never printing that information), and a non-empty --dir (ignoring lost+found) that is not a repository whose origin's first URL equals the clone URL; for the same repository write the already-holds line and skip the clone; otherwise follow the start-up order of design decision 44: package 37's refusals with --remotes checked against origin and the --tools names taken from a gittools.New over a fresh empty temporary directory, this package's refusals, the probes, the clone, then gittools.New over the clone and the index",
+        "Clone in cmd/codebox/clone.go as design decision 45 says: list the remote with git.NewRemote over memory storage and ListContext (token as http.BasicAuth{Username: \"x-access-token\", Password: token}, CABundle the --git-ca-file content), classify --ref, PlainCloneContext with Tags git.AllTags and ReferenceName the branch (the default branch for a tag or a commit), check out a tag's peeled commit or a commit ref detached with Worktree.Checkout(&git.CheckoutOptions{Hash: ...}), and write refs/remotes/origin/HEAD symbolic to refs/remotes/origin/<default branch>",
+        "Write the cloning and cloned lines; on any failure remove every entry of --dir that was not there before and the directories MkdirAll created, write \"codebox: cloning <url> failed: <cause>\" with the causes of design decision 49, and exit 1",
+        "Name testutil.GitServer in docs/development.md's Tests section among what internal/testutil holds, saying it needs git on PATH",
+        "Write internal/testutil/gitserver.go as design decision 53 gives it (testutil.GitServer, GitServerOptions{Token, ForbiddenToken, Listen, Hosts}, *testutil.Git with URL, CAPEM, Dir, Requests() and Close()), generating the CA and the server certificate with crypto/x509 for 127.0.0.1 and Hosts, and a test of it in internal/testutil/gitserver_test.go; make the TLS git server of gittools/helpers_test.go a wrapper over it with the signature it had, keeping gittools' tests passing",
+        "List --clone-url and --ref in the usage of cmd/codebox/main.go; refuse --ref without --clone-url among the start-up refusals (design decision 44); document --clone-url and --ref, the restart rule and lost+found in docs/cli.md, CODEBOX_CLONE_URL and CODEBOX_REF in docs/configuration.md, and the clone in docs/guide.md's section on serving the tools from the command line"
+      ],
+      "touches": [
+        "cmd/codebox/clone.go",
+        "cmd/codebox/main.go",
+        "docs/development.md",
+        "docs/configuration.md",
+        "docs/guide.md",
+        "cmd/codebox/config.go",
+        "cmd/codebox/toolset.go",
+        "cmd/codebox/clone_test.go",
+        "cmd/codebox/helpers_test.go",
+        "internal/testutil/gitserver.go",
+        "internal/testutil/gitserver_test.go",
+        "gittools/helpers_test.go",
+        "cmd/codebox/go.mod",
+        "cmd/codebox/go.sum",
+        "docs/cli.md"
+      ],
+      "depends_on": [
+        2
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Write the audit record",
+      "criteria": [
+        "REQ-4"
+      ],
+      "steps": [
+        "Add cmd/codebox/audit.go: one slog.Logger over slog.NewJSONHandler(stderr) for codebox's records, and a handler for mcpserve.Options.Logger that passes records of level WARN and above to the same JSON handler",
+        "Write codebox start once every mode has built what it serves and before anything is served (before ServeStdio, ServeListen or the call), with the fields of design decision 50 (version from versionFrom(buildInfo()), mode, the served dir, the bound tool names in order, the --allow entries, Repo.Protected() and Repo.Remotes())",
+        "Hold the current session id under a mutex: stdio for mcp (writing session open with transport stdio before ServeStdio and session close after it returns), the SessionEvent ids for serve through ListenOptions.OnSession (transport http), and call for codebox call",
+        "Make the moved tests that count stderr lines (in toolset_test.go and index_test.go) count only the lines that are not JSON objects, through a helper textLines in helpers_test.go",
+        "Write a tool call record from the runner's Toolset.Events for every core.ToolExecutionEndEvent, with the session and the fields of design decision 50; register an After hook that stores auditError(ToolResult.Error) by ToolUseID, and make codebox's guard store blocked_by_policy by ToolUseID when it blocks, so the record's error is the stored code, else not_run for a failed call",
+        "Set gittools.Options.OnRefChange to write a ref change record with the session and the RefChange's fields, remote and forced only for op push",
+        "Document the audit record (every msg and its fields, and what is never recorded) in docs/cli.md, and in docs/architecture.md where codebox sits beside mcpserve and gittools, and the audit in docs/guide.md's section on serving the tools from the command line"
+      ],
+      "touches": [
+        "cmd/codebox/audit.go",
+        "cmd/codebox/guard.go",
+        "cmd/codebox/index_test.go",
+        "cmd/codebox/toolset_test.go",
+        "cmd/codebox/helpers_test.go",
+        "docs/guide.md",
+        "cmd/codebox/toolset.go",
+        "cmd/codebox/git.go",
+        "cmd/codebox/mcp.go",
+        "cmd/codebox/serve.go",
+        "cmd/codebox/call.go",
+        "cmd/codebox/list.go",
+        "cmd/codebox/audit_test.go",
+        "docs/cli.md",
+        "docs/architecture.md"
+      ],
+      "depends_on": [
+        3
+      ]
+    }
+  ]
+}
