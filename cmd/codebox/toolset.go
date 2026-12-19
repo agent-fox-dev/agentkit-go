@@ -90,6 +90,40 @@ func (s settings) storeDir(stderr io.Writer) (string, error) {
 	return abs, nil
 }
 
+// writable probes the paths codebox must write, before anything is cloned,
+// indexed or served: the temporary directory always, and --dir unless
+// --read-only spares it, which it does not with --clone-url, since the clone
+// writes --dir. A clone's missing --dir is created first; the directories
+// created are returned, so a clone that fails removes them. A path that
+// cannot be written is the one line naming it, exit 1.
+func (s settings) writable() ([]string, error) {
+	tmp := os.TempDir()
+	if err := probe(tmp); err != nil {
+		return nil, unwritable(tmp, err)
+	}
+	if s.readOnly && s.cloneURL == "" {
+		return nil, nil
+	}
+	var created []string
+	if s.cloneURL != "" {
+		var err error
+		if created, err = makeDir(s.dir); err != nil {
+			removeCreated(created)
+			return nil, unwritable(s.dir, err)
+		}
+	}
+	if err := probe(s.dir); err != nil {
+		removeCreated(created)
+		return nil, unwritable(s.dir, err)
+	}
+	return created, nil
+}
+
+// unwritable is the failure of a path codebox must write and cannot.
+func unwritable(path string, err error) error {
+	return fmt.Errorf("codebox: %s cannot be written: %v", filepath.Clean(path), unwrapPath(err))
+}
+
 // probe creates dir when it is missing and writes and removes a file in it.
 func probe(dir string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -207,6 +241,10 @@ func (s *served) close() {
 // then the refusal of a --dir that holds something else, then the index
 // directory's probe, and only then the clone, until ctx ends, after which the
 // git tools open over it.
+//
+// In every mode the paths codebox writes are probed right before the index
+// directory, so a path that cannot be written leaves no index directory and
+// nothing cloned or served.
 func open(ctx context.Context, s settings, stderr io.Writer) (*served, error) {
 	held, cloning := s.cloneState()
 	a := newAudit(stderr, sessionOf(s.mode))
@@ -220,7 +258,7 @@ func open(ctx context.Context, s settings, stderr io.Writer) (*served, error) {
 	if cloning {
 		var empty string
 		if empty, err = os.MkdirTemp("", "codebox-tools-"); err != nil {
-			return nil, fmt.Errorf("codebox: the tools: %v", err)
+			return nil, unwritable(os.TempDir(), err)
 		}
 		defer func() { _ = os.RemoveAll(empty) }()
 		servedDir = empty
@@ -231,7 +269,7 @@ func open(ctx context.Context, s settings, stderr io.Writer) (*served, error) {
 	if err != nil {
 		return nil, err
 	}
-	ws, err := workspace.Open(servedDir, workspace.Options{})
+	ws, err := workspace.Open(servedDir, workspaceOptions)
 	if err != nil {
 		return nil, fmt.Errorf("codebox: opening %s: %v", s.dir, err)
 	}
@@ -256,18 +294,23 @@ func open(ctx context.Context, s settings, stderr io.Writer) (*served, error) {
 		}
 	}
 
+	created, err := s.writable()
+	if err != nil {
+		return nil, err
+	}
 	indexDir, err := s.storeDir(stderr)
 	if err != nil {
+		removeCreated(created)
 		return nil, err
 	}
 	if held {
 		s.sayHeld(stderr)
 	}
 	if cloning {
-		if repo, err = s.cloneAndOpen(ctx, late, a.refChange, stderr); err != nil {
+		if repo, err = s.cloneAndOpen(ctx, created, late, a.refChange, stderr); err != nil {
 			return nil, err
 		}
-		if ws, err = workspace.Open(s.dir, workspace.Options{}); err != nil {
+		if ws, err = workspace.Open(s.dir, workspaceOptions); err != nil {
 			return nil, fmt.Errorf("codebox: opening %s: %v", s.dir, err)
 		}
 	}
@@ -307,6 +350,11 @@ func open(ctx context.Context, s settings, stderr io.Writer) (*served, error) {
 	a.start(versionFrom(buildInfo()), s.mode, s.dir, toolNames(bound), s.allow, repo.Protected(), repo.Remotes())
 	return out, nil
 }
+
+// workspaceOptions open the workspace without git's global excludes, so no
+// HOME, XDG_CONFIG_HOME or git configuration changes what the tools see: only
+// the ignore files in the tree apply, the same for every operator.
+var workspaceOptions = workspace.Options{Ignore: workspace.NoGlobalExcludes()}
 
 // toolNames are the names of ts, in order.
 func toolNames(ts []core.Tool) []string {

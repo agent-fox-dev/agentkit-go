@@ -57,14 +57,10 @@ func (s settings) preCloneGit(empty string) (*gittools.Repo, error) {
 	return shadow.openGit(nil, nil)
 }
 
-// cloneAndOpen creates a missing --dir, clones into it until ctx ends, and
-// opens the git tools over the clone.
-func (s settings) cloneAndOpen(ctx context.Context, index tools.Index, onRefChange func(gittools.RefChange), stderr io.Writer) (*gittools.Repo, error) {
-	created, err := makeDir(s.dir)
-	if err != nil {
-		removeCreated(created)
-		return nil, fmt.Errorf("codebox: creating %s: %v", s.dir, unwrapPath(err))
-	}
+// cloneAndOpen clones into --dir until ctx ends, and opens the git tools over
+// the clone. created are the directories made for --dir, which a clone that
+// fails removes.
+func (s settings) cloneAndOpen(ctx context.Context, created []string, index tools.Index, onRefChange func(gittools.RefChange), stderr io.Writer) (*gittools.Repo, error) {
 	if err := s.clone(ctx, stderr, created); err != nil {
 		return nil, err
 	}

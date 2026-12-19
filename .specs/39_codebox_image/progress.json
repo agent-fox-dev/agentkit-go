@@ -3,7 +3,7 @@
   "spec_id": "39",
   "spec_name": "codebox_image",
   "schema_version": 3,
-  "updated_at": "2026-12-19T08:46:10Z",
+  "updated_at": "2026-12-19T09:04:01Z",
   "activation": {
     "profile": "full",
     "intent_hash": "b948216798dbcdd4fd59cc87848967d200262c30723b24ad5fc446f027aa6a5e",
@@ -127,7 +127,85 @@
     },
     {
       "id": 2,
-      "state": "pending"
+      "state": "done",
+      "evidence": [
+        {
+          "covers": "REQ-2.1",
+          "tests": [
+            {
+              "test": "./cmd/codebox:TestImageIgnoresHomeAndGitConfig",
+              "failed": {
+                "at": "2026-12-19T08:54:38Z",
+                "tree": "5ce49be0d0b72e9c01163883ad1006cf3f14ea9d",
+                "commit": "0fe7e1876db49f31c8bb97c718c60fc58d057982",
+                "patch": "f8fa0e017a8a965b3e327cf43ea9661770ca0689d5f0062edfdc94331ab15e1c"
+              },
+              "passed": {
+                "at": "2026-12-19T09:02:23Z",
+                "tree": "29e88324349da2bbd1b291ac209e2854db957a18"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "cmd/codebox/image_test.go",
+              "red": "62e1e5280757778881ed4e8178945f62a04e3898e51636be36e861889456e1c5"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-2.2",
+          "changed_after_red": "only the message of a run past ten seconds changed (it now names the receive's error) to satisfy errcheck and staticcheck; no assertion changed",
+          "tests": [
+            {
+              "test": "./cmd/codebox:TestAnUnwritablePathIsRefused",
+              "failed": {
+                "at": "2026-12-19T08:54:38Z",
+                "tree": "5ce49be0d0b72e9c01163883ad1006cf3f14ea9d",
+                "commit": "0fe7e1876db49f31c8bb97c718c60fc58d057982",
+                "patch": "f8fa0e017a8a965b3e327cf43ea9661770ca0689d5f0062edfdc94331ab15e1c"
+              },
+              "passed": {
+                "at": "2026-12-19T09:02:23Z",
+                "tree": "29e88324349da2bbd1b291ac209e2854db957a18"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "cmd/codebox/runtime_test.go",
+              "red": "008030275880c04b6068eee5afceb488aacbd260a89131a06c93eb4da875fea4",
+              "green": "3727808903a1131bd538f36bbc79ebed6e0f22638be8f39e527e002e1ecb1a4d"
+            }
+          ]
+        }
+      ],
+      "touched": [
+        {
+          "path": "cmd/codebox/clone.go",
+          "sha256": "bd53f267978395bd084614b2005390c13c27ce19f4197c749fc35fb4a9a911e0"
+        },
+        {
+          "path": "cmd/codebox/image_test.go",
+          "sha256": "62e1e5280757778881ed4e8178945f62a04e3898e51636be36e861889456e1c5"
+        },
+        {
+          "path": "cmd/codebox/runtime_test.go",
+          "sha256": "008030275880c04b6068eee5afceb488aacbd260a89131a06c93eb4da875fea4"
+        },
+        {
+          "path": "cmd/codebox/serve.go",
+          "sha256": "2401b255cb3dd09197f380c12a8331da2601b4bf9bb3d0b63baa2b728fd62ab2"
+        },
+        {
+          "path": "cmd/codebox/toolset.go",
+          "sha256": "7b1c6d14a3ad21431f59cc98848b20c1cc4396c0eb636b90c95ed2b2d778757f"
+        },
+        {
+          "path": "docs/cli.md",
+          "sha256": "02eaedea58478084a98c38d692739ab7f0c20e6569c56fd97df02c10eac28492"
+        }
+      ]
     },
     {
       "id": 3,

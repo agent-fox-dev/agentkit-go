@@ -230,3 +230,100 @@ func TestImageCanBeDerived(t *testing.T) {
 		t.Errorf("the base image ran make: %s", got.Text)
 	}
 }
+
+// homeConfig is a git configuration that names another author and a global
+// excludes file.
+const homeConfig = "[user]\n name = Wrong\n email = wrong@x\n[core]\n excludesFile = /h/excl\n"
+
+// ignoreScript finds the text files under the ignore rules, writes
+// untracked.txt and prints git_status, then commits n.txt without an author
+// flag and prints its SHA. It finds rather than lists, since list_files shows
+// a directory's entries whatever the ignore rules say.
+const ignoreScript = `print(find_files(pattern="*.txt")["files"])
+write_file(path="untracked.txt", content="u")
+print(git_status())
+write_file(path="n.txt", content="n")
+git_add(paths=["n.txt"])
+print(git_commit(message="m")["sha"])`
+
+func TestImageIgnoresHomeAndGitConfig(t *testing.T) {
+	img := testImage(t)
+	home := t.TempDir()
+	for name, content := range map[string]string{
+		".gitconfig":         homeConfig,
+		"git/config":         homeConfig,
+		"excl":               "hidden.txt\nuntracked.txt\n",
+		"git/ignore":         "hidden.txt\nuntracked.txt\n",
+		".config/git/ignore": "hidden.txt\nuntracked.txt\n",
+	} {
+		p := filepath.Join(home, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	system := filepath.Join(t.TempDir(), "gitconfig")
+	if err := os.WriteFile(system, []byte(homeConfig), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	req := requestBody(t, ignoreScript)
+
+	for _, c := range []struct {
+		name string
+		run  func(t *testing.T, dir string) result
+	}{
+		{"in the image with a HOME and an XDG_CONFIG_HOME", func(t *testing.T, dir string) result {
+			return podmanRun(t, 5*time.Minute, req, "run", "--rm", "-i", "--userns=keep-id", "-v", dir+":/repo:Z",
+				"-e", "HOME=/h", "-e", "XDG_CONFIG_HOME=/h", "-v", home+":/h:ro,Z", "-v", system+":/etc/gitconfig:ro,Z",
+				img, "call", "--protect", "", "--request", "/dev/stdin")
+		}},
+		{"in the image with an empty HOME", func(t *testing.T, dir string) result {
+			return podmanRun(t, 5*time.Minute, req, "run", "--rm", "-i", "--userns=keep-id", "-v", dir+":/repo:Z",
+				"-e", "HOME=", "-v", system+":/etc/gitconfig:ro,Z",
+				img, "call", "--protect", "", "--request", "/dev/stdin")
+		}},
+		{"outside the image without HOME", func(t *testing.T, dir string) result {
+			var env []string
+			for _, kv := range authorlessEnv() {
+				if k, _, _ := strings.Cut(kv, "="); k != "HOME" && k != "XDG_CONFIG_HOME" {
+					env = append(env, kv)
+				}
+			}
+			return runIn(t, "", env, "call", "--dir", dir, "--protect", "", "--request", writeRequest(t, req))
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			g := newGitRepo(t, map[string]string{"hidden.txt": "h\n", "a.txt": "a\n"}).branch("fix/x", nil).checkout("fix/x")
+			res := c.run(t, g.dir)
+			if res.exit != 0 {
+				t.Fatalf("exit %d, stderr %s", res.exit, res.stderr)
+			}
+			out := output(t, parseCall(t, res.stdout))
+			ls := lines(out)
+			if len(ls) != 3 {
+				t.Fatalf("the script printed %q, want three lines", out)
+			}
+			if !strings.Contains(ls[0], `"hidden.txt"`) {
+				t.Errorf("find_files printed %s, want it to find hidden.txt", ls[0])
+			}
+			if !strings.Contains(ls[1], "untracked.txt") {
+				t.Errorf("git_status printed %s, want it to name untracked.txt", ls[1])
+			}
+			c, err := g.repo.CommitObject(g.ref("fix/x"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.Hash.String() != strings.TrimSpace(ls[2]) {
+				t.Errorf("fix/x is %s, want the script's commit %s", c.Hash, ls[2])
+			}
+			for who, sig := range map[string]string{"author": c.Author.Name + " <" + c.Author.Email + ">",
+				"committer": c.Committer.Name + " <" + c.Committer.Email + ">"} {
+				if sig != "codebox <codebox@localhost>" {
+					t.Errorf("the %s is %s, want codebox <codebox@localhost>", who, sig)
+				}
+			}
+		})
+	}
+}
