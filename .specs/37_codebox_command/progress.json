@@ -3,7 +3,7 @@
   "spec_id": "37",
   "spec_name": "codebox_command",
   "schema_version": 3,
-  "updated_at": "2026-12-19T06:35:26Z",
+  "updated_at": "2026-12-19T06:42:56Z",
   "activation": {
     "profile": "full",
     "intent_hash": "b948216798dbcdd4fd59cc87848967d200262c30723b24ad5fc446f027aa6a5e",
@@ -358,7 +358,255 @@
     },
     {
       "id": 2,
-      "state": "pending"
+      "state": "done",
+      "evidence": [
+        {
+          "covers": "REQ-3.1",
+          "tests": [
+            {
+              "test": "./cmd/codebox:TestCommitsCarryTheOperatorsAuthor",
+              "failed": {
+                "at": "2026-12-19T06:39:47Z",
+                "tree": "5435bbd85aaff7ced8ec066f24af505f1fd095ec",
+                "commit": "c816352920b5beea02811b8302d7a4d0db7a5a04",
+                "patch": "c16a9613336c7bd37778be275cbd9d725575e477496f9c17e45d9a68f21fe602"
+              },
+              "passed": {
+                "at": "2026-12-19T06:42:47Z",
+                "tree": "e819838bfcd304bf4e9a24c7e247afc31cd5e833"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "cmd/codebox/git_test.go",
+              "red": "f78dd82e24f148f3359a528026ce771de9e9f482009348a46fdb018c394d1d09"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-3.2",
+          "tests": [
+            {
+              "test": "./cmd/codebox:TestAMissingAuthorIsSaidOnce",
+              "failed": {
+                "at": "2026-12-19T06:39:47Z",
+                "tree": "5435bbd85aaff7ced8ec066f24af505f1fd095ec",
+                "commit": "c816352920b5beea02811b8302d7a4d0db7a5a04",
+                "patch": "c16a9613336c7bd37778be275cbd9d725575e477496f9c17e45d9a68f21fe602"
+              },
+              "passed": {
+                "at": "2026-12-19T06:42:47Z",
+                "tree": "e819838bfcd304bf4e9a24c7e247afc31cd5e833"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "cmd/codebox/git_test.go",
+              "red": "f78dd82e24f148f3359a528026ce771de9e9f482009348a46fdb018c394d1d09"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-3.3",
+          "tests": [
+            {
+              "test": "./cmd/codebox:TestProtectAndRemotesReachTheGitTools",
+              "failed": {
+                "at": "2026-12-19T06:39:47Z",
+                "tree": "5435bbd85aaff7ced8ec066f24af505f1fd095ec",
+                "commit": "c816352920b5beea02811b8302d7a4d0db7a5a04",
+                "patch": "c16a9613336c7bd37778be275cbd9d725575e477496f9c17e45d9a68f21fe602"
+              },
+              "passed": {
+                "at": "2026-12-19T06:42:47Z",
+                "tree": "e819838bfcd304bf4e9a24c7e247afc31cd5e833"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "cmd/codebox/git_test.go",
+              "red": "f78dd82e24f148f3359a528026ce771de9e9f482009348a46fdb018c394d1d09"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-3.4",
+          "tests": [
+            {
+              "test": "./cmd/codebox:TestARemoteThatCannotBeServedIsRefused",
+              "failed": {
+                "at": "2026-12-19T06:39:47Z",
+                "tree": "5435bbd85aaff7ced8ec066f24af505f1fd095ec",
+                "commit": "c816352920b5beea02811b8302d7a4d0db7a5a04",
+                "patch": "c16a9613336c7bd37778be275cbd9d725575e477496f9c17e45d9a68f21fe602"
+              },
+              "passed": {
+                "at": "2026-12-19T06:42:47Z",
+                "tree": "e819838bfcd304bf4e9a24c7e247afc31cd5e833"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "cmd/codebox/git_test.go",
+              "red": "f78dd82e24f148f3359a528026ce771de9e9f482009348a46fdb018c394d1d09"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-3.5",
+          "tests": [
+            {
+              "test": "./cmd/codebox:TestTheProtectedBranchFallbackIsSaid",
+              "failed": {
+                "at": "2026-12-19T06:39:47Z",
+                "tree": "5435bbd85aaff7ced8ec066f24af505f1fd095ec",
+                "commit": "c816352920b5beea02811b8302d7a4d0db7a5a04",
+                "patch": "c16a9613336c7bd37778be275cbd9d725575e477496f9c17e45d9a68f21fe602"
+              },
+              "passed": {
+                "at": "2026-12-19T06:42:47Z",
+                "tree": "e819838bfcd304bf4e9a24c7e247afc31cd5e833"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "cmd/codebox/git_test.go",
+              "red": "f78dd82e24f148f3359a528026ce771de9e9f482009348a46fdb018c394d1d09"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-3.6",
+          "tests": [
+            {
+              "test": "./cmd/codebox:TestAPlainDirectoryIsServedWithoutGit",
+              "failed": {
+                "at": "2026-12-19T06:39:47Z",
+                "tree": "5435bbd85aaff7ced8ec066f24af505f1fd095ec",
+                "commit": "c816352920b5beea02811b8302d7a4d0db7a5a04",
+                "patch": "c16a9613336c7bd37778be275cbd9d725575e477496f9c17e45d9a68f21fe602"
+              },
+              "passed": {
+                "at": "2026-12-19T06:42:47Z",
+                "tree": "e819838bfcd304bf4e9a24c7e247afc31cd5e833"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "cmd/codebox/git_test.go",
+              "red": "f78dd82e24f148f3359a528026ce771de9e9f482009348a46fdb018c394d1d09"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-3.7",
+          "tests": [
+            {
+              "test": "./cmd/codebox:TestTheTokenAndTheCAReachTheRemote",
+              "failed": {
+                "at": "2026-12-19T06:39:47Z",
+                "tree": "5435bbd85aaff7ced8ec066f24af505f1fd095ec",
+                "commit": "c816352920b5beea02811b8302d7a4d0db7a5a04",
+                "patch": "c16a9613336c7bd37778be275cbd9d725575e477496f9c17e45d9a68f21fe602"
+              },
+              "passed": {
+                "at": "2026-12-19T06:42:47Z",
+                "tree": "e819838bfcd304bf4e9a24c7e247afc31cd5e833"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "cmd/codebox/git_test.go",
+              "red": "f78dd82e24f148f3359a528026ce771de9e9f482009348a46fdb018c394d1d09"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-3.8",
+          "tests": [
+            {
+              "test": "./cmd/codebox:TestAGitCheckoutIsSeenByTheNextSearch",
+              "failed": {
+                "at": "2026-12-19T06:39:47Z",
+                "tree": "5435bbd85aaff7ced8ec066f24af505f1fd095ec",
+                "commit": "c816352920b5beea02811b8302d7a4d0db7a5a04",
+                "patch": "c16a9613336c7bd37778be275cbd9d725575e477496f9c17e45d9a68f21fe602"
+              },
+              "passed": {
+                "at": "2026-12-19T06:42:47Z",
+                "tree": "e819838bfcd304bf4e9a24c7e247afc31cd5e833"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "cmd/codebox/git_test.go",
+              "red": "f78dd82e24f148f3359a528026ce771de9e9f482009348a46fdb018c394d1d09"
+            }
+          ]
+        }
+      ],
+      "touched": [
+        {
+          "path": "cmd/codebox/call_test.go",
+          "sha256": "fc2d7df6d5d78a05581c2dcd2a7bedcf4595e4ea437f7aa7d0cef190b9db4aa5"
+        },
+        {
+          "path": "cmd/codebox/git.go",
+          "absent": true
+        },
+        {
+          "path": "cmd/codebox/git_test.go",
+          "sha256": "f78dd82e24f148f3359a528026ce771de9e9f482009348a46fdb018c394d1d09"
+        },
+        {
+          "path": "cmd/codebox/go.mod",
+          "sha256": "54a56ee5ec381cb4c8b0103726cd83a6c03e5daabc04610df7831822921f0d2e"
+        },
+        {
+          "path": "cmd/codebox/go.sum",
+          "sha256": "c4b90c9e747e3da4c8261a8f107a7250b8ac405fb1911caa961529b9e37ddfb1"
+        },
+        {
+          "path": "cmd/codebox/helpers_test.go",
+          "sha256": "fe6bc9572bccc1832b964cd823bdeae0c941db9c78834b65706634c90b83dc84"
+        },
+        {
+          "path": "cmd/codebox/index_test.go",
+          "sha256": "b9135e78ee5cd19005dfe6ed3f3f98d6b456e62a47ad044963e9d089419ef783"
+        },
+        {
+          "path": "cmd/codebox/list_test.go",
+          "sha256": "e1d980428609c68a64873a229e4cb0c14bc313786b5979b1a4f10c060d08f428"
+        },
+        {
+          "path": "cmd/codebox/mcp_test.go",
+          "sha256": "29af1e25a19db4b1173dec8006701b6cbe2fc053b102ffa69a4c4b17743a6d7e"
+        },
+        {
+          "path": "cmd/codebox/toolset.go",
+          "sha256": "c6c2abfd0e5fd3fd1b34bd5e88ad7be93c29693e0f175caa9bbf11f26a81cc9e"
+        },
+        {
+          "path": "cmd/codebox/toolset_test.go",
+          "sha256": "734e29af5f5f3814021b2922741c41483e6860f0a8a3e720bf1d3cc6b1aa74e4"
+        },
+        {
+          "path": "examples/toolserver/go.mod",
+          "sha256": "9d9764398070e9bbc86cffa81b9720391a1d40f47a2a1e584c7bc3954ce0092b"
+        },
+        {
+          "path": "examples/toolserver/go.sum",
+          "sha256": "0b5d04039a1f7e4f58a80703fed0f3728f6f3de803350d8a42913baa0e1b7626"
+        }
+      ]
     },
     {
       "id": 3,

@@ -171,13 +171,21 @@ func (s *served) close() {
 }
 
 // open builds the tool set every command serves, in serving order: the tools
-// of tools.For, then code_search, then code_mode bound to exactly the others
-// that are served, behind a runner that allows every call. --tools and
-// --read-only choose from the set. The shell tools run with tools.For's
-// default environment, the process's own as tools.ReducedEnv reduces it. A
-// platform without zoekt gets the set without code_search and one line on
-// stderr.
+// of tools.For, then code_search, then the git tools, then code_mode bound to
+// exactly the others that are served, behind a runner that allows every call.
+// --tools and --read-only choose from the set. The shell tools run with
+// tools.For's default environment, the process's own as tools.ReducedEnv
+// reduces it. A platform without zoekt gets the set without code_search and
+// one line on stderr. The git tools are built before the index directory is
+// checked, since a remote they cannot serve is a refusal, and see the index
+// once it is built; what they would otherwise leave an operator to guess is
+// said on stderr last, when nothing can be refused any more.
 func open(s settings, stderr io.Writer) (*served, error) {
+	late := &lateIndex{}
+	repo, err := s.openGit(late)
+	if err != nil {
+		return nil, err
+	}
 	indexDir, err := s.storeDir(stderr)
 	if err != nil {
 		return nil, err
@@ -195,6 +203,7 @@ func open(s settings, stderr io.Writer) (*served, error) {
 		return nil, fmt.Errorf("codebox: the code_search index: %v", err)
 	default:
 		opts.Index = idx
+		late.set(idx)
 	}
 	out := &served{index: opts.Index}
 	ts, err := tools.For(ws, opts)
@@ -202,6 +211,7 @@ func open(s settings, stderr io.Writer) (*served, error) {
 		out.close()
 		return nil, fmt.Errorf("codebox: the tools: %v", err)
 	}
+	ts = append(ts, repo.Tools()...)
 	ts, codeMode, err := s.choose(ts)
 	if err != nil {
 		out.close()
@@ -220,5 +230,6 @@ func open(s settings, stderr io.Writer) (*served, error) {
 		out.close()
 		return nil, fmt.Errorf("codebox: the runner: %v", err)
 	}
+	s.gitNotices(repo, stderr)
 	return out, nil
 }

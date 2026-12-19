@@ -14,6 +14,7 @@ import (
 	"github.com/agent-fox-dev/agentkit-go/codemode"
 	"github.com/agent-fox-dev/agentkit-go/codesearch"
 	"github.com/agent-fox-dev/agentkit-go/core"
+	"github.com/agent-fox-dev/agentkit-go/gittools"
 	"github.com/agent-fox-dev/agentkit-go/tools"
 	"github.com/agent-fox-dev/agentkit-go/workspace"
 )
@@ -22,8 +23,8 @@ var builtinNames = []string{"read_file", "write_file", "edit_file", "list_files"
 	"file_outline", "find_symbol", "find_references", "execute", "run_command"}
 
 // wantTools is the tool set the packages themselves build over dir: the
-// built-in tools, code_search where the platform has it, then code_mode over
-// all of them.
+// built-in tools, code_search where the platform has it, the git tools, then
+// code_mode over all of them.
 func wantTools(t *testing.T, dir string) []core.Tool {
 	t.Helper()
 	ws, err := workspace.Open(dir, workspace.Options{})
@@ -44,12 +45,27 @@ func wantTools(t *testing.T, dir string) []core.Tool {
 	if err != nil {
 		t.Fatal(err)
 	}
+	ts = append(ts, gitTools(t, dir)...)
 	cm, _, err := codemode.New(ts, codemode.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return append(ts, cm)
 }
+
+// gitTools are the git tools gittools builds over dir.
+func gitTools(t *testing.T, dir string) []core.Tool {
+	t.Helper()
+	repo, err := gittools.New(dir, gittools.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return repo.Tools()
+}
+
+// gitNames are the names of the git tools, in serving order.
+var gitNames = []string{"git_status", "git_diff", "git_log", "git_show", "git_blame", "git_add", "git_restore",
+	"git_commit", "git_branch", "git_checkout", "git_merge", "git_reset", "git_tag", "git_fetch", "git_pull", "git_push"}
 
 func marshal(t *testing.T, v any) string {
 	t.Helper()
@@ -191,7 +207,7 @@ func TestWithoutCodeSearchOnThePlatformTheOtherToolsAreServed(t *testing.T) {
 		t.Fatalf("exit %d, stderr %s", res.exit, res.stderr)
 	}
 	got := parseListing(t, res.stdout)
-	if want := append(slices.Clone(builtinNames), "code_mode"); !slices.Equal(got.names(), want) {
+	if want := append(append(slices.Clone(builtinNames), gitNames...), "code_mode"); !slices.Equal(got.names(), want) {
 		t.Fatalf("names = %v, want %v", got.names(), want)
 	}
 	if strings.Contains(string(got.get("code_mode")["description"]), "code_search") {
@@ -270,7 +286,7 @@ func TestAMisspelledCommandLinePrintsUsage(t *testing.T) {
 
 func TestToolsAndReadOnlyChooseWhatIsServed(t *testing.T) {
 	dir := sampleTree(t)
-	readOnly := []string{"read_file", "list_files", "find_files", "search_files", "file_outline", "find_symbol", "find_references", "code_search", "code_mode"}
+	readOnly := append(append([]string{"read_file", "list_files", "find_files", "search_files", "file_outline", "find_symbol", "find_references", "code_search"}, gitNames...), "code_mode")
 	for _, c := range []struct {
 		flags []string
 		want  []string

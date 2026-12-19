@@ -15,6 +15,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/config"
+	"github.com/go-git/go-git/v5/plumbing"
+	"github.com/go-git/go-git/v5/plumbing/object"
+
 	"github.com/agent-fox-dev/agentkit-go/internal/testutil"
 )
 
@@ -48,8 +53,13 @@ func binary(t testing.TB) string {
 	return binPath
 }
 
-// TestMain removes the built binary after the package's tests.
+// TestMain gives the in-process runs the test author and removes the built
+// binary after the package's tests.
 func TestMain(m *testing.M) {
+	for _, kv := range testAuthor {
+		k, v, _ := strings.Cut(kv, "=")
+		_ = os.Setenv(k, v)
+	}
 	code := m.Run()
 	if binPath != "" {
 		_ = os.RemoveAll(filepath.Dir(binPath))
@@ -74,11 +84,22 @@ func lines(s string) []string {
 	return out
 }
 
+// testAuthor is the commit author the tests' runs of codebox are given, so
+// that codebox writes no line about a missing author.
+var testAuthor = []string{"CODEBOX_AUTHOR_NAME=Test", "CODEBOX_AUTHOR_EMAIL=test@example.com"}
+
 // testEnv is the test process's environment without provider credentials,
-// with the given NAME=value entries added.
+// with the test author and the given NAME=value entries added.
 func testEnv(extra ...string) []string {
+	return append(authorlessEnv(testAuthor...), extra...)
+}
+
+// authorlessEnv is testEnv without the test author: the given NAME=value
+// entries are added, and no CODEBOX_AUTHOR_ variable is set otherwise.
+func authorlessEnv(extra ...string) []string {
 	var env []string
-	for k, v := range testutil.Environ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_OAUTH_TOKEN", "OPENROUTER_API_KEY") {
+	for k, v := range testutil.Environ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_OAUTH_TOKEN", "OPENROUTER_API_KEY",
+		"CODEBOX_AUTHOR_NAME", "CODEBOX_AUTHOR_EMAIL") {
 		env = append(env, k+"="+v)
 	}
 	sort.Strings(env)
@@ -149,16 +170,161 @@ func scriptIn(t *testing.T, env []string, dir, src string, args ...string) callR
 	return parseCall(t, res.stdout)
 }
 
-// sampleTree is a small Go project with the word needle in a.go.
-func sampleTree(t testing.TB) string {
-	t.Helper()
-	return testutil.Tree(t, map[string]string{
+// sampleFiles are a small Go project with the word needle in a.go.
+func sampleFiles() map[string]string {
+	return map[string]string{
 		"go.mod": "module sample\n\ngo 1.27\n",
 		"a.go":   "package sample\n\n// Needle is what the searches find: needle.\nfunc Needle() int { return 1 }\n",
 		"b.go":   "package sample\n\nfunc Other() int { return 2 }\n",
 		"c.go":   "package sample\n\n// Third mentions needle too.\nfunc Third() int { return 3 }\n",
 		"README": "a sample project\n",
-	})
+	}
+}
+
+// plainTree is the sample project in a plain directory, not a repository.
+func plainTree(t testing.TB) string {
+	t.Helper()
+	return testutil.Tree(t, sampleFiles())
+}
+
+// sampleTree is the sample project as a repository: its files committed on
+// main, with the remote origin at an https URL nothing listens on and
+// origin's HEAD pointing to main, so codebox starts on it without a line on
+// stderr.
+func sampleTree(t testing.TB) string {
+	t.Helper()
+	return newGitRepo(t, sampleFiles()).remote("origin", "https://127.0.0.1:1/r.git").remoteHEAD("origin").dir
+}
+
+// fixtureWhen is the time of every commit a fixture makes.
+var fixtureWhen = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+
+// gitRepo is a repository a test builds with go-git.
+type gitRepo struct {
+	t    testing.TB
+	dir  string
+	repo *git.Repository
+}
+
+// newGitRepo is a repository holding files, committed on main, which is
+// checked out.
+func newGitRepo(t testing.TB, files map[string]string) *gitRepo {
+	t.Helper()
+	dir := testutil.Tree(t, files)
+	r, err := git.PlainInitWithOptions(dir, &git.PlainInitOptions{InitOptions: git.InitOptions{DefaultBranch: plumbing.Main}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := &gitRepo{t: t, dir: dir, repo: r}
+	g.commitAll("initial")
+	return g
+}
+
+func (g *gitRepo) worktree() *git.Worktree {
+	g.t.Helper()
+	wt, err := g.repo.Worktree()
+	if err != nil {
+		g.t.Fatal(err)
+	}
+	return wt
+}
+
+// commitAll commits every change in the working tree, with a fixed author.
+func (g *gitRepo) commitAll(msg string) plumbing.Hash {
+	g.t.Helper()
+	wt := g.worktree()
+	if err := wt.AddWithOptions(&git.AddOptions{All: true}); err != nil {
+		g.t.Fatal(err)
+	}
+	sig := &object.Signature{Name: "Fixture", Email: "fixture@example.com", When: fixtureWhen}
+	h, err := wt.Commit(msg, &git.CommitOptions{Author: sig, Committer: sig, AllowEmptyCommits: true})
+	if err != nil {
+		g.t.Fatal(err)
+	}
+	return h
+}
+
+// branch creates the branch name at HEAD and commits files on it, then
+// checks out what was checked out before.
+func (g *gitRepo) branch(name string, files map[string]string) *gitRepo {
+	g.t.Helper()
+	head, err := g.repo.Head()
+	if err != nil {
+		g.t.Fatal(err)
+	}
+	wt := g.worktree()
+	if err := wt.Checkout(&git.CheckoutOptions{Branch: plumbing.NewBranchReferenceName(name), Create: true}); err != nil {
+		g.t.Fatal(err)
+	}
+	if len(files) > 0 {
+		testutil.WriteTree(g.t, g.dir, files)
+		g.commitAll("on " + name)
+	}
+	if err := wt.Checkout(&git.CheckoutOptions{Branch: head.Name()}); err != nil {
+		g.t.Fatal(err)
+	}
+	return g
+}
+
+// checkout checks out the branch name.
+func (g *gitRepo) checkout(name string) *gitRepo {
+	g.t.Helper()
+	if err := g.worktree().Checkout(&git.CheckoutOptions{Branch: plumbing.NewBranchReferenceName(name)}); err != nil {
+		g.t.Fatal(err)
+	}
+	return g
+}
+
+// detach detaches HEAD at the commit it is on.
+func (g *gitRepo) detach() *gitRepo {
+	g.t.Helper()
+	head, err := g.repo.Head()
+	if err != nil {
+		g.t.Fatal(err)
+	}
+	if err := g.worktree().Checkout(&git.CheckoutOptions{Hash: head.Hash()}); err != nil {
+		g.t.Fatal(err)
+	}
+	return g
+}
+
+// remote adds the remote name at url.
+func (g *gitRepo) remote(name, url string) *gitRepo {
+	g.t.Helper()
+	if _, err := g.repo.CreateRemote(&config.RemoteConfig{Name: name, URLs: []string{url}}); err != nil {
+		g.t.Fatal(err)
+	}
+	return g
+}
+
+// remoteHEAD sets refs/remotes/<remote>/main to main's head and points
+// refs/remotes/<remote>/HEAD at it, as a clone leaves them.
+func (g *gitRepo) remoteHEAD(remote string) *gitRepo {
+	g.t.Helper()
+	main, err := g.repo.Reference(plumbing.NewBranchReferenceName("main"), true)
+	if err != nil {
+		g.t.Fatal(err)
+	}
+	tracking := plumbing.NewRemoteReferenceName(remote, "main")
+	for _, ref := range []*plumbing.Reference{
+		plumbing.NewHashReference(tracking, main.Hash()),
+		plumbing.NewSymbolicReference(plumbing.NewRemoteHEADReferenceName(remote), tracking),
+	} {
+		if err := g.repo.Storer.SetReference(ref); err != nil {
+			g.t.Fatal(err)
+		}
+	}
+	return g
+}
+
+// reopen is the repository opened again, which sees what codebox wrote.
+func (g *gitRepo) reopen() *git.Repository {
+	g.t.Helper()
+	r, err := git.PlainOpen(g.dir)
+	if err != nil {
+		g.t.Fatal(err)
+	}
+	return r
 }
 
 // listing is the parsed output of `codebox tools`.
