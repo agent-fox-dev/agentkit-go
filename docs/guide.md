@@ -23,7 +23,7 @@ in the [architecture](architecture.md) document.
 - [Using tools from MCP servers](#using-tools-from-mcp-servers)
 - [Running tools without a model](#running-tools-without-a-model)
 - [Serving tools to another harness over MCP](#serving-tools-to-another-harness-over-mcp)
-- [Serving the tools from the command line](#serving-the-tools-from-the-command-line)
+- [Serving a repository from the command line](#serving-a-repository-from-the-command-line)
 - [Indexed code search](#indexed-code-search)
 - [Git tools](#git-tools)
 - [Testing without a model](#testing-without-a-model)
@@ -414,48 +414,61 @@ harness that starts your program as a child. Every call goes through
 Options and limits:
 [MCP serving](configuration.md#mcp-serving-mcpserveoptions).
 
-## Serving the tools from the command line
+## Serving a repository from the command line
 
-When the tools should work inside a sandbox someone else runs, and nothing
-there is written in Go, the `agentkit-tools` command serves them for one
-directory: the built-in tools, then `code_search`, then `code_mode` over the
-others.
+When a model should work on a git repository inside a sandbox someone else
+runs, and nothing there is written in Go, the `codebox` command serves it
+through code mode alone: one tool, `code_mode`, whose scripts call the file
+tools, `code_search` and the git tools, and the shell only when `--allow`
+names the programs it may run.
 
 ```bash
-go install github.com/agent-fox-dev/agentkit-go/cmd/agentkit-tools@latest
+go install github.com/agent-fox-dev/agentkit-go/cmd/codebox@latest
 ```
 
 A harness in the same sandbox starts it as an MCP server, for example with
-Claude Code's `--mcp-config`:
+Claude Code's `--mcp-config`, and names the author of the commits it makes:
 
 ```json
-{"mcpServers": {"agentkit": {"command": "agentkit-tools", "args": ["mcp", "--dir", "/work/checkout"]}}}
+{"mcpServers": {"codebox": {"command": "codebox", "args": ["mcp", "--dir", "/work/checkout"], "env": {"CODEBOX_AUTHOR_NAME": "Agent", "CODEBOX_AUTHOR_EMAIL": "agent@example.com"}}}}
+```
+
+The model then edits and commits in one script:
+
+```python
+r = code_search(query="needle")
+b = read_file(path="b.go")
+edit_file(path="b.go", edits=[{"old_string": "return 2", "new_string": "return 3"}])
+git_add(paths=["b.go"])
+print(git_commit(message="return 3")["sha"])
 ```
 
 A relay that can only start a process and read its output, with no stdin,
 makes one call per process from a request file, and answers `tools/list`
-from `agentkit-tools tools`:
+from `codebox tools`:
 
 ```bash
-echo '{"name": "code_search", "input": {"query": "needle"}}' > /tmp/request.json
-agentkit-tools call --dir /work/checkout --request /tmp/request.json
+echo '{"name": "code_mode", "input": {"script": "print(git_status())"}}' > /tmp/request.json
+codebox call --dir /work/checkout --request /tmp/request.json
 ```
 
 It prints one JSON object, the result with the text a session would serve,
-and exits 0 whether the tool succeeded or not. A relay that makes many calls
-on one checkout names an index directory outside it, so only the first call
-builds the `code_search` index and the later ones load it and pick up what
-changed since:
+and exits 0 whether the script succeeded or not. A relay that makes many
+calls on one checkout names an index directory outside it, so only the first
+call builds the `code_search` index and the later ones load it and pick up
+what changed since:
 
 ```bash
-export AGENTKIT_INDEX_DIR=/var/cache/agentkit-index   # or --index-dir on each call
-agentkit-tools call --dir /work/checkout --request /tmp/request.json
+export CODEBOX_INDEX_DIR=/var/cache/codebox-index   # or --index-dir on each call
+codebox call --dir /work/checkout --request /tmp/request.json
 ```
 
-The shell guard defaults to
-`allow-all`, since the sandbox is the boundary; on a bare host pass
-`--guard restricted`. `--tools` and `--read-only` narrow what is served. Every
-flag and exit code is in [cli.md](cli.md#agentkit-tools), and
+Every flag has a `CODEBOX_` variable, so a container image sets them in its
+environment. The branch the remote's HEAD names is protected unless
+`--protect` says otherwise; `.git` is reached through the git tools alone, and
+an allowed program can read every file the process can, so allow only what
+the work needs. `--tools` and `--read-only` narrow what scripts can call.
+Every flag, start-up line and exit code is in [cli.md](cli.md#codebox), and
 [`examples/toolserver`](../examples/toolserver) runs both modes offline.
 
 ## Indexed code search

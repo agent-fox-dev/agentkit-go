@@ -1,6 +1,6 @@
-// examples/toolserver is its own module because it builds the agentkit-tools
-// command, whose module requires codesearch and mcpserve, which the root
-// module does not.
+// examples/toolserver is its own module because it builds the codebox
+// command, whose module requires codesearch, mcpserve and gittools, which the
+// root module does not.
 module github.com/agent-fox-dev/agentkit-go/examples/toolserver
 
 go 1.27

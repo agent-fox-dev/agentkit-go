@@ -57,7 +57,7 @@ configured by:
 | `OPENROUTER_API_KEY`, `OPENROUTER_BASE_URL` | the `openrouter` provider | [`openrouter.Options`](#openrouteroptions) |
 | `OLLAMA_HOST` (and `OLLAMA_AUTH`, read by Ollama's own package) | the `ollama` provider | [`ollama.Options`](#ollamaoptions) |
 | `AGENTKIT_PROVIDER`, `AGENTKIT_MODEL`, `AGENTKIT_EFFORT`, `AGENTKIT_LIVE` | the examples and the live tests only | [Other variables](#other-variables) |
-| `AGENTKIT_INDEX_DIR` | the `agentkit-tools` command only (the library reads no `AGENTKIT_` variable) | [cli.md](cli.md#flags) |
+| `CODEBOX_*` (`CODEBOX_DIR`, `CODEBOX_TOOLS`, `CODEBOX_READ_ONLY`, `CODEBOX_ALLOW`, `CODEBOX_PROTECT`, `CODEBOX_REMOTES`, `CODEBOX_GIT_TOKEN_FILE`, `CODEBOX_GIT_CA_FILE`, `CODEBOX_AUTHOR_NAME`, `CODEBOX_AUTHOR_EMAIL`, `CODEBOX_SCRIPT_TIMEOUT`, `CODEBOX_SCRIPT_MAX_CALLS`, `CODEBOX_INDEX_DIR`, `CODEBOX_REQUEST`, `CODEBOX_TIMEOUT`) | the `codebox` command only, one per flag; the command line wins (the library reads none) | [cli.md](cli.md#flags) |
 | `AGENTKIT_BASH_DIFF` | opt-in tests only | [development.md](development.md#tests) |
 
 ## `agentkit.Config`

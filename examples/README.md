@@ -22,7 +22,7 @@ model `provider/faux`, or no model at all. Three call a real model.
 | [`toolbox`](toolbox) | Every built-in tool, called by hand through a `Runner`; try them on your own directory. | nothing | `go run ./examples/toolbox` |
 | [`codemode`](codemode) | Code mode: one tool that runs a model-written script over other tools. | nothing | `go run ./examples/codemode` |
 | [`indexedsearch`](indexedsearch) | The `code_search` index: queries, symbol lookup, keeping it current. | nothing | `cd examples/indexedsearch && go run .` |
-| [`toolserver`](toolserver) | The `agentkit-tools` command: an MCP session on its stdin and stdout, and single calls from request files. | nothing | `cd examples/toolserver && go run .` |
+| [`toolserver`](toolserver) | The `codebox` command: `code_mode` alone, driven through an MCP session on its stdin and stdout and through single calls from request files. | nothing | `cd examples/toolserver && go run .` |
 | [`codingagent`](codingagent) | A small coding agent: built-in tools, a workspace and the shell guard. | a model | `go run ./examples/codingagent --dir . "which files define the tool policy?"` |
 | [`customtools`](customtools) | Writing your own tools well: schemas, argument repair, guidelines, ending a run. | a model | `go run ./examples/customtools` |
 | [`mcp`](mcp) | Importing the tools of an MCP server, and the name-clash protection. | a model | `go run ./examples/mcp` |

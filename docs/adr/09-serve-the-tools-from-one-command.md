@@ -1,6 +1,6 @@
 # ADR 09: Serve the tools from one command
 
-- **Status:** Accepted
+- **Status:** Superseded by [ADR 12](12-serve-a-repository-through-code-mode-alone.md)
 - **Date:** 2026-11-19
 
 ## Context
