@@ -51,10 +51,13 @@ ruling here. The same list covers the nested `mcpserve` module (spec 23),
 which adds no module: it requires only the root module and
 the MCP Go SDK directly, the SDK at the version the root requires, and its
 graph holds nothing the root module's lacks. It covers the nested
-`cmd/agentkit-tools` module too, which adds no third-party module: it requires
-only the root, codesearch and mcpserve modules directly. The
+`cmd/codebox` module too, which adds no third-party module of its own: it
+requires the root, codesearch, mcpserve and gittools modules directly, and
+`github.com/go-git/go-git/v5` v5.19.3, the version gittools requires, which
+only its tests import, to build their repository fixtures. The
 `codesearch` module is separate and not covered: its zoekt graph stays out of
-the root module's, and `cmd/agentkit-tools` carries it as codesearch does.
+the root module's, and `cmd/codebox` carries it as codesearch does, and the
+gittools graph likewise.
 The `gittools` module is separate too. It requires the root module,
 `github.com/go-git/go-git/v5` v5.19.3 and `github.com/sergi/go-diff` (the
 diff go-git uses, for the working-tree and index patches) directly: go-git is a pure-Go git

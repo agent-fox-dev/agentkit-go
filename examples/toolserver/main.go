@@ -1,14 +1,14 @@
-// Command toolserver shows agentkit-tools, the command that serves AgentKit's
-// tools, code_search and code_mode for one directory, as another harness or
-// a relay uses it:
+// Command toolserver shows codebox, the command that serves one directory
+// through code_mode alone, as another harness or a relay uses it:
 //
 //	cd examples/toolserver && go run .
 //
 // It builds the command, writes a sample project to a temporary directory,
-// lists the served tools, works through an MCP session on the command's
-// stdin and stdout (search, edit, search again), then makes single calls from
-// request files, as a relay that cannot hold a session does. It runs offline,
-// with no API key, and removes what it wrote.
+// lists what is served (code_mode, whose description declares every tool a
+// script can call), works through an MCP session on the command's stdin and
+// stdout with one script that searches, edits and searches again, then makes
+// single calls from request files, as a relay that cannot hold a session
+// does. It runs offline, with no API key, and removes what it wrote.
 package main
 
 import (
@@ -22,7 +22,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"time"
 
@@ -38,7 +37,7 @@ func main() {
 }
 
 func run(out io.Writer) error {
-	tmp, err := os.MkdirTemp("", "agentkit-toolserver-example-")
+	tmp, err := os.MkdirTemp("", "codebox-toolserver-example-")
 	if err != nil {
 		return err
 	}
@@ -46,12 +45,12 @@ func run(out io.Writer) error {
 
 	// The command is a tool of this module (the `tool` line of go.mod), so
 	// the go command builds it at the version this module requires.
-	bin := filepath.Join(tmp, "agentkit-tools")
+	bin := filepath.Join(tmp, "codebox")
 	if runtime.GOOS == "windows" {
 		bin += ".exe"
 	}
-	if b, err := exec.Command("go", "build", "-o", bin, "github.com/agent-fox-dev/agentkit-go/cmd/agentkit-tools").CombinedOutput(); err != nil {
-		return fmt.Errorf("building agentkit-tools: %v\n%s", err, b)
+	if b, err := exec.Command("go", "build", "-o", bin, "github.com/agent-fox-dev/agentkit-go/cmd/codebox").CombinedOutput(); err != nil {
+		return fmt.Errorf("building codebox: %v\n%s", err, b)
 	}
 	dir := filepath.Join(tmp, "sample")
 	for name, body := range sample {
@@ -63,13 +62,14 @@ func run(out io.Writer) error {
 		}
 	}
 
-	// 1. The served tools, as a relay answers tools/list.
-	names, err := listTools(bin, dir)
+	// 1. The served tools, as a relay answers tools/list: code_mode alone,
+	// its description declaring the functions a script can call.
+	names, desc, err := listTools(bin, dir)
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "agentkit-tools serves %d tools: %s\n", len(names), strings.Join(names, ", "))
-	search := slices.Contains(names, "code_search")
+	fmt.Fprintf(out, "codebox serves %s\n", strings.Join(names, ", "))
+	search := strings.Contains(desc, "def code_search(")
 	if !search {
 		fmt.Fprintln(out, "code_search is not served on this platform; the searches are left out")
 	}
@@ -81,13 +81,6 @@ func run(out io.Writer) error {
 
 	// 3. Single calls, one process each, as a relay that can only start a
 	// process and read its output makes them.
-	if search {
-		res, err := call(bin, dir, map[string]any{"name": "code_search", "input": map[string]any{"query": "needle"}})
-		if err != nil {
-			return err
-		}
-		fmt.Fprintf(out, "call: code_search for needle found %s\n", firstFile(res.Text))
-	}
 	script := `files = parallel([call(read_file, path=p) for p in ["a.go", "b.go", "c.go"]])
 print("read", len(files), "files")
 result = len(files)`
@@ -109,28 +102,35 @@ result = len(files)`
 	return nil
 }
 
-// listTools runs `agentkit-tools tools` and returns the names it lists.
-func listTools(bin, dir string) ([]string, error) {
+// listTools runs `codebox tools` and returns the names it lists, and the
+// description of code_mode.
+func listTools(bin, dir string) ([]string, string, error) {
 	b, err := exec.Command(bin, "tools", "--dir", dir).Output()
 	if err != nil {
-		return nil, fmt.Errorf("agentkit-tools tools: %v", err)
+		return nil, "", fmt.Errorf("codebox tools: %v", err)
 	}
 	var defs []struct {
-		Name string `json:"name"`
+		Name        string `json:"name"`
+		Description string `json:"description"`
 	}
 	if err := json.Unmarshal(b, &defs); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	var names []string
+	var desc string
 	for _, d := range defs {
 		names = append(names, d.Name)
+		if d.Name == "code_mode" {
+			desc = d.Description
+		}
 	}
-	return names, nil
+	return names, desc, nil
 }
 
-// session starts `agentkit-tools mcp`, connects AgentKit's MCP client to its
-// stdin and stdout, searches, edits a file and searches again, then closes
-// the session and waits for the command to exit.
+// session starts `codebox mcp`, connects AgentKit's MCP client to its
+// stdin and stdout, and runs one code_mode script that searches, edits a file
+// and searches again, then closes the session and waits for the command to
+// exit.
 func session(out io.Writer, bin, dir string, search bool) error {
 	cmd := exec.Command(bin, "mcp", "--dir", dir)
 	stdin, err := cmd.StdinPipe()
@@ -151,35 +151,44 @@ func session(out io.Writer, bin, dir string, search bool) error {
 	go func() { _, _ = io.Copy(io.Discard, bufio.NewReader(stderr)) }() // the command's logs
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	conn, err := agentmcp.Connect(ctx, agentmcp.ServerConfig{Name: "agentkit-tools", Timeout: time.Minute},
+	conn, err := agentmcp.Connect(ctx, agentmcp.ServerConfig{Name: "codebox", Timeout: time.Minute},
 		agentmcp.NewPipeTransport(stdout, stdin, wire.Defaults()), agentmcp.ConnectionOptions{})
 	if err != nil {
 		_ = cmd.Process.Kill()
-		return fmt.Errorf("connecting to agentkit-tools mcp: %v", err)
+		return fmt.Errorf("connecting to codebox mcp: %v", err)
 	}
+	// The script prints the first file each search finds, one line each.
+	script := `r = edit_file(path="b.go", edits=[{"old_string": "func Other() int { return 2 }", "new_string": "func Other() int { return 2 } // fresh_marker"}])
+if is_error(r):
+    fail(r.error + ": " + r.detail)
+print("edited b.go")`
 	if search {
-		text, err := callText(ctx, conn, "code_search", map[string]any{"query": "needle"})
-		if err != nil {
-			return err
-		}
-		fmt.Fprintf(out, "session: code_search for needle found %s\n", firstFile(text))
+		script = `def first(query):
+    r = code_search(query=query)
+    if is_error(r):
+        fail(r.error + ": " + r.detail)
+    hits = r["files"]
+    return hits[0]["path"] if hits else "nothing"
+print(first("needle"))
+` + script + `
+print(first("fresh_marker"))`
 	}
-	if _, err := callText(ctx, conn, "edit_file", map[string]any{"path": "b.go", "edits": []any{map[string]any{
-		"old_string": "func Other() int { return 2 }", "new_string": "func Other() int { return 2 } // fresh_marker"}}}); err != nil {
+	text, err := callText(ctx, conn, "code_mode", map[string]any{"script": script})
+	if err != nil {
 		return err
 	}
-	if search {
-		text, err := callText(ctx, conn, "code_search", map[string]any{"query": "fresh_marker"})
-		if err != nil {
-			return err
-		}
-		fmt.Fprintf(out, "session: after edit_file, code_search for fresh_marker found %s\n", firstFile(text))
+	lines := strings.Split(strings.TrimSpace(text), "\n")
+	if search && len(lines) >= 3 {
+		fmt.Fprintf(out, "session: code_search for needle found %s\n", lines[0])
+		fmt.Fprintf(out, "session: after edit_file, code_search for fresh_marker found %s\n", lines[2])
+	} else {
+		fmt.Fprintf(out, "session: %s\n", lines[0])
 	}
 	_ = conn.Close()
 	if err := cmd.Wait(); err != nil {
-		return fmt.Errorf("agentkit-tools mcp: %v", err)
+		return fmt.Errorf("codebox mcp: %v", err)
 	}
-	fmt.Fprintln(out, "session: closed; agentkit-tools exited 0")
+	fmt.Fprintln(out, "session: closed; codebox exited 0")
 	return nil
 }
 
@@ -201,7 +210,7 @@ func callText(ctx context.Context, conn *agentmcp.ServerConnection, name string,
 	return b.String(), nil
 }
 
-// result is what `agentkit-tools call` writes.
+// result is what `codebox call` writes.
 type result struct {
 	OK     bool   `json:"ok"`
 	Error  string `json:"error"`
@@ -209,9 +218,9 @@ type result struct {
 	Text   string `json:"text"`
 }
 
-// call writes req to a request file and runs `agentkit-tools call` on it.
+// call writes req to a request file and runs `codebox call` on it.
 func call(bin, dir string, req map[string]any) (result, error) {
-	f, err := os.CreateTemp("", "agentkit-toolserver-example-request-*.json")
+	f, err := os.CreateTemp("", "codebox-toolserver-example-request-*.json")
 	if err != nil {
 		return result{}, err
 	}
@@ -226,23 +235,13 @@ func call(bin, dir string, req map[string]any) (result, error) {
 	b, err := exec.Command(bin, "call", "--dir", dir, "--request", f.Name()).Output()
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {
-		return result{}, fmt.Errorf("agentkit-tools call: exit %d: %s", ee.ExitCode(), ee.Stderr)
+		return result{}, fmt.Errorf("codebox call: exit %d: %s", ee.ExitCode(), ee.Stderr)
 	}
 	if err != nil {
 		return result{}, err
 	}
 	var res result
 	return res, json.Unmarshal(b, &res)
-}
-
-// firstFile is the first file a code_search result names.
-func firstFile(text string) string {
-	for _, l := range strings.Split(text, "\n") {
-		if f, _, ok := strings.Cut(strings.TrimSpace(l), " ("); ok && strings.HasSuffix(f, ".go") {
-			return f
-		}
-	}
-	return "nothing"
 }
 
 // firstLine is the first line of s.

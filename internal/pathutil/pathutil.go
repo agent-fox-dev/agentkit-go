@@ -1,5 +1,5 @@
 // Package pathutil holds the path-containment helpers shared by the
-// workspace, codesearch and the agentkit-tools command.
+// workspace, codesearch and the codebox command.
 package pathutil
 
 import (

@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"log/slog"
@@ -18,15 +17,9 @@ import (
 // session, so the first code_search builds it and later writes invalidate it.
 // Nothing but protocol frames goes to stdout; logs go to stderr.
 func runMCP(args []string, _, stderr io.Writer) int {
-	fs := flag.NewFlagSet("mcp", flag.ContinueOnError)
-	var s settings
-	s.register(fs)
-	if parse(fs, args, stderr) != nil {
-		return 2
-	}
-	if err := s.checkDir(); err != nil {
-		fmt.Fprintln(stderr, err)
-		return 2
+	s, code := startup("mcp", args, stderr)
+	if code != 0 {
+		return code
 	}
 	srv, err := open(s, stderr)
 	if err != nil {
@@ -35,12 +28,12 @@ func runMCP(args []string, _, stderr io.Writer) int {
 	}
 	defer srv.close()
 	server, err := mcpserve.New(srv.runner, mcpserve.Options{
-		Name:    "agentkit-tools",
+		Name:    "codebox",
 		Version: versionFrom(buildInfo()),
 		Logger:  slog.New(slog.NewTextHandler(stderr, nil)),
 	})
 	if err != nil {
-		fmt.Fprintf(stderr, "agentkit-tools: mcp: %v\n", err)
+		fmt.Fprintf(stderr, "codebox: mcp: %v\n", err)
 		return 1
 	}
 	ctx, signalled, stop := withSignals(context.Background())
@@ -69,9 +62,9 @@ func runMCP(args []string, _, stderr io.Writer) int {
 	// workspace content: only the rule it broke is reported.
 	var we *wire.Error
 	if errors.As(err, &we) {
-		fmt.Fprintf(stderr, "agentkit-tools: mcp session ended: frame rejected: %s\n", we.Rule)
+		fmt.Fprintf(stderr, "codebox: mcp session ended: frame rejected: %s\n", we.Rule)
 	} else {
-		fmt.Fprintln(stderr, "agentkit-tools: mcp session ended: session error")
+		fmt.Fprintln(stderr, "codebox: mcp session ended: session error")
 	}
 	return 1
 }

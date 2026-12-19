@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"flag"
 	"fmt"
 	"io"
 
@@ -47,15 +46,9 @@ func definitions(ts []core.Tool) ([]definition, error) {
 
 // runTools prints the served tool definitions.
 func runTools(args []string, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet("tools", flag.ContinueOnError)
-	var s settings
-	s.register(fs)
-	if parse(fs, args, stderr) != nil {
-		return 2
-	}
-	if err := s.checkDir(); err != nil {
-		fmt.Fprintln(stderr, err)
-		return 2
+	s, code := startup("tools", args, stderr)
+	if code != 0 {
+		return code
 	}
 	srv, err := open(s, stderr)
 	if err != nil {
@@ -65,12 +58,12 @@ func runTools(args []string, stdout, stderr io.Writer) int {
 	defer srv.close()
 	defs, err := definitions(srv.runner.Tools())
 	if err != nil {
-		fmt.Fprintf(stderr, "agentkit-tools tools: %v\n", err)
+		fmt.Fprintf(stderr, "codebox tools: %v\n", err)
 		return 1
 	}
 	b, err := json.Marshal(defs)
 	if err != nil {
-		fmt.Fprintf(stderr, "agentkit-tools tools: %v\n", err)
+		fmt.Fprintf(stderr, "codebox tools: %v\n", err)
 		return 1
 	}
 	fmt.Fprintf(stdout, "%s\n", b)

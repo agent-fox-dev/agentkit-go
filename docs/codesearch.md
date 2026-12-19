@@ -68,7 +68,7 @@ are not parameters and were not tuned after the data was seen.
 By default the index lives for one process: its shards are in a run directory
 under `Options.TempDir`, and `Close` deletes it. `Options.IndexDir` keeps it on
 disk instead, so a later process on the same workspace reuses it. The
-`agentkit-tools` command sets it from `--index-dir` or `AGENTKIT_INDEX_DIR`
+`codebox` command sets it from `--index-dir` or `CODEBOX_INDEX_DIR`
 ([cli.md](cli.md#flags)); the package itself reads no environment variable.
 
 **Where it lives.** One `IndexDir` holds the indexes of any number of

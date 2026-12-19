@@ -21,7 +21,7 @@ disagree, fix this file.
 - [Nested tool calls](#nested-tool-calls)
 - [Code mode](#code-mode)
 - [MCP serving](#mcp-serving)
-- [The `agentkit-tools` command](#the-agentkit-tools-command)
+- [The `codebox` command](#the-codebox-command)
 - [MCP client](#mcp-client)
 - [Symbol and reference navigation](#symbol-and-reference-navigation)
   - [`tools.References`](#toolsreferences)
@@ -42,14 +42,14 @@ graph:
   the same machine. It requires the root module through `replace ../`,
   directly requires nothing else but the MCP Go SDK at the root's version, and
   its graph holds no module the root's lacks;
-- [`cmd/agentkit-tools/`](../cmd/agentkit-tools) (`…/cmd/agentkit-tools`),
-  the `agentkit-tools` command (below). It requires the root, codesearch and
-  mcpserve modules through `replace` and no third-party module directly;
+- [`cmd/codebox/`](../cmd/codebox) (`…/cmd/codebox`), the `codebox` command
+  (below). It requires the root, codesearch, mcpserve and gittools modules
+  through `replace`, and go-git directly for its tests' fixtures only;
 - [`examples/indexedsearch/`](../examples/indexedsearch), the example program
   that walks through the code-search index on a sample project. It requires the
   root and codesearch modules through `replace`;
 - [`examples/toolserver/`](../examples/toolserver), the example program that
-  builds `agentkit-tools`, a tool of its module, and drives it in both modes.
+  builds `codebox`, a tool of its module, and drives it in both modes.
 
 cgo is allowed only in `//go:build cgo` files, each with a pure-Go fallback;
 `internal/policy` builds every module in the Makefile's `MODULES` for the four
@@ -85,7 +85,7 @@ an embedder configures.
 
 First-party imports, from
 `go list -f '{{.ImportPath}}: {{join .Imports " "}}' ./...` (tests excluded),
-run in the root module and in `codesearch`, `gittools`, `mcpserve` and `cmd/agentkit-tools`.
+run in the root module and in `codesearch`, `gittools`, `mcpserve` and `cmd/codebox`.
 The nested example modules `examples/indexedsearch` and `examples/toolserver`
 are programs and not listed. A package marked "tests
 only" exists for tests: it holds only test files, or only test files import it.
@@ -121,7 +121,7 @@ only" exists for tests: it holds only test files, or only test files import it.
 | `codemode` | `core`, `output`, `schema` | `go.starlark.net` |
 | `mcp` | `core`, `schema`, `wire`, `internal/diag`, `internal/proc`, `internal/toml` | `github.com/modelcontextprotocol/go-sdk` |
 | `mcpserve` (nested module) | `core`, `mcp`, `runner`, `wire`, `internal/buildver` | `github.com/modelcontextprotocol/go-sdk` |
-| `cmd/agentkit-tools` (nested module, a program) | `.` (root, `agentkit`), `codemode`, `codesearch`, `core`, `guard`, `mcpserve`, `tools`, `wire`, `workspace`, `internal/buildver`, `internal/pathutil` | |
+| `cmd/codebox` (nested module, a program) | `.` (root, `agentkit`), `codemode`, `codesearch`, `core`, `gittools`, `guard`, `mcpserve`, `tools`, `wire`, `workspace`, `internal/buildver`, `internal/pathutil` | |
 | `prompt` | `core`, `guard`, `tools` | |
 | `.` (root, `agentkit`) | `core`, `catalog`, `prompt`, `provider`, `provider/anthropic`, `provider/openrouter`, `provider/ollama`, `runner`, `internal/envlookup` | |
 | `examples/{agentdemo,codemode,codingagent,customtools,mcp}` (programs) | `.`, `codemode`, `core`, `guard`, `mcp`, `provider/anthropic`, `provider/faux`, `schema`, `tools`, `wire`, `workspace`, by program | |
@@ -138,7 +138,7 @@ What follows from it:
   seams: `Tool`, `ProviderClient`, `NestedCaller`, the interceptor types.
 - `workspace` imports nothing of the module but the leaf `internal/pathutil`
   (the containment check it shares with `codesearch` and
-  `cmd/agentkit-tools`): otherwise only the standard library and doublestar,
+  `cmd/codebox`): otherwise only the standard library and doublestar,
   so every package can depend on it.
 - `tools` imports `core`, `outline`, `output`, `schema` and `workspace`.
   `codemode` imports `core` and `schema`, and `output` for its output buffer
@@ -156,7 +156,7 @@ What follows from it:
   the one place that names a provider package, to build the client of
   `Config.Provider`.
 - The root package is imported by programs only: this module's `examples/`,
-  the nested example modules and `cmd/agentkit-tools`. No library package
+  the nested example modules and `cmd/codebox`. No library package
   imports it, so the tools, the guard, code mode and `mcpserve` do not depend
   on the driver.
 - `mcpserve` imports `runner` (for `runner.Runner`), `core`, `mcp` (for its
@@ -208,8 +208,8 @@ What follows from it:
 | `internal/diag` | The shared non-fatal `Diagnostic`. |
 | `internal/proc` | Starting a child in its own process group and killing the group, for `tools` and `mcp`. |
 | `internal/envlookup` | The order the root and every provider read their variables in: a set value, then `Config.Getenv`, then the process environment. |
-| `internal/pathutil` | Path containment (`Within`, `ResolveExisting`), shared by `workspace`, `codesearch` and `cmd/agentkit-tools`. |
-| `internal/buildver` | A module's version from a binary's build information, for `mcpserve` and `cmd/agentkit-tools`. |
+| `internal/pathutil` | Path containment (`Within`, `ResolveExisting`), shared by `workspace`, `codesearch` and `cmd/codebox`. |
+| `internal/buildver` | A module's version from a binary's build information, for `mcpserve` and `cmd/codebox`. |
 | `internal/policy` | Tests only: the cross-target and host build gates. |
 | `internal/testutil` | The shared test helpers that need nothing of the module (file trees, a hermetic git environment, polling, JSON, golden files, `go run`). |
 | `internal/testkit` | Test doubles over `core`: the scripted provider and tools. |
@@ -217,7 +217,7 @@ What follows from it:
 | `internal/providerconformance` | Tests only: the opt-in live tests of the three providers (below). Its only non-test file is `doc.go`. |
 | `mcpserve` | The MCP server (nested module): one MCP tool per tool of a `runner.Runner`, every call through `Runner.Call`, served on stdio (`ServeStdio`) or on loopback HTTP behind a bearer token (`ServeLoopback`). |
 | `gittools` | The git tools (nested module): `New` opens a checkout with go-git and `Repo.Tools()` returns sixteen tools that read, change, and fetch and push it, within the remotes and protected branches the embedder chose. |
-| `cmd/agentkit-tools` | The `agentkit-tools` command (nested module): the tool set of one directory, served as an MCP session (`mcp`), as one call from a request file (`call`) or as a listing (`tools`). |
+| `cmd/codebox` | The `codebox` command (nested module): one directory, a git repository, served through `code_mode` alone as an MCP session (`mcp`), as one call from a request file (`call`) or as a listing (`tools`). |
 
 ## The embedder's path
 
@@ -556,36 +556,48 @@ pending on a stdin inherited as a blocking pipe, as a child process's is, so
 the session ends the pending read at once, and the goroutine ends with the
 read it is still waiting on.
 
-## The `agentkit-tools` command
+## The `codebox` command
 
-`cmd/agentkit-tools` is a program over the hands, with no code of its own
-beyond the wiring and the command line ([ADR 09](adr/09-serve-the-tools-from-one-command.md)):
+`cmd/codebox` is a program over the hands, with no code of its own beyond the
+wiring, the command line and its guard
+([ADR 12](adr/12-serve-a-repository-through-code-mode-alone.md)):
 
 ```
---dir               checked first: workspace.Open accepts a root that does not exist
---index-dir         outside the served directory, created and probed; or
-                    AGENTKIT_INDEX_DIR; or none
-workspace.Open      the served directory
+flags               each from the command line, else CODEBOX_<NAME>; --dir checked
+                    first (workspace.Open accepts a root that does not exist), then
+                    every value, the token and CA files, and call's request
+gittools.New        the git tools over the served directory, with --remotes,
+                    --protect, the token, the CA, the author, and a forwarding
+                    index; a remote it cannot serve is refused
+tools.For           the built-in tools by name; the shell tools only with --allow
+--tools/--read-only choose by name from them, code_search and the git tools,
+                    before anything is created
+--index-dir         outside the served directory, created and probed; or none
 codesearch.New      the index (none where zoekt does not run), stored under the
-                    index directory, else in a temporary directory
+                    index directory, else in a temporary directory; the git
+                    tools' forwarding index is pointed at it
 tools.For           the built-in tools with that index; the shell tools get
-                    tools.ReducedEnv of the process environment
---tools/--read-only choose from them, in serving order
-codemode.New        code_mode over exactly the chosen tools
-agentkit.NewRunner  with guard.AllowAll or guard.Restricted (--guard)
-  tools             definitions of Runner.Tools() as JSON
+                    tools.ReducedEnv of the process environment, without CODEBOX_
+codemode.New        code_mode over exactly the chosen tools, with the script limits
+agentkit.NewRunner  code_mode alone, behind codebox's guard
+  tools             code_mode's definition as JSON
   call              one Runner.Call, its result and the text a session serves
   mcp               mcpserve.New(runner).ServeStdio
 ```
 
-Every command builds the same tool set through one function, so `tools`,
-`call` and `mcp` serve the same tools under the same guard. `call` runs one
-call per process under `--timeout`, and `mcp` and `call` turn SIGINT and
-SIGTERM into exits 130 and 143. The index is closed when the command ends:
-a temporary one is removed with its directory, a stored one stays for the
-next process, which loads and revalidates it instead of building
-([the stored index](codesearch.md#the-stored-index)). The command discards
-the standard logger, through which zoekt reports its shards.
+Every command builds what it serves through one function, so `tools`, `call`
+and `mcp` serve the same `code_mode` under the same guard. The guard is the
+runner's, so it sees every call a script makes: a shell call goes to
+`guard.Allow` over `--allow`, and a file tool's `path` with a `.git` segment,
+as given or resolved, is blocked. What the git tools would leave an operator
+to guess (a directory that is not a repository, a missing author, which
+branch is protected) is said on stderr after the last refusal could happen.
+`call` runs one call per process under `--timeout`, and `mcp` and `call` turn
+SIGINT and SIGTERM into exits 130 and 143. The index is closed when the
+command ends: a temporary one is removed with its directory, a stored one
+stays for the next process, which loads and revalidates it instead of
+building ([the stored index](codesearch.md#the-stored-index)). The command
+discards the standard logger, through which zoekt reports its shards.
 
 ## MCP client
 

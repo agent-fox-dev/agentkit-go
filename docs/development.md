@@ -43,7 +43,7 @@ workspace/              containment, ignore rules and the directory walk
 tools/ guard/ outline/  the built-in tools, the shell guard, source outlines
 codemode/ mcp/ prompt/  code mode, the MCP client pool, system prompt assembly
 mcpserve/               nested module: serving a Runner's tools over MCP
-cmd/agentkit-tools/     nested module: the agentkit-tools command
+cmd/codebox/            nested module: the codebox command
 codesearch/             nested module: zoekt-backed code search
 gittools/               nested module: the git tools on go-git
 examples/               runnable examples (indexedsearch and toolserver are nested modules)
@@ -67,7 +67,7 @@ not link their dependencies:
 | code search | `codesearch` |
 | git tools | `gittools` |
 | MCP serving | `mcpserve` |
-| the `agentkit-tools` command | `cmd/agentkit-tools` |
+| the `codebox` command | `cmd/codebox` |
 | examples with their own module | `examples/indexedsearch`, `examples/toolserver` |
 
 Each nested module requires its siblings through `replace` directives, so a

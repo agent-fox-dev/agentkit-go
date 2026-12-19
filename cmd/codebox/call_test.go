@@ -1,13 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -59,9 +60,9 @@ func TestACallWritesOneResultObjectWithTheServedText(t *testing.T) {
 	for _, c := range []struct {
 		name, body string
 	}{
-		{"read a file", `{"name":"read_file","input":{"path":"a.go"}}`},
-		{"read a missing file", `{"name":"read_file","input":{"path":"missing.go"}}`},
-		{"no input", `{"name":"list_files"}`},
+		{"read a file", `{"name":"code_mode","input":{"script":"print(read_file(path=\"a.go\")[\"content\"])"}}`},
+		{"read a missing file", `{"name":"code_mode","input":{"script":"r = read_file(path=\"missing.go\")\nprint(r.error if is_error(r) else \"read\")"}}`},
+		{"a result value", `{"name":"code_mode","input":{"script":"result = list_files()"}}`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			res := run(t, "call", "--dir", dir, "--request", writeRequest(t, c.body))
@@ -86,6 +87,33 @@ func TestACallWritesOneResultObjectWithTheServedText(t *testing.T) {
 		})
 	}
 
+	pad := func(body string) string {
+		p := filepath.Join(t.TempDir(), "padded.json")
+		if err := os.WriteFile(p, append([]byte(body), bytes.Repeat([]byte(" "), 16<<20-len(body))...), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	for _, c := range []struct {
+		name, req string
+		ok        bool
+		text      string
+	}{
+		{"a script that prints", scriptRequest(t, `print("hi")`), true, "hi"},
+		{"a script that fails", scriptRequest(t, `fail("boom")`), false, "boom"},
+		{"a request of exactly 16 MiB", pad(`{"name":"code_mode","input":{"script":"print(\"hi\")"}}`), true, "hi"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			res := run(t, "call", "--dir", dir, "--request", c.req)
+			if res.exit != 0 || len(lines(res.stdout)) != 1 {
+				t.Fatalf("exit %d, stdout %q, stderr %s", res.exit, res.stdout, res.stderr)
+			}
+			if got := parseCall(t, res.stdout); got.OK != c.ok || !strings.Contains(got.Text+got.Detail, c.text) {
+				t.Fatalf("ok %v, error %q, detail %q, text %q; want ok %v and %q", got.OK, got.Error, got.Detail, got.Text, c.ok, c.text)
+			}
+		})
+	}
+
 	blocks := core.ToolResult{OK: true, Text: "served", Blocks: []core.ContentBlock{core.TextBlock{Text: "first"}, core.TextBlock{Text: "second"}}}
 	if got := servedText(blocks); got != "served\nfirst\nsecond" {
 		t.Errorf("servedText = %q", got)
@@ -94,12 +122,13 @@ func TestACallWritesOneResultObjectWithTheServedText(t *testing.T) {
 
 func TestABadRequestOrTimeoutMakesNoCall(t *testing.T) {
 	dir := sampleTree(t)
-	good := writeRequest(t, `{"name":"read_file","input":{"path":"a.go"}}`)
+	marker := `write_file(path="marker.txt", content="x")`
+	good := scriptRequest(t, marker)
 	big := filepath.Join(t.TempDir(), "big.json")
 	if err := os.WriteFile(big, make([]byte, 16<<20+1), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	unreadable := writeRequest(t, `{"name":"read_file"}`)
+	unreadable := scriptRequest(t, marker)
 	if err := os.Chmod(unreadable, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +139,7 @@ func TestABadRequestOrTimeoutMakesNoCall(t *testing.T) {
 		{"no such file", []string{"--request", filepath.Join(dir, "missing.json")}},
 		{"over 16 MiB", []string{"--request", big}},
 		{"an array", []string{"--request", writeRequest(t, `[1]`)}},
-		{"no name", []string{"--request", writeRequest(t, `{"input":{}}`)}},
+		{"no name", []string{"--request", writeRequest(t, `{"input":{"script":"write_file(path=\"marker.txt\", content=\"x\")"}}`)}},
 		{"an empty name", []string{"--request", writeRequest(t, `{"name":""}`)}},
 		{"a name that is a number", []string{"--request", writeRequest(t, `{"name":7}`)}},
 		{"no request", nil},
@@ -130,15 +159,18 @@ func TestABadRequestOrTimeoutMakesNoCall(t *testing.T) {
 			if res.exit != 2 || res.stdout != "" {
 				t.Fatalf("exit %d, stdout %q", res.exit, res.stdout)
 			}
-			if l := lines(res.stderr); len(l) != 1 {
-				t.Fatalf("stderr = %q, want one line", res.stderr)
+			if l := lines(res.stderr); len(l) != 1 || !strings.HasPrefix(l[0], "codebox call: ") {
+				t.Fatalf("stderr = %q, want one line beginning \"codebox call: \"", res.stderr)
+			}
+			if _, err := os.Stat(filepath.Join(dir, "marker.txt")); err == nil {
+				t.Fatal("a refused request made its call")
 			}
 		})
 	}
 }
 
 func TestAnInputThatIsNotAnObjectIsInvalidArguments(t *testing.T) {
-	res := run(t, "call", "--dir", sampleTree(t), "--request", writeRequest(t, `{"name":"read_file","input":[1]}`))
+	res := run(t, "call", "--dir", sampleTree(t), "--request", writeRequest(t, `{"name":"code_mode","input":[1]}`))
 	if res.exit != 0 {
 		t.Fatalf("exit %d, stderr %s", res.exit, res.stderr)
 	}
@@ -149,20 +181,31 @@ func TestAnInputThatIsNotAnObjectIsInvalidArguments(t *testing.T) {
 
 func TestANameThatIsNotServedIsUnknownTool(t *testing.T) {
 	dir := sampleTree(t)
+	s := startSession(t, "--dir", dir)
 	for _, c := range []struct {
-		name, body string
-		flags      []string
+		name  string
+		input map[string]any
 	}{
-		{"no such tool", `{"name":"no_such_tool"}`, nil},
-		{"left out by --read-only", `{"name":"write_file","input":{"path":"made.txt","content":"x"}}`, []string{"--read-only"}},
+		{"read_file", map[string]any{"path": "a.go"}},
+		{"write_file", map[string]any{"path": "made.txt", "content": "x"}},
+		{"git_status", map[string]any{}},
+		{"code_search", map[string]any{"query": "x"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			res := run(t, append([]string{"call", "--dir", dir, "--request", writeRequest(t, c.body)}, c.flags...)...)
+			body, err := json.Marshal(map[string]any{"name": c.name, "input": c.input})
+			if err != nil {
+				t.Fatal(err)
+			}
+			res := run(t, "call", "--dir", dir, "--request", writeRequest(t, string(body)))
 			if res.exit != 0 {
 				t.Fatalf("exit %d, stderr %s", res.exit, res.stderr)
 			}
 			if got := parseCall(t, res.stdout); got.OK || got.Error != "unknown_tool" {
-				t.Fatalf("ok %v, error %q; want unknown_tool", got.OK, got.Error)
+				t.Fatalf("codebox call: ok %v, error %q; want unknown_tool", got.OK, got.Error)
+			}
+			_, err = s.conn.Call(context.Background(), c.name, c.input)
+			if want := fmt.Sprintf("unknown tool %q", c.name); err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("in a session: %v; want an error containing %s", err, want)
 			}
 			if _, err := os.Stat(filepath.Join(dir, "made.txt")); err == nil {
 				t.Fatal("a tool that is not served wrote a file")
@@ -175,16 +218,16 @@ func TestACallPastItsTimeoutIsATimeoutResult(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("needs a POSIX shell")
 	}
-	req := writeRequest(t, `{"name":"execute","input":{"command":"sleep 60","timeout_s":120}}`)
+	req := scriptRequest(t, `run_command(argv=["sleep", "5"])`)
 	var res result
-	if !testutil.Within(30*time.Second, func() bool {
-		res = run(t, "call", "--dir", sampleTree(t), "--request", req, "--timeout", "1s")
+	if !testutil.Within(10*time.Second, func() bool {
+		res = run(t, "call", "--dir", sampleTree(t), "--allow", "sleep", "--request", req, "--timeout", "1s")
 		return true
 	}) {
 		t.Fatal("the call outlived its timeout by far")
 	}
-	if res.exit != 0 {
-		t.Fatalf("exit %d, stderr %s", res.exit, res.stderr)
+	if res.exit != 0 || len(lines(res.stdout)) != 1 {
+		t.Fatalf("exit %d, stdout %q, stderr %s", res.exit, res.stdout, res.stderr)
 	}
 	got := parseCall(t, res.stdout)
 	if got.OK || got.Error != "timeout" || !strings.Contains(got.Detail, "1s") {
@@ -194,16 +237,9 @@ func TestACallPastItsTimeoutIsATimeoutResult(t *testing.T) {
 
 func TestARelayListsAndCallsInSingleProcesses(t *testing.T) {
 	dir := sampleTree(t)
-	l := run(t, "tools", "--dir", dir)
-	if l.exit != 0 {
-		t.Fatalf("tools: exit %d, stderr %s", l.exit, l.stderr)
-	}
-	names := parseListing(t, l.stdout).names()
-	if len(names) == 0 || names[len(names)-1] != "code_mode" {
-		t.Fatalf("listing = %v", names)
-	}
-	if slices.Contains(names, "code_search") {
-		res := run(t, "call", "--dir", dir, "--request", writeRequest(t, `{"name":"code_search","input":{"query":"needle"}}`))
+	servedDescription(t, run(t, "tools", "--dir", dir))
+	if len(searchNames(allTools(t, dir))) > 0 {
+		res := run(t, "call", "--dir", dir, "--request", searchRequest(t, "needle"))
 		if res.exit != 0 {
 			t.Fatalf("code_search: exit %d, stderr %s", res.exit, res.stderr)
 		}
@@ -211,31 +247,19 @@ func TestARelayListsAndCallsInSingleProcesses(t *testing.T) {
 			t.Fatalf("code_search: ok %v, text %q", got.OK, got.Text)
 		}
 	}
-	res := run(t, "call", "--dir", dir, "--request", writeRequest(t, `{"name":"nope"}`))
-	if res.exit != 0 {
-		t.Fatalf("nope: exit %d", res.exit)
-	}
-	if got := parseCall(t, res.stdout); got.OK || got.Error != "unknown_tool" {
-		t.Fatalf("nope: ok %v, error %q", got.OK, got.Error)
-	}
 }
 
 func TestACodeModeScriptRunsItsCallsInOneProcess(t *testing.T) {
 	dir := sampleTree(t)
 	search := `h = code_search(query="needle")` + "\n"
 	searches := 1
-	if !slices.Contains(parseListing(t, run(t, "tools", "--dir", dir).stdout).names(), "code_search") {
+	if len(searchNames(allTools(t, dir))) == 0 {
 		search, searches = "", 0
 	}
-	script := search + `files = parallel([call(read_file, path=p) for p in ["a.go", "b.go", "c.go"]])
+	src := search + `files = parallel([call(read_file, path=p) for p in ["a.go", "b.go", "c.go"]])
 print("read", len(files))
 result = {"files": len(files)}`
-	body, _ := json.Marshal(map[string]any{"name": "code_mode", "input": map[string]string{"script": script}})
-	res := run(t, "call", "--dir", dir, "--request", writeRequest(t, string(body)))
-	if res.exit != 0 {
-		t.Fatalf("exit %d, stderr %s", res.exit, res.stderr)
-	}
-	got := parseCall(t, res.stdout)
+	got := script(t, dir, src)
 	if !got.OK {
 		t.Fatalf("code_mode failed: %s %s %s", got.Error, got.Detail, got.Text)
 	}
@@ -253,7 +277,7 @@ result = {"files": len(files)}`
 		t.Fatal(err)
 	}
 	defer s.close()
-	input, _ := json.Marshal(map[string]string{"script": script})
+	input, _ := json.Marshal(map[string]string{"script": src})
 	if want := s.runner.Call(context.Background(), "code_mode", input).LLMText(); got.Text != want || !strings.HasPrefix(got.Text, "read 3") {
 		t.Errorf("text = %q, want %q", got.Text, want)
 	}
