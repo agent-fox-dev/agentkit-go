@@ -336,3 +336,30 @@ func TestAFailedCloneLeavesTheDirectoryAsItWas(t *testing.T) {
 		}
 	}
 }
+
+func TestACloneRefusesASelectionBeforeItClones(t *testing.T) {
+	r := newCloneRemote(t)
+	for name, c := range map[string]struct {
+		flags []string
+		says  string
+	}{
+		"a remote other than origin": {[]string{"--remotes", "origin,upstream"}, "upstream"},
+		"a tool that does not exist": {[]string{"--tools", "read_file,nope"}, "nope"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "repo")
+			requests := r.Requests()
+			res := runIn(t, "", testEnv(), append(append([]string{"tools"}, r.args(dir)...), c.flags...)...)
+			if res.exit != 2 || len(lines(res.stderr)) != 1 || !strings.Contains(res.stderr, c.says) || r.Requests() != requests {
+				t.Fatalf("exit %d, stderr %q, %d requests; want 2, one line naming %s, none", res.exit, res.stderr, r.Requests()-requests, c.says)
+			}
+			if _, err := os.Stat(dir); err == nil {
+				t.Fatal("--dir was created")
+			}
+		})
+	}
+	res := runIn(t, "", testEnv(), append(append([]string{"tools"}, r.args(filepath.Join(t.TempDir(), "repo"))...), "--remotes", "origin")...)
+	if res.exit != 0 {
+		t.Fatalf("--remotes origin: exit %d, stderr %s", res.exit, res.stderr)
+	}
+}

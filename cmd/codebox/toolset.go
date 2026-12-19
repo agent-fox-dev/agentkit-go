@@ -214,8 +214,8 @@ func open(s settings, stderr io.Writer) (*served, error) {
 	// directory that does not exist cannot resolve its path's links.
 	servedDir := s.dir
 	if cloning {
-		empty, err := os.MkdirTemp("", "codebox-tools-")
-		if err != nil {
+		var empty string
+		if empty, err = os.MkdirTemp("", "codebox-tools-"); err != nil {
 			return nil, fmt.Errorf("codebox: the tools: %v", err)
 		}
 		defer func() { _ = os.RemoveAll(empty) }()
