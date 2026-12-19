@@ -3,7 +3,7 @@
   "spec_id": "39",
   "spec_name": "codebox_image",
   "schema_version": 3,
-  "updated_at": "2026-12-19T10:27:56Z",
+  "updated_at": "2026-12-19T10:44:24Z",
   "activation": {
     "profile": "full",
     "intent_hash": "b948216798dbcdd4fd59cc87848967d200262c30723b24ad5fc446f027aa6a5e",
@@ -401,7 +401,32 @@
     },
     {
       "id": 5,
-      "state": "pending"
+      "state": "done",
+      "evidence": [
+        {
+          "covers": "PATH-1",
+          "no_red": "the integration task's smoke test runs over what tasks 1 to 4 and packages 37 and 38 delivered; its red was shown in task 3 by an image without the group-0 paths",
+          "tests": [
+            {
+              "test": "./cmd/codebox:TestImageServesARemoteHarnessAsAnArbitraryUID",
+              "passed": {
+                "at": "2026-12-19T10:42:55Z",
+                "tree": "6bd3813a0050793a34c5368d0c4311cb256c7aae"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "cmd/codebox/image_test.go",
+              "red": "57809dcd8c2afa956eb0fc10e086965dc9e2c3147dcee52da1a750a24e3352a4"
+            },
+            {
+              "path": "cmd/codebox/clone_test.go",
+              "red": "06e176ce11e2a46f17e110cd48aa39bb66c8a236acf443378a5a362c1d82f1b6"
+            }
+          ]
+        }
+      ]
     }
   ]
 }

@@ -50,7 +50,8 @@ func repoRoot(t testing.TB) string {
 // testImage skips the test unless the image tests are turned on, Podman is on
 // PATH, the run is not -short and the repository root's .git is a directory,
 // and otherwise returns the codebox image built from the repository's
-// Containerfile, once per test binary.
+// Containerfile, once per test binary. The build keeps no layer images, which
+// would otherwise leave gigabytes behind on every run.
 func testImage(t *testing.T) string {
 	t.Helper()
 	switch {
@@ -68,7 +69,7 @@ func testImage(t *testing.T) string {
 	}
 	imageOnce.Do(func() {
 		name := fmt.Sprintf("localhost/codebox-test:%d", os.Getpid())
-		res := podmanRun(t, 40*time.Minute, "", "build", "-t", name, "-f", filepath.Join(root, "containers", "codebox", "Containerfile"), root)
+		res := podmanRun(t, 40*time.Minute, "", "build", "--layers=false", "-t", name, "-f", filepath.Join(root, "containers", "codebox", "Containerfile"), root)
 		if res.exit != 0 {
 			imageErr = fmt.Errorf("podman build: exit %d\n%s", res.exit, tail(res.stdout+res.stderr, 40))
 			return
@@ -93,7 +94,7 @@ func buildDerived(t *testing.T, containerfile string) string {
 	name := fmt.Sprintf("localhost/codebox-test-derived-%d:%d", len(derived), os.Getpid())
 	derived = append(derived, name)
 	derivedMu.Unlock()
-	res := podmanRun(t, 20*time.Minute, "", "build", "-t", name, dir)
+	res := podmanRun(t, 20*time.Minute, "", "build", "--layers=false", "-t", name, dir)
 	if res.exit != 0 {
 		t.Fatalf("podman build of the derived image: exit %d\n%s", res.exit, tail(res.stdout+res.stderr, 40))
 	}
