@@ -1,0 +1,826 @@
+diff --git a/gittools/doc.go b/gittools/doc.go
+new file mode 100644
+index 0000000..c2d395a
+--- /dev/null
++++ b/gittools/doc.go
+@@ -0,0 +1,16 @@
++// Package gittools gives an agent git over one repository, without a git
++// binary: sixteen tools (status, diff, log, show and blame; add, restore,
++// commit, branch, checkout, merge, reset and tag; fetch, pull and push) built
++// on go-git, for a runner or an MCP server to serve.
++//
++// New opens a checkout and returns a Repo whose Tools a runner registers.
++// The embedder decides what the tools may do: which remotes they may use,
++// which branches no tool may move, the token sent to the remotes, and the
++// identity on every commit and annotated tag. The model never chooses any of
++// them. No hook of the repository ever runs.
++//
++// Every tool runs one call at a time, answers with structured Data and a
++// Text the model reads, and reports a failure as a ToolResult with a code
++// (not_a_repository, unknown_ref, not_found, protected_branch, ...) and a
++// Detail, never as a Go error.
++package gittools
+diff --git a/gittools/errors.go b/gittools/errors.go
+new file mode 100644
+index 0000000..91b1143
+--- /dev/null
++++ b/gittools/errors.go
+@@ -0,0 +1,11 @@
++package gittools
++
++import "errors"
++
++// ErrUnknownRemote is returned by New when Options.Remotes names a remote the
++// repository does not have.
++var ErrUnknownRemote = errors.New("gittools: unknown remote")
++
++// ErrUnsupportedRemote is returned by New when an allowed remote's URL does
++// not use https://, the only scheme the tools speak.
++var ErrUnsupportedRemote = errors.New("gittools: remote does not use https://")
+diff --git a/gittools/go.mod b/gittools/go.mod
+new file mode 100644
+index 0000000..19c8a23
+--- /dev/null
++++ b/gittools/go.mod
+@@ -0,0 +1,58 @@
++// The gittools module is a SEPARATE MODULE.
++//
++// It imports go-git, a pure-Go git implementation, for the git tools. go-git
++// brings its own graph (ssh, crypto, diff and file system packages), and a
++// nested module is the only mechanism in Go that keeps a dependency out of the
++// root's graph: no embedder that does not import gittools pays for it. See
++// docs/DEPS.md.
++module github.com/agent-fox-dev/agentkit-go/gittools
++
++go 1.27
++
++replace github.com/agent-fox-dev/agentkit-go => ..
++
++require (
++	github.com/agent-fox-dev/agentkit-go v0.11.0
++	github.com/go-git/go-git/v5 v5.19.3
++)
++
++require (
++	dario.cat/mergo v1.0.0 // indirect
++	github.com/Microsoft/go-winio v0.6.2 // indirect
++	github.com/ProtonMail/go-crypto v1.1.6 // indirect
++	github.com/bmatcuk/doublestar/v4 v4.10.2 // indirect
++	github.com/cloudflare/circl v1.6.3 // indirect
++	github.com/cyphar/filepath-securejoin v0.6.1 // indirect
++	github.com/emirpasic/gods v1.18.1 // indirect
++	github.com/go-git/gcfg v1.5.1-0.20230307220236-3a3c6141e376 // indirect
++	github.com/go-git/go-billy/v5 v5.9.2 // indirect
++	github.com/golang/groupcache v0.0.0-20241129210726-2c02b8208cf8 // indirect
++	github.com/jbenet/go-context v0.0.0-20150711004518-d14ea06fba99 // indirect
++	github.com/kevinburke/ssh_config v1.2.0 // indirect
++	github.com/mattn/go-pointer v0.0.1 // indirect
++	github.com/pjbgf/sha1cd v0.8.0 // indirect
++	github.com/sergi/go-diff v1.3.2-0.20230802210424-5b0b94c5c0d3 // indirect
++	github.com/skeema/knownhosts v1.3.1 // indirect
++	github.com/stretchr/testify v1.12.1 // indirect
++	github.com/tree-sitter-grammars/tree-sitter-kotlin v1.1.0 // indirect
++	github.com/tree-sitter-grammars/tree-sitter-lua v0.5.0 // indirect
++	github.com/tree-sitter/go-tree-sitter v0.25.0 // indirect
++	github.com/tree-sitter/tree-sitter-bash v0.25.1 // indirect
++	github.com/tree-sitter/tree-sitter-c v0.24.2 // indirect
++	github.com/tree-sitter/tree-sitter-c-sharp v0.23.5 // indirect
++	github.com/tree-sitter/tree-sitter-cpp v0.23.4 // indirect
++	github.com/tree-sitter/tree-sitter-java v0.23.5 // indirect
++	github.com/tree-sitter/tree-sitter-javascript v0.25.0 // indirect
++	github.com/tree-sitter/tree-sitter-php v0.25.1 // indirect
++	github.com/tree-sitter/tree-sitter-python v0.25.0 // indirect
++	github.com/tree-sitter/tree-sitter-ruby v0.23.1 // indirect
++	github.com/tree-sitter/tree-sitter-rust v0.24.2 // indirect
++	github.com/tree-sitter/tree-sitter-scala v0.26.2 // indirect
++	github.com/tree-sitter/tree-sitter-typescript v0.23.2 // indirect
++	github.com/xanzy/ssh-agent v0.3.3 // indirect
++	golang.org/x/crypto v0.60.0 // indirect
++	golang.org/x/net v0.64.0 // indirect
++	golang.org/x/sync v0.25.0 // indirect
++	golang.org/x/sys v0.50.0 // indirect
++	gopkg.in/warnings.v0 v0.1.2 // indirect
++)
+diff --git a/gittools/go.sum b/gittools/go.sum
+new file mode 100644
+index 0000000..43e86ed
+--- /dev/null
++++ b/gittools/go.sum
+@@ -0,0 +1,240 @@
++cloud.google.com/go/auth v0.7.2 h1:uiha352VrCDMXg+yoBtaD0tUF4Kv9vrtrWPYXwutnDE=
++cloud.google.com/go/auth v0.7.2/go.mod h1:VEc4p5NNxycWQTMQEDQF0bd6aTMb6VgYDXEwiJJQAbs=
++cloud.google.com/go/auth/oauth2adapt v0.2.3 h1:MlxF+Pd3OmSudg/b1yZ5lJwoXCEaeedAguodky1PcKI=
++cloud.google.com/go/auth/oauth2adapt v0.2.3/go.mod h1:tMQXOfZzFuNuUxOypHlQEXgdfX5cuhwU+ffUuXRJE8I=
++cloud.google.com/go/compute/metadata v0.5.0 h1:Zr0eK8JbFv6+Wi4ilXAR8FJ3wyNdpxHKJNPos6LTZOY=
++cloud.google.com/go/compute/metadata v0.5.0/go.mod h1:aHnloV2TPI38yx4s9+wAZhHykWvVCfu7hQbF+9CWoiY=
++dario.cat/mergo v1.0.0 h1:AGCNq9Evsj31mOgNPcLyXc+4PNABt905YmuqPYYpBWk=
++dario.cat/mergo v1.0.0/go.mod h1:uNxQE+84aUszobStD9th8a29P2fMDhsBdgRYvZOxGmk=
++github.com/Microsoft/go-winio v0.5.2/go.mod h1:WpS1mjBmmwHBEWmogvA2mj8546UReBk4v8QkMxJ6pZY=
++github.com/Microsoft/go-winio v0.6.2 h1:F2VQgta7ecxGYO8k3ZZz3RS8fVIXVxONVUPlNERoyfY=
++github.com/Microsoft/go-winio v0.6.2/go.mod h1:yd8OoFMLzJbo9gZq8j5qaps8bJ9aShtEA8Ipt1oGCvU=
++github.com/ProtonMail/go-crypto v1.1.6 h1:ZcV+Ropw6Qn0AX9brlQLAUXfqLBc7Bl+f/DmNxpLfdw=
++github.com/ProtonMail/go-crypto v1.1.6/go.mod h1:rA3QumHc/FZ8pAHreoekgiAbzpNsfQAosU5td4SnOrE=
++github.com/anmitsu/go-shlex v0.0.0-20200514113438-38f4b401e2be h1:9AeTilPcZAjCFIImctFaOjnTIavg87rW78vTPkQqLI8=
++github.com/anmitsu/go-shlex v0.0.0-20200514113438-38f4b401e2be/go.mod h1:ySMOLuWl6zY27l47sB3qLNK6tF2fkHG55UZxx8oIVo4=
++github.com/anthropics/anthropic-sdk-go/v2 v2.17.0 h1:OO32HAdziacHi+Al+K6VNjYKiXA/HmhjEFbAEHgitVg=
++github.com/anthropics/anthropic-sdk-go/v2 v2.17.0/go.mod h1:BNnpwTpGVAmxFvpLmI8K61rZqFbzhJIYzg19qiMIN7g=
++github.com/armon/go-socks5 v0.0.0-20160902184237-e75332964ef5 h1:0CwZNZbxp69SHPdPJAN/hZIm0C4OItdklCFmMRWYpio=
++github.com/armon/go-socks5 v0.0.0-20160902184237-e75332964ef5/go.mod h1:wHh0iHkYZB8zMSxRWpUBQtwG5a7fFgvEO+odwuTv2gs=
++github.com/aws/aws-sdk-go-v2 v1.38.0 h1:UCRQ5mlqcFk9HJDIqENSLR3wiG1VTWlyUfLDEvY7RxU=
++github.com/aws/aws-sdk-go-v2 v1.38.0/go.mod h1:9Q0OoGQoboYIAJyslFyF1f5K1Ryddop8gqMhWx/n4Wg=
++github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.6.3 h1:tW1/Rkad38LA15X4UQtjXZXNKsCgkshC3EbmcUmghTg=
++github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.6.3/go.mod h1:UbnqO+zjqk3uIt9yCACHJ9IVNhyhOCnYk8yA19SAWrM=
++github.com/aws/aws-sdk-go-v2/config v1.27.27 h1:HdqgGt1OAP0HkEDDShEl0oSYa9ZZBSOmKpdpsDMdO90=
++github.com/aws/aws-sdk-go-v2/config v1.27.27/go.mod h1:MVYamCg76dFNINkZFu4n4RjDixhVr51HLj4ErWzrVwg=
++github.com/aws/aws-sdk-go-v2/credentials v1.17.27 h1:2raNba6gr2IfA0eqqiP2XiQ0UVOpGPgDSi0I9iAP+UI=
++github.com/aws/aws-sdk-go-v2/credentials v1.17.27/go.mod h1:gniiwbGahQByxan6YjQUMcW4Aov6bLC3m+evgcoN4r4=
++github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.16.11 h1:KreluoV8FZDEtI6Co2xuNk/UqI9iwMrOx/87PBNIKqw=
++github.com/aws/aws-sdk-go-v2/feature/ec2/imds v1.16.11/go.mod h1:SeSUYBLsMYFoRvHE0Tjvn7kbxaUhl75CJi1sbfhMxkU=
++github.com/aws/aws-sdk-go-v2/internal/configsources v1.3.15 h1:SoNJ4RlFEQEbtDcCEt+QG56MY4fm4W8rYirAmq+/DdU=
++github.com/aws/aws-sdk-go-v2/internal/configsources v1.3.15/go.mod h1:U9ke74k1n2bf+RIgoX1SXFed1HLs51OgUSs+Ph0KJP8=
++github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.6.15 h1:C6WHdGnTDIYETAm5iErQUiVNsclNx9qbJVPIt03B6bI=
++github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 v2.6.15/go.mod h1:ZQLZqhcu+JhSrA9/NXRm8SkDvsycE+JkV3WGY41e+IM=
++github.com/aws/aws-sdk-go-v2/internal/ini v1.8.0 h1:hT8rVHwugYE2lEfdFE0QWVo81lF7jMrYJVDWI+f+VxU=
++github.com/aws/aws-sdk-go-v2/internal/ini v1.8.0/go.mod h1:8tu/lYfQfFe6IGnaOdrpVgEL2IrrDOf6/m9RQum4NkY=
++github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.11.3 h1:dT3MqvGhSoaIhRseqw2I0yH81l7wiR2vjs57O51EAm8=
++github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.11.3/go.mod h1:GlAeCkHwugxdHaueRr4nhPuY+WW+gR8UjlcqzPr1SPI=
++github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.11.17 h1:HGErhhrxZlQ044RiM+WdoZxp0p+EGM62y3L6pwA4olE=
++github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.11.17/go.mod h1:RkZEx4l0EHYDJpWppMJ3nD9wZJAa8/0lq9aVC+r2UII=
++github.com/aws/aws-sdk-go-v2/service/sso v1.22.4 h1:BXx0ZIxvrJdSgSvKTZ+yRBeSqqgPM89VPlulEcl37tM=
++github.com/aws/aws-sdk-go-v2/service/sso v1.22.4/go.mod h1:ooyCOXjvJEsUw7x+ZDHeISPMhtwI3ZCB7ggFMcFfWLU=
++github.com/aws/aws-sdk-go-v2/service/ssooidc v1.26.4 h1:yiwVzJW2ZxZTurVbYWA7QOrAaCYQR72t0wrSBfoesUE=
++github.com/aws/aws-sdk-go-v2/service/ssooidc v1.26.4/go.mod h1:0oxfLkpz3rQ/CHlx5hB7H69YUpFiI1tql6Q6Ne+1bCw=
++github.com/aws/aws-sdk-go-v2/service/sts v1.30.3 h1:ZsDKRLXGWHk8WdtyYMoGNO7bTudrvuKpDKgMVRlepGE=
++github.com/aws/aws-sdk-go-v2/service/sts v1.30.3/go.mod h1:zwySh8fpFyXp9yOr/KVzxOl8SRqgf/IDw5aUt9UKFcQ=
++github.com/aws/smithy-go v1.22.5 h1:P9ATCXPMb2mPjYBgueqJNCA5S9UfktsW0tTxi+a7eqw=
++github.com/aws/smithy-go v1.22.5/go.mod h1:t1ufH5HMublsJYulve2RKmHDC15xu1f26kHCp/HgceI=
++github.com/bahlo/generic-list-go v0.2.0 h1:5sz/EEAK+ls5wF+NeqDpk5+iNdMDXrh3z3nPnH1Wvgk=
++github.com/bahlo/generic-list-go v0.2.0/go.mod h1:2KvAjgMlE5NNynlg/5iLrrCCZ2+5xWbdbCW3pNTGyYg=
++github.com/bmatcuk/doublestar/v4 v4.10.2 h1:eF7W7HWKg3z9NrWV9pTLnNeoXaqq3Tq9DNKXVMfoCnw=
++github.com/bmatcuk/doublestar/v4 v4.10.2/go.mod h1:xBQ8jztBU6kakFMg+8WGxn0c6z1fTSPVIjEY1Wr7jzc=
++github.com/buger/jsonparser v1.1.2 h1:frqHqw7otoVbk5M8LlE/L7HTnIq2v9RX6EJ48i9AxJk=
++github.com/buger/jsonparser v1.1.2/go.mod h1:6RYKKt7H4d4+iWqouImQ9R2FZql3VbhNgx27UK13J/0=
++github.com/cloudflare/circl v1.6.3 h1:9GPOhQGF9MCYUeXyMYlqTR6a5gTrgR/fBLXvUgtVcg8=
++github.com/cloudflare/circl v1.6.3/go.mod h1:2eXP6Qfat4O/Yhh8BznvKnJ+uzEoTQ6jVKJRn81BiS4=
++github.com/cyphar/filepath-securejoin v0.6.1 h1:5CeZ1jPXEiYt3+Z6zqprSAgSWiggmpVyciv8syjIpVE=
++github.com/cyphar/filepath-securejoin v0.6.1/go.mod h1:A8hd4EnAeyujCJRrICiOWqjS1AX0a9kM5XL+NwKoYSc=
++github.com/davecgh/go-spew v1.1.0/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
++github.com/davecgh/go-spew v1.1.1/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
++github.com/elazarl/goproxy v1.7.2 h1:Y2o6urb7Eule09PjlhQRGNsqRfPmYI3KKQLFpCAV3+o=
++github.com/elazarl/goproxy v1.7.2/go.mod h1:82vkLNir0ALaW14Rc399OTTjyNREgmdL2cVoIbS6XaE=
++github.com/emirpasic/gods v1.18.1 h1:FXtiHYKDGKCW2KzwZKx0iC0PQmdlorYgdFG9jPXJ1Bc=
++github.com/emirpasic/gods v1.18.1/go.mod h1:8tpGGwCnJ5H4r6BWwaV6OrWmMoPhUl5jm/FMNAnJvWQ=
++github.com/felixge/httpsnoop v1.0.4 h1:NFTV2Zj1bL4mc9sqWACXbQFVBBg2W3GPvqp8/ESS2Wg=
++github.com/felixge/httpsnoop v1.0.4/go.mod h1:m8KPJKqk1gH5J9DgRY2ASl2lWCfGKXixSwevea8zH2U=
++github.com/gliderlabs/ssh v0.3.8 h1:a4YXD1V7xMF9g5nTkdfnja3Sxy1PVDCj1Zg4Wb8vY6c=
++github.com/gliderlabs/ssh v0.3.8/go.mod h1:xYoytBv1sV0aL3CavoDuJIQNURXkkfPA/wxQ1pL1fAU=
++github.com/go-git/gcfg v1.5.1-0.20230307220236-3a3c6141e376 h1:+zs/tPmkDkHx3U66DAb0lQFJrpS6731Oaa12ikc+DiI=
++github.com/go-git/gcfg v1.5.1-0.20230307220236-3a3c6141e376/go.mod h1:an3vInlBmSxCcxctByoQdvwPiA7DTK7jaaFDBTtu0ic=
++github.com/go-git/go-billy/v5 v5.9.2 h1:OXFSRyz4g20upsGDJgQG9Bak1l/ZEv8GHVYB52O71sE=
++github.com/go-git/go-billy/v5 v5.9.2/go.mod h1:ExsU+jcGwXTBOnyilvAnEM1wug1IxHr4yP2ZXsNRtV0=
++github.com/go-git/go-git-fixtures/v4 v4.3.2-0.20231010084843-55a94097c399 h1:eMje31YglSBqCdIqdhKBW8lokaMrL3uTkpGYlE2OOT4=
++github.com/go-git/go-git-fixtures/v4 v4.3.2-0.20231010084843-55a94097c399/go.mod h1:1OCfN199q1Jm3HZlxleg+Dw/mwps2Wbk9frAWm+4FII=
++github.com/go-git/go-git/v5 v5.19.3 h1:qHttbZ+Am7wEjdTpR1XMQ4rl42FK9SIXzZ4o9x7s6M4=
++github.com/go-git/go-git/v5 v5.19.3/go.mod h1:Ye4C8dVigkqrv9UsB4NMdSLV4yAIkLiIhW61gcOyhl4=
++github.com/go-logr/logr v1.4.2 h1:6pFjapn8bFcIbiKo3XT4j/BhANplGihG6tvd+8rYgrY=
++github.com/go-logr/logr v1.4.2/go.mod h1:9T104GzyrTigFIr8wt5mBrctHMim0Nb2HLGrmQ40KvY=
++github.com/go-logr/stdr v1.2.2 h1:hSWxHoqTgW2S2qGc0LTAI563KZ5YKYRhT3MFKZMbjag=
++github.com/go-logr/stdr v1.2.2/go.mod h1:mMo/vtBO5dYbehREoey6XUKy/eSumjCCveDpRre4VKE=
++github.com/golang/groupcache v0.0.0-20241129210726-2c02b8208cf8 h1:f+oWsMOmNPc8JmEHVZIycC7hBoQxHH9pNKQORJNozsQ=
++github.com/golang/groupcache v0.0.0-20241129210726-2c02b8208cf8/go.mod h1:wcDNUvekVysuuOpQKo3191zZyTpiI6se1N1ULghS0sw=
++github.com/golang/protobuf v1.5.4 h1:i7eJL8qZTpSEXOPTxNKhASYpMn+8e5Q6AdndVa1dWek=
++github.com/golang/protobuf v1.5.4/go.mod h1:lnTiLA8Wa4RWRcIUkrtSVa5nRhsEGBg48fD6rSs7xps=
++github.com/google/go-cmp v0.7.0 h1:wk8382ETsv4JYUZwIsn6YpYiWiBsYLSJiTsyBybVuN8=
++github.com/google/go-cmp v0.7.0/go.mod h1:pXiqmnSA92OHEEa9HXL2W4E7lf9JzCmGVUdgjX3N/iU=
++github.com/google/s2a-go v0.1.7 h1:60BLSyTrOV4/haCDW4zb1guZItoSq8foHCXrAnjBo/o=
++github.com/google/s2a-go v0.1.7/go.mod h1:50CgR4k1jNlWBu4UfS4AcfhVe1r6pdZPygJ3R8F0Qdw=
++github.com/googleapis/enterprise-certificate-proxy v0.3.2 h1:Vie5ybvEvT75RniqhfFxPRy3Bf7vr3h0cechB90XaQs=
++github.com/googleapis/enterprise-certificate-proxy v0.3.2/go.mod h1:VLSiSSBs/ksPL8kq3OBOQ6WRI2QnaFynd1DCjZ62+V0=
++github.com/invopop/jsonschema v0.14.0 h1:MHQqLhvpNUZfw+hM3AZDYK7jxO8FZoQeQM77g8iyZjg=
++github.com/invopop/jsonschema v0.14.0/go.mod h1:ygm6C2EaVNMBDPpaPlnOA2pFAxBnxGjFlMZABxm9n2I=
++github.com/jbenet/go-context v0.0.0-20150711004518-d14ea06fba99 h1:BQSFePA1RWJOlocH6Fxy8MmwDt+yVQYULKfN0RoTN8A=
++github.com/jbenet/go-context v0.0.0-20150711004518-d14ea06fba99/go.mod h1:1lJo3i6rXxKeerYnT8Nvf0QmHCRC1n8sfWVwXF2Frvo=
++github.com/kevinburke/ssh_config v1.2.0 h1:x584FjTGwHzMwvHx18PXxbBVzfnxogHaAReU4gf13a4=
++github.com/kevinburke/ssh_config v1.2.0/go.mod h1:CT57kijsi8u/K/BOFA39wgDQJ9CxiF4nAY/ojJ6r6mM=
++github.com/kr/pretty v0.1.0/go.mod h1:dAy3ld7l9f0ibDNOQOHHMYYIIbhfbHSm3C4ZsoJORNo=
++github.com/kr/pretty v0.3.1 h1:flRD4NNwYAUpkphVc1HcthR4KEIFJ65n8Mw5qdRn3LE=
++github.com/kr/pretty v0.3.1/go.mod h1:hoEshYVHaxMs3cyo3Yncou5ZscifuDolrwPKZanG3xk=
++github.com/kr/pty v1.1.1/go.mod h1:pFQYn66WHrOpPYNljwOMqo10TkYh1fy3cYio2l3bCsQ=
++github.com/kr/text v0.1.0/go.mod h1:4Jbv+DJW3UT/LiOwJeYQe1efqtUx/iVham/4vfdArNI=
++github.com/kr/text v0.2.0 h1:5Nx0Ya0ZqY2ygV366QzturHI13Jq95ApcVaJBhpS+AY=
++github.com/kr/text v0.2.0/go.mod h1:eLer722TekiGuMkidMxC/pM04lWEeraHUUmBw8l2grE=
++github.com/mattn/go-pointer v0.0.1 h1:n+XhsuGeVO6MEAp7xyEukFINEa+Quek5psIR/ylA6o0=
++github.com/mattn/go-pointer v0.0.1/go.mod h1:2zXcozF6qYGgmsG+SeTZz3oAbFLdD3OWqnUbNvJZAlc=
++github.com/onsi/gomega v1.34.1 h1:EUMJIKUjM8sKjYbtxQI9A4z2o+rruxnzNvpknOXie6k=
++github.com/onsi/gomega v1.34.1/go.mod h1:kU1QgUvBDLXBJq618Xvm2LUX6rSAfRaFRTcdOeDLwwY=
++github.com/pb33f/ordered-map/v2 v2.3.1 h1:5319HDO0aw4DA4gzi+zv4FXU9UlSs3xGZ40wcP1nBjY=
++github.com/pb33f/ordered-map/v2 v2.3.1/go.mod h1:qxFQgd0PkVUtOMCkTapqotNgzRhMPL7VvaHKbd1HnmQ=
++github.com/pjbgf/sha1cd v0.8.0 h1:DaMqV3j5helL3+K5evP+0WuAc/FFrzZJhOkSKjFrkBU=
++github.com/pjbgf/sha1cd v0.8.0/go.mod h1:pKR5Li+qTCo+ebqITZfwPlJGoCFCvSO00qxjbNtTUFQ=
++github.com/pkg/errors v0.9.1 h1:FEBLx1zS214owpjy7qsBeixbURkuhQAwrK5UwLGTwt4=
++github.com/pkg/errors v0.9.1/go.mod h1:bwawxfHBFNV+L2hUp1rHADufV3IMtnDRdf1r5NINEl0=
++github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
++github.com/rogpeppe/go-internal v1.14.1 h1:UQB4HGPB6osV0SQTLymcB4TgvyWu6ZyliaW0tI/otEQ=
++github.com/rogpeppe/go-internal v1.14.1/go.mod h1:MaRKkUm5W0goXpeCfT7UZI6fk/L7L7so1lCWt35ZSgc=
++github.com/sergi/go-diff v1.3.2-0.20230802210424-5b0b94c5c0d3 h1:n661drycOFuPLCN3Uc8sB6B/s6Z4t2xvBgU1htSHuq8=
++github.com/sergi/go-diff v1.3.2-0.20230802210424-5b0b94c5c0d3/go.mod h1:A0bzQcvG0E7Rwjx0REVgAGH58e96+X0MeOfepqsbeW4=
++github.com/sirupsen/logrus v1.7.0/go.mod h1:yWOB1SBYBC5VeMP7gHvWumXLIWorT60ONWic61uBYv0=
++github.com/skeema/knownhosts v1.3.1 h1:X2osQ+RAjK76shCbvhHHHVl3ZlgDm8apHEHFqRjnBY8=
++github.com/skeema/knownhosts v1.3.1/go.mod h1:r7KTdC8l4uxWRyK2TpQZ/1o5HaSzh06ePQNxPwTcfiY=
++github.com/standard-webhooks/standard-webhooks/libraries v0.0.1 h1:uOfcYT+3QungH6tIGSVCR/Y3KJmgJiHcojJbMTPDZAI=
++github.com/standard-webhooks/standard-webhooks/libraries v0.0.1/go.mod h1:L1MQhA6x4dn9r007T033lsaZMv9EmBAdXyU/+EF40fo=
++github.com/stretchr/objx v0.1.0/go.mod h1:HFkY916IF+rwdDfMAkV7OtwuqBVzrE8GR6GFx+wExME=
++github.com/stretchr/testify v1.2.2/go.mod h1:a8OnRcib4nhh0OaRAV+Yts87kKdq0PP7pXfy6kDkUVs=
++github.com/stretchr/testify v1.4.0/go.mod h1:j7eGeouHqKxXV5pUuKE4zz7dFj8WfuZ+81PSLYec5m4=
++github.com/stretchr/testify v1.12.1 h1:EuwCh5fleGS7H32xRwO3wRGT7DxrDhLAT6FF8MpWDWE=
++github.com/stretchr/testify v1.12.1/go.mod h1:MDEgiDPPsNp5cuIrHPPCyornHKgEVbtFUmoNlxoYthg=
++github.com/tidwall/gjson v1.18.0 h1:FIDeeyB800efLX89e5a8Y0BNH+LOngJyGrIWxG2FKQY=
++github.com/tidwall/gjson v1.18.0/go.mod h1:/wbyibRr2FHMks5tjHJ5F8dMZh3AcwJEMf5vlfC0lxk=
++github.com/tidwall/match v1.1.1 h1:+Ho715JplO36QYgwN9PGYNhgZvoUSc9X2c80KVTi+GA=
++github.com/tidwall/match v1.1.1/go.mod h1:eRSPERbgtNPcGhD8UCthc6PmLEQXEWd3PRB5JTxsfmM=
++github.com/tidwall/pretty v1.2.1 h1:qjsOFOWWQl+N3RsoF5/ssm1pHmJJwhjlSbZ51I6wMl4=
++github.com/tidwall/pretty v1.2.1/go.mod h1:ITEVvHYasfjBbM0u2Pg8T2nJnzm8xPwvNhhsoaGGjNU=
++github.com/tidwall/sjson v1.2.5 h1:kLy8mja+1c9jlljvWTlSazM7cKDRfJuR/bOJhcY5NcY=
++github.com/tidwall/sjson v1.2.5/go.mod h1:Fvgq9kS/6ociJEDnK0Fk1cpYF4FIW6ZF7LAe+6jwd28=
++github.com/tree-sitter-grammars/tree-sitter-kotlin v1.1.0 h1:SWIUDASa+WPhDDem1U5IJpYwQEezkqXrUI61OcnORzM=
++github.com/tree-sitter-grammars/tree-sitter-kotlin v1.1.0/go.mod h1:eH+flFf3QOa9c9BY9g3Bz02F7zTq30kGIG3cgB0lSlI=
++github.com/tree-sitter-grammars/tree-sitter-lua v0.5.0 h1:4YHMdo2TzpbhHe3nfdI4qruBGeFGIwfYGfxZJW/tnjc=
++github.com/tree-sitter-grammars/tree-sitter-lua v0.5.0/go.mod h1:hIOfn+lxpU4SRrtejLVrU2+8SAoRwNC01m3XaR/Cw0A=
++github.com/tree-sitter/go-tree-sitter v0.25.0 h1:sx6kcg8raRFCvc9BnXglke6axya12krCJF5xJ2sftRU=
++github.com/tree-sitter/go-tree-sitter v0.25.0/go.mod h1:r77ig7BikoZhHrrsjAnv8RqGti5rtSyvDHPzgTPsUuU=
++github.com/tree-sitter/tree-sitter-bash v0.25.1 h1:ZD3MK4oDB5lAsFztqbdcyYEd24pxDtx3g9UOWA062rE=
++github.com/tree-sitter/tree-sitter-bash v0.25.1/go.mod h1:AksQ6zE+sP9hnp7mKTMT7Q+CwpthV7VGQLXvweVXz9U=
++github.com/tree-sitter/tree-sitter-c v0.24.2 h1:nW+M6BnPUa/fBwks8nqf1NiVvu7nltaC+5bR/lTtJCs=
++github.com/tree-sitter/tree-sitter-c v0.24.2/go.mod h1:/SpJlv2BuiCgFA5xvtgukFGi51WxctByPUGDxPl60fc=
++github.com/tree-sitter/tree-sitter-c-sharp v0.23.5 h1:EeUc2WJE5G1pD6YEqera2yVHYeroeR+/MakKX2a+0xQ=
++github.com/tree-sitter/tree-sitter-c-sharp v0.23.5/go.mod h1:H7/aFm5vR1A8Yn5VIOfLWPdlKuJsMgZ5eDmaJdv8bY0=
++github.com/tree-sitter/tree-sitter-cpp v0.23.4 h1:LaWZsiqQKvR65yHgKmnaqA+uz6tlDJTJFCyFIeZU/8w=
++github.com/tree-sitter/tree-sitter-cpp v0.23.4/go.mod h1:doqNW64BriC7WBCQ1klf0KmJpdEvfxyXtoEybnBo6v8=
++github.com/tree-sitter/tree-sitter-embedded-template v0.23.2 h1:nFkkH6Sbe56EXLmZBqHHcamTpmz3TId97I16EnGy4rg=
++github.com/tree-sitter/tree-sitter-embedded-template v0.23.2/go.mod h1:HNPOhN0qF3hWluYLdxWs5WbzP/iE4aaRVPMsdxuzIaQ=
++github.com/tree-sitter/tree-sitter-go v0.23.4 h1:yt5KMGnTHS+86pJmLIAZMWxukr8W7Ae1STPvQUuNROA=
++github.com/tree-sitter/tree-sitter-go v0.23.4/go.mod h1:Jrx8QqYN0v7npv1fJRH1AznddllYiCMUChtVjxPK040=
++github.com/tree-sitter/tree-sitter-html v0.23.2 h1:1UYDV+Yd05GGRhVnTcbP58GkKLSHHZwVaN+lBZV11Lc=
++github.com/tree-sitter/tree-sitter-html v0.23.2/go.mod h1:gpUv/dG3Xl/eebqgeYeFMt+JLOY9cgFinb/Nw08a9og=
++github.com/tree-sitter/tree-sitter-java v0.23.5 h1:J9YeMGMwXYlKSP3K4Us8CitC6hjtMjqpeOf2GGo6tig=
++github.com/tree-sitter/tree-sitter-java v0.23.5/go.mod h1:NRKlI8+EznxA7t1Yt3xtraPk1Wzqh3GAIC46wxvc320=
++github.com/tree-sitter/tree-sitter-javascript v0.25.0 h1:ZkWETb66/w8cc13yhfnNuHOLDQWl3BnKlH6f9AdR88c=
++github.com/tree-sitter/tree-sitter-javascript v0.25.0/go.mod h1:lmGD1EJdCA+v0S1u2fFgepMg/opzSg/4pgFym2FPGAs=
++github.com/tree-sitter/tree-sitter-json v0.24.8 h1:tV5rMkihgtiOe14a9LHfDY5kzTl5GNUYe6carZBn0fQ=
++github.com/tree-sitter/tree-sitter-json v0.24.8/go.mod h1:F351KK0KGvCaYbZ5zxwx/gWWvZhIDl0eMtn+1r+gQbo=
++github.com/tree-sitter/tree-sitter-php v0.25.1 h1:68pRzvCOYIxsVa/tIeE7If6Pks+giK3qfeahBnXlKCQ=
++github.com/tree-sitter/tree-sitter-php v0.25.1/go.mod h1:cEzabPRy4doSxaP9CF9u4FXc3L9Q3Mek3XPVCfqJQRw=
++github.com/tree-sitter/tree-sitter-python v0.25.0 h1:O6XD9v8U1LOcRc3cNj9nM7XufrtEBezE6VrpRrHZDf0=
++github.com/tree-sitter/tree-sitter-python v0.25.0/go.mod h1:cpdthSy/Yoa28aJFBscFHlGiU+cnSiSh1kuDVtI8YeM=
++github.com/tree-sitter/tree-sitter-ruby v0.23.1 h1:T/NKHUA+iVbHM440hFx+lzVOzS4dV6z8Qw8ai+72bYo=
++github.com/tree-sitter/tree-sitter-ruby v0.23.1/go.mod h1:kUS4kCCQloFcdX6sdpr8p6r2rogbM6ZjTox5ZOQy8cA=
++github.com/tree-sitter/tree-sitter-rust v0.24.2 h1:NL4nF67ib21RMzzfvkmXlVwe45vvhW10DVyO+D0z/W0=
++github.com/tree-sitter/tree-sitter-rust v0.24.2/go.mod h1:hfeGWic9BAfgTrc7Xf6FaOAguCFJRo3RBbs7QJ6D7MI=
++github.com/tree-sitter/tree-sitter-scala v0.26.2 h1:ue3zsxnZzKvCAlBqOxIecqgI+NZjjdvrY+hQ8OA3K0Q=
++github.com/tree-sitter/tree-sitter-scala v0.26.2/go.mod h1:BmDV0f9rgsnGuG9QtKXQZnqJvECyR9fM8wVg984ulBo=
++github.com/tree-sitter/tree-sitter-typescript v0.23.2 h1:/Odvphn18PniVixb9e97X0DbNVsU6Qocv9mfkyzdXwU=
++github.com/tree-sitter/tree-sitter-typescript v0.23.2/go.mod h1:zjzMXT/Ulffel2xfOcAkQQkiAkmgnbtPGlFQw/5X4xA=
++github.com/xanzy/ssh-agent v0.3.3 h1:+/15pJfg/RsTxqYcX6fHqOXZwwMP+2VyYWJeWM2qQFM=
++github.com/xanzy/ssh-agent v0.3.3/go.mod h1:6dzNDKs0J9rVPHPhaGCukekBHKqfl+L3KghI1Bc68Uw=
++go.opencensus.io v0.24.0 h1:y73uSU6J157QMP2kn2r30vwW1A2W2WFwSCGnAVxeaD0=
++go.opencensus.io v0.24.0/go.mod h1:vNK8G9p7aAivkbmorf4v+7Hgx+Zs0yY+0fOtgBfjQKo=
++go.opentelemetry.io/auto/sdk v1.1.0 h1:cH53jehLUN6UFLY71z+NDOiNJqDdPRaXzTel0sJySYA=
++go.opentelemetry.io/auto/sdk v1.1.0/go.mod h1:3wSPjt5PWp2RhlCcmmOial7AvC4DQqZb7a7wCow3W8A=
++go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.49.0 h1:4Pp6oUg3+e/6M4C0A/3kJ2VYa++dsWVTtGgLVj5xtHg=
++go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.49.0/go.mod h1:Mjt1i1INqiaoZOMGR1RIUJN+i3ChKoFRqzrRQhlkbs0=
++go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.49.0 h1:jq9TW8u3so/bN+JPT166wjOI6/vQPF6Xe7nMNIltagk=
++go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.49.0/go.mod h1:p8pYQP+m5XfbZm9fxtSKAbM6oIllS7s2AfxrChvc7iw=
++go.opentelemetry.io/otel v1.33.0 h1:/FerN9bax5LoK51X/sI0SVYrjSE0/yUL7DpxW4K3FWw=
++go.opentelemetry.io/otel v1.33.0/go.mod h1:SUUkR6csvUQl+yjReHu5uM3EtVV7MBm5FHKRlNx4I8I=
++go.opentelemetry.io/otel/metric v1.33.0 h1:r+JOocAyeRVXD8lZpjdQjzMadVZp2M4WmQ+5WtEnklQ=
++go.opentelemetry.io/otel/metric v1.33.0/go.mod h1:L9+Fyctbp6HFTddIxClbQkjtubW6O9QS3Ann/M82u6M=
++go.opentelemetry.io/otel/trace v1.33.0 h1:cCJuF7LRjUFso9LPnEAHJDB2pqzp+hbO8eu1qqW2d/s=
++go.opentelemetry.io/otel/trace v1.33.0/go.mod h1:uIcdVUZMpTAmz0tI1z04GoVSezK37CbGV4fr1f2nBck=
++go.yaml.in/yaml/v3 v3.0.5 h1:N6y/pJk8buWs9NY5ERU2HSMfm+IuD/OtfdAnq6kESPw=
++go.yaml.in/yaml/v3 v3.0.5/go.mod h1:HVTZu1O7/Vkt2N+BFy8Zza+lnLsABggaTM2ZpNIGuKg=
++go.yaml.in/yaml/v4 v4.0.0-rc.2 h1:/FrI8D64VSr4HtGIlUtlFMGsm7H7pWTbj6vOLVZcA6s=
++go.yaml.in/yaml/v4 v4.0.0-rc.2/go.mod h1:aZqd9kCMsGL7AuUv/m/PvWLdg5sjJsZ4oHDEnfPPfY0=
++golang.org/x/crypto v0.0.0-20220622213112-05595931fe9d/go.mod h1:IxCIyHEi3zRg3s0A5j5BB6A9Jmi73HwBIUl50j+osU4=
++golang.org/x/crypto v0.60.0 h1:ZZMKc4TJTB73XU6H3cfAlI5bOWTnn47DUwAop52Vv/I=
++golang.org/x/crypto v0.60.0/go.mod h1:NhOHI5RBk/SM9yMD4GtHS6kNo+dnvAWYDXffMinM6+U=
++golang.org/x/exp v0.0.0-20260410095643-746e56fc9e2f h1:W3F4c+6OLc6H2lb//N1q4WpJkhzJCK5J6kUi1NTVXfM=
++golang.org/x/exp v0.0.0-20260410095643-746e56fc9e2f/go.mod h1:J1xhfL/vlindoeF/aINzNzt2Bket5bjo9sdOYzOsU80=
++golang.org/x/net v0.0.0-20211112202133-69e39bad7dc2/go.mod h1:9nx3DQGgdP8bBQD5qxJ1jj9UTztislL4KSBs9R2vV5Y=
++golang.org/x/net v0.64.0 h1:53ifrhEzp+ONK30skBCpjs0ucZyn/eIpWUhqQQjrFNM=
++golang.org/x/net v0.64.0/go.mod h1:gOcQcV4PHo2QhD63hJ2d6hB5KrznRWNqYXmFsfIVSWc=
++golang.org/x/oauth2 v0.35.0 h1:Mv2mzuHuZuY2+bkyWXIHMfhNdJAdwW3FuWeCPYN5GVQ=
++golang.org/x/oauth2 v0.35.0/go.mod h1:lzm5WQJQwKZ3nwavOZ3IS5Aulzxi68dUSgRHujetwEA=
++golang.org/x/sync v0.25.0 h1:dJnifr0nMV8/SBnBvdo4eSGGnrc3O4FFx6IqvtLcmRs=
++golang.org/x/sync v0.25.0/go.mod h1:sUUOizhqBxiL6pEWpqNLUiaJn1ShEbZ6BBqskPbjZm0=
++golang.org/x/sys v0.0.0-20191026070338-33540a1f6037/go.mod h1:h1NjWce9XRLGQEsW7wpKNCjG9DtNlClVuFLEZdDNbEs=
++golang.org/x/sys v0.0.0-20201119102817-f84b799fce68/go.mod h1:h1NjWce9XRLGQEsW7wpKNCjG9DtNlClVuFLEZdDNbEs=
++golang.org/x/sys v0.0.0-20210124154548-22da62e12c0c/go.mod h1:h1NjWce9XRLGQEsW7wpKNCjG9DtNlClVuFLEZdDNbEs=
++golang.org/x/sys v0.0.0-20210423082822-04245dca01da/go.mod h1:h1NjWce9XRLGQEsW7wpKNCjG9DtNlClVuFLEZdDNbEs=
++golang.org/x/sys v0.0.0-20210615035016-665e8c7367d1/go.mod h1:oPkhp1MJrh7nUepCBck5+mAzfO9JrbApNNgaTdGDITg=
++golang.org/x/sys v0.0.0-20220715151400-c0bba94af5f8/go.mod h1:oPkhp1MJrh7nUepCBck5+mAzfO9JrbApNNgaTdGDITg=
++golang.org/x/sys v0.50.0 h1:dkKZEFTEKaLr1sjhs0WiKqoi8Jj5nHbS3Njmx1UoMJs=
++golang.org/x/sys v0.50.0/go.mod h1:hNLxWAXmnKAxqDtdwIYC4bM9oQPEecfsnNMuSxOs3og=
++golang.org/x/term v0.0.0-20201126162022-7de9c90e9dd1/go.mod h1:bj7SfCRtBDWHUb9snDiAeCFNEtKQo2Wmx5Cou7ajbmo=
++golang.org/x/term v0.48.0 h1:G6UU1eiSB8nl3DzeUGt7Mg+2SctI8tPS6Z5/mBt6cOk=
++golang.org/x/term v0.48.0/go.mod h1:BRDLHCZr2SUjIeBHHpRyQeC9xzSAVbzY2rvKgafnHf4=
++golang.org/x/text v0.3.6/go.mod h1:5Zoc/QRtKVWzQhOtBMvqHzDpF6irO9z98xDceosuGiQ=
++golang.org/x/text v0.44.0 h1:YItdp/mQNGnsmrgpcdA5yQ3bnRxCfo/Tj/iByGW9GGo=
++golang.org/x/text v0.44.0/go.mod h1:S4FR1waQ9LbjQTls97SyRjDaUUVkaM+cXwwuG/G+MwY=
++golang.org/x/time v0.16.0 h1:vMb6ptszcQMkcwiRTAuNNU50gom6++Q/6gY2hDM6VDE=
++golang.org/x/time v0.16.0/go.mod h1:rVKOqvZeKvrDKTQiAHJ7wmwP0RzleSphoEA9RcdLA0s=
++golang.org/x/tools v0.0.0-20180917221912-90fa682c2a6e/go.mod h1:n7NCudcB/nEzxVGmLbDWY5pfWTLqBcC2KZ6jyYvM4mQ=
++google.golang.org/api v0.189.0 h1:equMo30LypAkdkLMBqfeIqtyAnlyig1JSZArl4XPwdI=
++google.golang.org/api v0.189.0/go.mod h1:FLWGJKb0hb+pU2j+rJqwbnsF+ym+fQs73rbJ+KAUgy8=
++google.golang.org/genproto/googleapis/rpc v0.0.0-20240722135656-d784300faade h1:oCRSWfwGXQsqlVdErcyTt4A93Y8fo0/9D4b1gnI++qo=
++google.golang.org/genproto/googleapis/rpc v0.0.0-20240722135656-d784300faade/go.mod h1:Ue6ibwXGpU+dqIcODieyLOcgj7z8+IcskoNIgZxtrFY=
++google.golang.org/grpc v1.64.1 h1:LKtvyfbX3UGVPFcGqJ9ItpVWW6oN/2XqTxfAnwRRXiA=
++google.golang.org/grpc v1.64.1/go.mod h1:hiQF4LFZelK2WKaP6W0L92zGHtiQdZxk8CrSdvyjeP0=
++google.golang.org/protobuf v1.36.11 h1:fV6ZwhNocDyBLK0dj+fg8ektcVegBBuEolpbTQyBNVE=
++google.golang.org/protobuf v1.36.11/go.mod h1:HTf+CrKn2C3g5S8VImy6tdcUvCska2kB7j23XfzDpco=
++gopkg.in/check.v1 v0.0.0-20161208181325-20d25e280405/go.mod h1:Co6ibVJAznAaIkqp8huTwlJQCZ016jof/cbN4VW5Yz0=
++gopkg.in/check.v1 v1.0.0-20190902080502-41f04d3bba15/go.mod h1:Co6ibVJAznAaIkqp8huTwlJQCZ016jof/cbN4VW5Yz0=
++gopkg.in/check.v1 v1.0.0-20201130134442-10cb98267c6c h1:Hei/4ADfdWqJk1ZMxUNpqntNwaWcugrBjAiHlqqRiVk=
++gopkg.in/check.v1 v1.0.0-20201130134442-10cb98267c6c/go.mod h1:JHkPIbrfpd72SG/EVd6muEfDQjcINNoR0C8j2r3qZ4Q=
++gopkg.in/warnings.v0 v0.1.2 h1:wFXVbFY8DY5/xOe1ECiWdKCzZlxgshcYVNkBHstARME=
++gopkg.in/warnings.v0 v0.1.2/go.mod h1:jksf8JmL6Qr/oQM2OXTHunEvvTAsrWBLb6OOjuVWRNI=
++gopkg.in/yaml.v2 v2.2.2/go.mod h1:hI93XBmqTisBFMUTm0b8Fm+jr3Dg1NNxqwp+5A1VGuI=
++gopkg.in/yaml.v2 v2.4.0/go.mod h1:RDklbk79AGWmwhnvt/jBztapEOGDOx6ZbXqjP6csGnQ=
++gopkg.in/yaml.v3 v3.0.1 h1:fxVm/GzAzEWqLHuvctI91KS9hhNmmWOoWu0XTYJS7CA=
++gopkg.in/yaml.v3 v3.0.1/go.mod h1:K4uyk7z7BCEPqu6E+C64Yfv1cQ7kz7rIZviUmN+EgEM=
+diff --git a/gittools/helpers_test.go b/gittools/helpers_test.go
+new file mode 100644
+index 0000000..01d4da1
+--- /dev/null
++++ b/gittools/helpers_test.go
+@@ -0,0 +1,206 @@
++package gittools
++
++import (
++	"context"
++	"encoding/json"
++	"os"
++	"path/filepath"
++	"slices"
++	"sort"
++	"testing"
++	"time"
++
++	"github.com/go-git/go-git/v5"
++	"github.com/go-git/go-git/v5/config"
++	"github.com/go-git/go-git/v5/plumbing"
++	"github.com/go-git/go-git/v5/plumbing/object"
++
++	"github.com/agent-fox-dev/agentkit-go/core"
++	"github.com/agent-fox-dev/agentkit-go/internal/testutil"
++)
++
++// t0 is the time of a fixture's first commit; each later commit is a minute
++// after the one before, unless the test gives the time.
++var t0 = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
++
++// fixtureAuthor is the author and committer of every commit a fixture makes.
++const (
++	fixtureName  = "Fixture Author"
++	fixtureEmail = "fixture@example.com"
++)
++
++// testOptions are the options every test starts from outside the tests of
++// protection: no branch is protected.
++func testOptions() Options {
++	return Options{Protect: []string{}}
++}
++
++// A fixture is a repository on disk that a test builds with go-git, with
++// main as its initial branch.
++type fixture struct {
++	t    *testing.T
++	dir  string
++	repo *git.Repository
++	wt   *git.Worktree
++	n    int // commits made, for the clock
++}
++
++// newFixture is an empty repository in a temporary directory, in a hermetic
++// git environment.
++func newFixture(t *testing.T) *fixture {
++	t.Helper()
++	testutil.Hermetic(t)
++	dir := t.TempDir()
++	r, err := git.PlainInitWithOptions(dir, &git.PlainInitOptions{
++		InitOptions: git.InitOptions{DefaultBranch: plumbing.Main},
++	})
++	if err != nil {
++		t.Fatal(err)
++	}
++	wt, err := r.Worktree()
++	if err != nil {
++		t.Fatal(err)
++	}
++	return &fixture{t: t, dir: dir, repo: r, wt: wt}
++}
++
++// write writes content to the working-tree file rel, creating its parents.
++func (f *fixture) write(rel, content string) {
++	f.t.Helper()
++	p := filepath.Join(f.dir, filepath.FromSlash(rel))
++	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
++		f.t.Fatal(err)
++	}
++	if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
++		f.t.Fatal(err)
++	}
++}
++
++// remove deletes the working-tree file rel.
++func (f *fixture) remove(rel string) {
++	f.t.Helper()
++	if err := os.Remove(filepath.Join(f.dir, filepath.FromSlash(rel))); err != nil {
++		f.t.Fatal(err)
++	}
++}
++
++// stage adds each path to the index; a path missing from disk stages its
++// deletion.
++func (f *fixture) stage(paths ...string) {
++	f.t.Helper()
++	for _, p := range paths {
++		if _, err := os.Stat(filepath.Join(f.dir, filepath.FromSlash(p))); os.IsNotExist(err) {
++			if _, err := f.wt.Remove(p); err != nil {
++				f.t.Fatal(err)
++			}
++			continue
++		}
++		if _, err := f.wt.Add(p); err != nil {
++			f.t.Fatal(err)
++		}
++	}
++}
++
++// commit writes files (an empty string content deletes the file), stages
++// every change and commits on HEAD at the fixture's next minute.
++func (f *fixture) commit(msg string, files map[string]string) plumbing.Hash {
++	f.t.Helper()
++	f.n++
++	return f.commitAt(msg, files, t0.Add(time.Duration(f.n)*time.Minute))
++}
++
++// commitAt is commit at the time when.
++func (f *fixture) commitAt(msg string, files map[string]string, when time.Time) plumbing.Hash {
++	f.t.Helper()
++	keys := make([]string, 0, len(files))
++	for k := range files {
++		keys = append(keys, k)
++	}
++	sort.Strings(keys)
++	for _, k := range keys {
++		if files[k] == deleted {
++			f.remove(k)
++			f.stage(k)
++			continue
++		}
++		f.write(k, files[k])
++		f.stage(k)
++	}
++	sig := &object.Signature{Name: fixtureName, Email: fixtureEmail, When: when}
++	h, err := f.wt.Commit(msg, &git.CommitOptions{Author: sig, Committer: sig, AllowEmptyCommits: true})
++	if err != nil {
++		f.t.Fatal(err)
++	}
++	return h
++}
++
++// deleted is the content commit takes to delete a file.
++const deleted = "\x00"
++
++// addRemote adds the remote name with the one URL url.
++func (f *fixture) addRemote(name, url string) {
++	f.t.Helper()
++	if _, err := f.repo.CreateRemote(&config.RemoteConfig{Name: name, URLs: []string{url}}); err != nil {
++		f.t.Fatal(err)
++	}
++}
++
++// open is New over the fixture's directory, failing the test on an error.
++func (f *fixture) open(opts Options) *Repo {
++	f.t.Helper()
++	r, err := New(f.dir, opts)
++	if err != nil {
++		f.t.Fatal(err)
++	}
++	return r
++}
++
++// call runs the tool name of r with input marshalled as JSON.
++func call(t *testing.T, r *Repo, name string, input any) core.ToolResult {
++	t.Helper()
++	return callCtx(t, context.Background(), r, name, input)
++}
++
++// callCtx is call with the context ctx.
++func callCtx(t *testing.T, ctx context.Context, r *Repo, name string, input any) core.ToolResult {
++	t.Helper()
++	var raw json.RawMessage = []byte("{}")
++	if input != nil {
++		b, err := json.Marshal(input)
++		if err != nil {
++			t.Fatal(err)
++		}
++		raw = b
++	}
++	for _, tl := range r.Tools() {
++		if tl.Name == name {
++			return tl.Execute(ctx, raw)
++		}
++	}
++	t.Fatalf("no tool %s among %v", name, toolNames(r.Tools()))
++	return core.ToolResult{}
++}
++
++// toolNames are the names of ts in order.
++func toolNames(ts []core.Tool) []string {
++	var out []string
++	for _, tl := range ts {
++		out = append(out, tl.Name)
++	}
++	return out
++}
++
++// entries are the names in dir, sorted.
++func entries(t *testing.T, dir string) []string {
++	t.Helper()
++	des, err := os.ReadDir(dir)
++	if err != nil {
++		t.Fatal(err)
++	}
++	var out []string
++	for _, de := range des {
++		out = append(out, de.Name())
++	}
++	slices.Sort(out)
++	return out
++}
+diff --git a/gittools/repo.go b/gittools/repo.go
+new file mode 100644
+index 0000000..064fa5d
+--- /dev/null
++++ b/gittools/repo.go
+@@ -0,0 +1,67 @@
++package gittools
++
++import (
++	"github.com/agent-fox-dev/agentkit-go/core"
++	"github.com/agent-fox-dev/agentkit-go/tools"
++)
++
++// Options are the embedder's choices for a Repo. Every field is a value: the
++// library reads no file, flag or environment variable.
++type Options struct {
++	// Remotes names the remotes the tools may fetch from and push to. Nil
++	// means origin when the repository has it and no remote otherwise; a
++	// non-nil list, empty included, is used as given.
++	Remotes []string
++	// Protect lists glob patterns (path.Match) of branch names no tool may
++	// commit to, move, delete or push to. Nil means the default: the branch
++	// the first allowed remote's HEAD points at, else the branch checked out
++	// when New ran. A non-nil empty slice protects nothing.
++	Protect []string
++	// Token is sent as the password of HTTP basic auth, with the user name
++	// x-access-token, on every fetch, pull and push. Empty sends none.
++	Token string
++	// CABundle is PEM certificates trusted, beside the system's, by every
++	// fetch, pull and push.
++	CABundle []byte
++	// AuthorName and AuthorEmail are the author and committer of every
++	// commit, and the tagger of every annotated tag. Each defaults on its own
++	// to codebox and codebox@localhost.
++	AuthorName  string
++	AuthorEmail string
++	// ReadOnly serves only the five tools that read.
++	ReadOnly bool
++	// Index, when set, is told (Invalidate("")) after every call that
++	// changed files in the working tree.
++	Index tools.Index
++	// OnRefChange, when set, is called once after every write that moved,
++	// created or deleted a ref.
++	OnRefChange func(RefChange)
++}
++
++// A RefChange is one ref a git tool moved, created or deleted.
++type RefChange struct {
++	Tool string // the tool that made the change, such as git_commit
++	// Op is commit, branch_create, branch_delete, tag_create, tag_delete,
++	// checkout, merge, reset, pull or push.
++	Op     string
++	Ref    string // the full ref name, or HEAD
++	Old    string // the SHA before; "" for a created ref
++	New    string // the SHA after; "" for a deleted ref
++	Remote string // the remote, for a push
++	Forced bool   // whether a push was forced
++}
++
++// A Repo is the git tools over one repository.
++type Repo struct{}
++
++// New opens the repository whose root is dir.
++func New(dir string, opts Options) (*Repo, error) { return nil, nil }
++
++// Tools returns the git tools.
++func (r *Repo) Tools() []core.Tool { return nil }
++
++// Remotes returns the names of the remotes the tools may use.
++func (r *Repo) Remotes() []string { return nil }
++
++// Protected returns the protected branch patterns.
++func (r *Repo) Protected() []string { return nil }
+diff --git a/gittools/repo_test.go b/gittools/repo_test.go
+new file mode 100644
+index 0000000..0a1cad9
+--- /dev/null
++++ b/gittools/repo_test.go
+@@ -0,0 +1,186 @@
++package gittools
++
++import (
++	"errors"
++	"os"
++	"path/filepath"
++	"slices"
++	"strings"
++	"testing"
++
++	"github.com/agent-fox-dev/agentkit-go/core"
++)
++
++// allTools are the sixteen git tools in the order Tools returns them.
++var allTools = []string{
++	"git_status", "git_diff", "git_log", "git_show", "git_blame",
++	"git_add", "git_restore", "git_commit", "git_branch", "git_checkout",
++	"git_merge", "git_reset", "git_tag", "git_fetch", "git_pull", "git_push",
++}
++
++func TestTools_ListsTheGitTools(t *testing.T) {
++	readOnly := testOptions()
++	readOnly.ReadOnly = true
++	for _, tc := range []struct {
++		name string
++		opts Options
++		want []string
++	}{
++		{"all", testOptions(), allTools},
++		{"read only", readOnly, allTools[:5]},
++	} {
++		t.Run(tc.name, func(t *testing.T) {
++			f := newFixture(t)
++			f.commit("c1", map[string]string{"a.txt": "a\n"})
++			ts := f.open(tc.opts).Tools()
++			if got := toolNames(ts); !slices.Equal(got, tc.want) {
++				t.Fatalf("Tools() = %v, want %v", got, tc.want)
++			}
++			for _, tl := range ts {
++				if tl.InputSchema == nil || tl.OutputSchema == nil {
++					t.Errorf("%s: a nil schema", tl.Name)
++				}
++				if !tl.Builtin || tl.ExecutionMode != core.Sequential {
++					t.Errorf("%s: Builtin %v, ExecutionMode %v; want a sequential builtin", tl.Name, tl.Builtin, tl.ExecutionMode)
++				}
++				if tl.Execute == nil || tl.Description == "" {
++					t.Errorf("%s: no Execute or no Description", tl.Name)
++				}
++			}
++		})
++	}
++}
++
++// minimalInput is the input each tool is called with where the call is
++// refused before its arguments matter.
++func minimalInput(name string) any {
++	switch name {
++	case "git_commit":
++		return map[string]any{"message": "m"}
++	case "git_branch":
++		return map[string]any{"action": "list"}
++	}
++	return nil
++}
++
++func TestTools_OutsideARepository(t *testing.T) {
++	f := newFixture(t)
++	f.commit("c1", map[string]string{"sub/a.txt": "a\n"})
++	plain := t.TempDir()
++	if err := os.WriteFile(filepath.Join(plain, "x.txt"), []byte("x"), 0o644); err != nil {
++		t.Fatal(err)
++	}
++	for _, dir := range []string{plain, filepath.Join(f.dir, "sub")} {
++		t.Run(filepath.Base(dir), func(t *testing.T) {
++			before := entries(t, dir)
++			r, err := New(dir, testOptions())
++			if err != nil || r == nil {
++				t.Fatalf("New = %v, %v; want a Repo and no error", r, err)
++			}
++			if got := toolNames(r.Tools()); !slices.Equal(got, allTools) {
++				t.Fatalf("Tools() = %v, want the sixteen tools", got)
++			}
++			for _, name := range allTools {
++				res := call(t, r, name, minimalInput(name))
++				if res.OK || res.Error != "not_a_repository" || !strings.Contains(res.Detail, dir) {
++					t.Errorf("%s = %+v, want not_a_repository naming %s", name, res, dir)
++				}
++			}
++			if after := entries(t, dir); !slices.Equal(after, before) {
++				t.Errorf("entries of %s = %v, want %v", dir, after, before)
++			}
++			if _, err := os.Stat(filepath.Join(dir, ".git")); !os.IsNotExist(err) {
++				t.Errorf("a .git exists in %s: %v", dir, err)
++			}
++		})
++	}
++}
++
++func TestNew_AllowedRemotes(t *testing.T) {
++	for _, tc := range []struct {
++		name    string
++		remotes []string // the repository's remotes
++		opts    []string // Options.Remotes
++		want    []string
++	}{
++		{"nil takes origin", []string{"origin", "upstream"}, nil, []string{"origin"}},
++		{"a list as given", []string{"origin", "upstream"}, []string{"upstream"}, []string{"upstream"}},
++		{"an empty list", []string{"origin", "upstream"}, []string{}, []string{}},
++		{"nil without origin", nil, nil, []string{}},
++		{"order kept", []string{"origin", "upstream"}, []string{"upstream", "origin"}, []string{"upstream", "origin"}},
++	} {
++		t.Run(tc.name, func(t *testing.T) {
++			f := newFixture(t)
++			f.commit("c1", map[string]string{"a.txt": "a\n"})
++			for _, name := range tc.remotes {
++				f.addRemote(name, "https://example.com/"+name+".git")
++			}
++			opts := testOptions()
++			opts.Remotes = tc.opts
++			if got := f.open(opts).Remotes(); !slices.Equal(got, tc.want) {
++				t.Fatalf("Remotes() = %v, want %v", got, tc.want)
++			}
++		})
++	}
++}
++
++func TestNew_RefusesAnUnknownRemote(t *testing.T) {
++	f := newFixture(t)
++	f.commit("c1", map[string]string{"a.txt": "a\n"})
++	f.addRemote("origin", "https://example.com/o/r.git")
++	opts := testOptions()
++	opts.Remotes = []string{"origin", "fork"}
++	r, err := New(f.dir, opts)
++	if r != nil {
++		t.Errorf("New returned a Repo")
++	}
++	if !errors.Is(err, ErrUnknownRemote) || !strings.Contains(err.Error(), "fork") {
++		t.Fatalf("err = %v, want ErrUnknownRemote naming fork", err)
++	}
++}
++
++func TestNew_RefusesARemoteThatIsNotHTTPS(t *testing.T) {
++	for _, url := range []string{
++		"git@example.com:o/r.git",
++		"ssh://example.com/o/r.git",
++		"http://user:secret@example.com/o/r.git",
++		"/srv/r.git",
++	} {
++		t.Run(url, func(t *testing.T) {
++			f := newFixture(t)
++			f.commit("c1", map[string]string{"a.txt": "a\n"})
++			f.addRemote("origin", url)
++			r, err := New(f.dir, Options{})
++			if r != nil {
++				t.Errorf("New returned a Repo")
++			}
++			if !errors.Is(err, ErrUnsupportedRemote) || !strings.Contains(err.Error(), "origin") {
++				t.Fatalf("err = %v, want ErrUnsupportedRemote naming origin", err)
++			}
++			if strings.Contains(err.Error(), url) {
++				t.Errorf("err = %v carries the URL", err)
++			}
++		})
++	}
++	t.Run("https opens", func(t *testing.T) {
++		f := newFixture(t)
++		f.commit("c1", map[string]string{"a.txt": "a\n"})
++		f.addRemote("origin", "https://example.com/o/r.git")
++		if r, err := New(f.dir, Options{}); r == nil || err != nil {
++			t.Fatalf("New = %v, %v; want a Repo", r, err)
++		}
++	})
++	t.Run("only allowed remotes are checked", func(t *testing.T) {
++		f := newFixture(t)
++		f.commit("c1", map[string]string{"a.txt": "a\n"})
++		f.addRemote("origin", "https://example.com/o/r.git")
++		f.addRemote("upstream", "git@host:o/r.git")
++		_, err := New(f.dir, Options{Remotes: []string{"origin", "upstream"}})
++		if !errors.Is(err, ErrUnsupportedRemote) || !strings.Contains(err.Error(), "upstream") {
++			t.Fatalf("err = %v, want ErrUnsupportedRemote naming upstream", err)
++		}
++		if r, err := New(f.dir, Options{Remotes: []string{"origin"}}); r == nil || err != nil {
++			t.Fatalf("New with origin alone = %v, %v; want a Repo", r, err)
++		}
++	})
++}
