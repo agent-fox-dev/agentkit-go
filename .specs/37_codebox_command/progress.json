@@ -3,7 +3,7 @@
   "spec_id": "37",
   "spec_name": "codebox_command",
   "schema_version": 3,
-  "updated_at": "2026-12-19T06:57:50Z",
+  "updated_at": "2026-12-19T07:01:18Z",
   "activation": {
     "profile": "full",
     "intent_hash": "b948216798dbcdd4fd59cc87848967d200262c30723b24ad5fc446f027aa6a5e",
@@ -1221,7 +1221,28 @@
     },
     {
       "id": 5,
-      "state": "pending"
+      "state": "done",
+      "evidence": [
+        {
+          "covers": "PATH-1",
+          "no_red": "the integration task adds no production code: the path's components were built and wired by tasks 1 to 4, so its smoke check passes on its first run; that it can fail was shown by passing a fixed author to gittools.New in place of --author-name, which made it fail on the commit's signature",
+          "tests": [
+            {
+              "test": "./cmd/codebox:TestAHarnessSearchesEditsAndSearchesAgainInOneSession",
+              "passed": {
+                "at": "2026-12-19T07:01:10Z",
+                "tree": "3cc8560ab8e9736d7463443e9830e1cd8db05419"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "cmd/codebox/mcp_test.go",
+              "red": "1b1c8cdd8a12763340c58ebb2739900daa96fc874aac3ab40cbefee13a2c4e5d"
+            }
+          ]
+        }
+      ]
     }
   ]
 }

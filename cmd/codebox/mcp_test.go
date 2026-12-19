@@ -16,6 +16,8 @@ import (
 	"github.com/agent-fox-dev/agentkit-go/core"
 	agentmcp "github.com/agent-fox-dev/agentkit-go/mcp"
 	"github.com/agent-fox-dev/agentkit-go/wire"
+	"github.com/go-git/go-git/v5/plumbing"
+	"github.com/go-git/go-git/v5/plumbing/object"
 )
 
 const (
@@ -34,8 +36,14 @@ type session struct {
 // startSession starts `codebox mcp` with args and connects to it.
 func startSession(t *testing.T, args ...string) *session {
 	t.Helper()
+	return startSessionIn(t, testEnv(), args...)
+}
+
+// startSessionIn is startSession with the environment env.
+func startSessionIn(t *testing.T, env []string, args ...string) *session {
+	t.Helper()
 	cmd := exec.Command(binary(t), append([]string{"mcp"}, args...)...)
-	cmd.Env = testEnv()
+	cmd.Env = env
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -86,8 +94,22 @@ func (s *session) try(t *testing.T, name string, args map[string]any) (string, b
 }
 
 func TestAHarnessSearchesEditsAndSearchesAgainInOneSession(t *testing.T) {
-	dir := sampleTree(t)
-	s := startSession(t, "--dir", dir)
+	// A checkout on a feature branch, as a harness edits one: origin's HEAD
+	// is main, which is therefore protected.
+	g := newGitRepo(t, sampleFiles()).remote("origin", "https://127.0.0.1:1/r.git").remoteHEAD("origin").
+		branch("fix/x", nil).checkout("fix/x")
+	dir := g.dir
+	repo := g.reopen()
+	ref := func(name string) plumbing.Hash {
+		t.Helper()
+		r, err := repo.Reference(plumbing.NewBranchReferenceName(name), true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r.Hash()
+	}
+	oldHead, oldMain := ref("fix/x"), ref("main")
+	s := startSessionIn(t, authorlessEnv("CODEBOX_AUTHOR_NAME=Session Author", "CODEBOX_AUTHOR_EMAIL=session@example.com"), "--dir", dir)
 	list, err := s.conn.ListTools(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -115,7 +137,24 @@ func TestAHarnessSearchesEditsAndSearchesAgainInOneSession(t *testing.T) {
 			t.Fatalf("the first search did not find a.go:\n%s", got)
 		}
 	}
-	s.call(t, "code_mode", map[string]any{"script": markScript})
+	// One script reads, edits, looks at the diff and commits.
+	edit := `a = read_file(path="a.go")
+b = read_file(path="b.go")
+if is_error(a) or is_error(b):
+    fail("reading a.go and b.go")
+` + markScript + `
+print(git_diff()["files"][0]["path"])
+r = git_add(paths=["b.go"])
+if is_error(r):
+    fail(r.error + ": " + r.detail)
+r = git_commit(message="edit b")
+if is_error(r):
+    fail(r.error + ": " + r.detail)
+print(r["sha"])`
+	out := strings.Fields(s.call(t, "code_mode", map[string]any{"script": edit}))
+	if len(out) < 2 || out[0] != "b.go" || len(out[1]) != 40 {
+		t.Fatalf("the editing script printed %q, want b.go and a SHA", out)
+	}
 	if searches {
 		if got := s.call(t, "code_mode", map[string]any{"script": searchScript("fresh_marker")}); !strings.Contains(got, "b.go") {
 			t.Fatalf("the search after the edit did not find b.go:\n%s", got)
@@ -136,6 +175,43 @@ func TestAHarnessSearchesEditsAndSearchesAgainInOneSession(t *testing.T) {
 	}
 	if code := s.cmd.ProcessState.ExitCode(); code != 0 {
 		t.Fatalf("exit %d after the client closed; stderr %s", code, s.stderr)
+	}
+
+	// fix/x moved by one commit holding the edit, by the operator's author;
+	// main did not move and nothing is left uncommitted.
+	repo = g.reopen()
+	head := ref("fix/x")
+	if head.String() != out[1] {
+		t.Fatalf("fix/x is at %s, the script committed %s", head, out[1])
+	}
+	c, err := repo.CommitObject(head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.ParentHashes) != 1 || c.ParentHashes[0] != oldHead {
+		t.Errorf("the commit's parents are %v, want [%s]", c.ParentHashes, oldHead)
+	}
+	for _, sig := range []object.Signature{c.Author, c.Committer} {
+		if sig.Name != "Session Author" || sig.Email != "session@example.com" {
+			t.Errorf("signature %s <%s>, want Session Author <session@example.com>", sig.Name, sig.Email)
+		}
+	}
+	f, err := c.File("b.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body, err := f.Contents(); err != nil || !strings.Contains(body, "fresh_marker") {
+		t.Errorf("b.go in the commit lacks the edit: %v\n%s", err, body)
+	}
+	if got := ref("main"); got != oldMain {
+		t.Errorf("main moved from %s to %s", oldMain, got)
+	}
+	wt, err := repo.Worktree()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st, err := wt.Status(); err != nil || !st.IsClean() {
+		t.Errorf("the checkout is not clean: %v\n%s", err, st)
 	}
 }
 
