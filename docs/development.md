@@ -87,6 +87,7 @@ git on `PATH`; without it they skip.
 | `make check-release` | `fmt`, `vet`, `lint` and the full `test`, slow gates included. Run by a maintainer before a release or merge; the cross-target builds take several minutes. |
 | `make test-short` | `go test -short ./...` in every module. |
 | `make test` | `go test ./...` in every module, including the slow gates (the cross-target builds and vet, the host cgo build). |
+| `make test-image` | Every test of `cmd/codebox` without `-short` and with the image tests on: builds the codebox image from `containers/codebox/Containerfile` with Podman and runs it. Needs Podman and the network; up to 45 minutes. |
 | `make build` | `go build ./...` in every module. |
 | `make coverage` | The root module's tests with a coverage report. |
 | `make fmt` | `gofmt -l -w .` |
@@ -98,7 +99,10 @@ git on `PATH`; without it they skip.
 | `make provider-live-test` | One real tool loop on each provider you have credentials for. Costs money. |
 
 Only `check`, `check-release` and their parts run in the default gates; the
-live target is opt-in.
+live target and `make test-image` are opt-in. The image tests skip unless
+`AGENTKIT_IMAGE_TESTS=1` is set and `podman` is on `PATH`, under `-short`, and
+when the repository root's `.git` is not a directory (a linked worktree, whose
+`.git` file points outside the build context).
 
 ## The quality gate
 

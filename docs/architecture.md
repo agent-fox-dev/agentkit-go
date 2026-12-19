@@ -581,6 +581,9 @@ gittools.New        the git tools over the served directory, with --remotes,
 tools.For           the built-in tools by name; the shell tools only with --allow
 --tools/--read-only choose by name from them, code_search and the git tools,
                     before anything is created
+writable            the temporary directory, and --dir unless --read-only without
+                    --clone-url, each probed (a clone's missing --dir created
+                    first); one that cannot be written exits 1
 --index-dir         outside the served directory, created and probed; or none
 clone               only now: list the remote, clone every branch and tag, check
                     out --ref, write origin/HEAD; then gittools.New over the clone
@@ -609,6 +612,13 @@ to guess (a directory that is not a repository, a missing author, which
 branch is protected) is said on stderr after the last refusal could happen.
 `call` runs one call per process under `--timeout`, and `mcp`, `call` and
 `serve` turn SIGINT and SIGTERM into exits 130 and 143.
+
+The workspace opens with `workspace.NoGlobalExcludes()`, so only the tree's
+ignore files apply and nothing reads a `HOME` or git's global configuration;
+the git tools always set the author, so go-git reads none either. The image
+(`containers/codebox/Containerfile`) builds codebox with cgo in UBI 10 and
+copies it into UBI 10 minimal, with `/repo` and `/var/lib/codebox` writable by
+group 0, which is what lets it run as an arbitrary UID.
 
 The audit is one `slog.NewJSONHandler` on stderr, beside the plain start-up
 lines: a `tool call` record per `core.ToolExecutionEndEvent` the runner emits

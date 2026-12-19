@@ -55,13 +55,14 @@ func binary(t testing.TB) string {
 }
 
 // TestMain gives the in-process runs the test author and removes the built
-// binary after the package's tests.
+// binary, and the images the image tests built, after the package's tests.
 func TestMain(m *testing.M) {
 	for _, kv := range testAuthor {
 		k, v, _ := strings.Cut(kv, "=")
 		_ = os.Setenv(k, v)
 	}
 	code := m.Run()
+	removeImages()
 	if binPath != "" {
 		_ = os.RemoveAll(filepath.Dir(binPath))
 	}
@@ -120,6 +121,17 @@ func authorlessEnv(extra ...string) []string {
 	return append(env, extra...)
 }
 
+// exitOf is the exit status a finished command's error carries: 0 for nil,
+// the code for an exit error, and the error itself when the command could not
+// run.
+func exitOf(err error) (int, error) {
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		return ee.ExitCode(), nil
+	}
+	return 0, err
+}
+
 // runIn runs the built command in dir with env and args, bounded at a minute.
 func runIn(t testing.TB, dir string, env []string, args ...string) result {
 	t.Helper()
@@ -132,11 +144,7 @@ func runIn(t testing.TB, dir string, env []string, args ...string) result {
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()
 	res := result{stdout: stdout.String(), stderr: stderr.String()}
-	var ee *exec.ExitError
-	switch {
-	case errors.As(err, &ee):
-		res.exit = ee.ExitCode()
-	case err != nil:
+	if res.exit, err = exitOf(err); err != nil {
 		t.Fatalf("running codebox %v: %v", args, err)
 	}
 	return res
@@ -159,11 +167,17 @@ func inProcess(args ...string) result {
 // returns its path.
 func scriptRequest(t *testing.T, script string) string {
 	t.Helper()
+	return writeRequest(t, requestBody(t, script))
+}
+
+// requestBody is a code_mode call of script, as codebox call reads it.
+func requestBody(t *testing.T, script string) string {
+	t.Helper()
 	body, err := json.Marshal(map[string]any{"name": "code_mode", "input": map[string]string{"script": script}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return writeRequest(t, string(body))
+	return string(body)
 }
 
 // searchScript is a code_mode script that searches for query with

@@ -1,0 +1,261 @@
+diff --git a/cmd/codebox/image_test.go b/cmd/codebox/image_test.go
+index ee83362..ec58a22 100644
+--- a/cmd/codebox/image_test.go
++++ b/cmd/codebox/image_test.go
+@@ -230,3 +230,100 @@ func TestImageCanBeDerived(t *testing.T) {
+ 		t.Errorf("the base image ran make: %s", got.Text)
+ 	}
+ }
++
++// homeConfig is a git configuration that names another author and a global
++// excludes file.
++const homeConfig = "[user]\n name = Wrong\n email = wrong@x\n[core]\n excludesFile = /h/excl\n"
++
++// ignoreScript finds the text files under the ignore rules, writes
++// untracked.txt and prints git_status, then commits n.txt without an author
++// flag and prints its SHA. It finds rather than lists, since list_files shows
++// a directory's entries whatever the ignore rules say.
++const ignoreScript = `print(find_files(pattern="*.txt")["files"])
++write_file(path="untracked.txt", content="u")
++print(git_status())
++write_file(path="n.txt", content="n")
++git_add(paths=["n.txt"])
++print(git_commit(message="m")["sha"])`
++
++func TestImageIgnoresHomeAndGitConfig(t *testing.T) {
++	img := testImage(t)
++	home := t.TempDir()
++	for name, content := range map[string]string{
++		".gitconfig":         homeConfig,
++		"git/config":         homeConfig,
++		"excl":               "hidden.txt\nuntracked.txt\n",
++		"git/ignore":         "hidden.txt\nuntracked.txt\n",
++		".config/git/ignore": "hidden.txt\nuntracked.txt\n",
++	} {
++		p := filepath.Join(home, name)
++		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
++			t.Fatal(err)
++		}
++		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
++			t.Fatal(err)
++		}
++	}
++	system := filepath.Join(t.TempDir(), "gitconfig")
++	if err := os.WriteFile(system, []byte(homeConfig), 0o644); err != nil {
++		t.Fatal(err)
++	}
++	req := requestBody(t, ignoreScript)
++
++	for _, c := range []struct {
++		name string
++		run  func(t *testing.T, dir string) result
++	}{
++		{"in the image with a HOME and an XDG_CONFIG_HOME", func(t *testing.T, dir string) result {
++			return podmanRun(t, 5*time.Minute, req, "run", "--rm", "-i", "--userns=keep-id", "-v", dir+":/repo:Z",
++				"-e", "HOME=/h", "-e", "XDG_CONFIG_HOME=/h", "-v", home+":/h:ro,Z", "-v", system+":/etc/gitconfig:ro,Z",
++				img, "call", "--protect", "", "--request", "/dev/stdin")
++		}},
++		{"in the image with an empty HOME", func(t *testing.T, dir string) result {
++			return podmanRun(t, 5*time.Minute, req, "run", "--rm", "-i", "--userns=keep-id", "-v", dir+":/repo:Z",
++				"-e", "HOME=", "-v", system+":/etc/gitconfig:ro,Z",
++				img, "call", "--protect", "", "--request", "/dev/stdin")
++		}},
++		{"outside the image without HOME", func(t *testing.T, dir string) result {
++			var env []string
++			for _, kv := range authorlessEnv() {
++				if k, _, _ := strings.Cut(kv, "="); k != "HOME" && k != "XDG_CONFIG_HOME" {
++					env = append(env, kv)
++				}
++			}
++			return runIn(t, "", env, "call", "--dir", dir, "--protect", "", "--request", writeRequest(t, req))
++		}},
++	} {
++		t.Run(c.name, func(t *testing.T) {
++			g := newGitRepo(t, map[string]string{"hidden.txt": "h\n", "a.txt": "a\n"}).branch("fix/x", nil).checkout("fix/x")
++			res := c.run(t, g.dir)
++			if res.exit != 0 {
++				t.Fatalf("exit %d, stderr %s", res.exit, res.stderr)
++			}
++			out := output(t, parseCall(t, res.stdout))
++			ls := lines(out)
++			if len(ls) != 3 {
++				t.Fatalf("the script printed %q, want three lines", out)
++			}
++			if !strings.Contains(ls[0], `"hidden.txt"`) {
++				t.Errorf("find_files printed %s, want it to find hidden.txt", ls[0])
++			}
++			if !strings.Contains(ls[1], "untracked.txt") {
++				t.Errorf("git_status printed %s, want it to name untracked.txt", ls[1])
++			}
++			c, err := g.repo.CommitObject(g.ref("fix/x"))
++			if err != nil {
++				t.Fatal(err)
++			}
++			if c.Hash.String() != strings.TrimSpace(ls[2]) {
++				t.Errorf("fix/x is %s, want the script's commit %s", c.Hash, ls[2])
++			}
++			for who, sig := range map[string]string{"author": c.Author.Name + " <" + c.Author.Email + ">",
++				"committer": c.Committer.Name + " <" + c.Committer.Email + ">"} {
++				if sig != "codebox <codebox@localhost>" {
++					t.Errorf("the %s is %s, want codebox <codebox@localhost>", who, sig)
++				}
++			}
++		})
++	}
++}
+diff --git a/cmd/codebox/runtime_test.go b/cmd/codebox/runtime_test.go
+new file mode 100644
+index 0000000..9a762a7
+--- /dev/null
++++ b/cmd/codebox/runtime_test.go
+@@ -0,0 +1,150 @@
++package main
++
++import (
++	"bytes"
++	"errors"
++	"os"
++	"os/exec"
++	"path/filepath"
++	"runtime"
++	"slices"
++	"strings"
++	"testing"
++	"time"
++)
++
++// readOnlyDir makes dir mode 0555 until the test ends.
++func readOnlyDir(t *testing.T, dir string) string {
++	t.Helper()
++	if err := os.Chmod(dir, 0o555); err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
++	return dir
++}
++
++// runMode runs codebox in mode with env and args as each mode needs them to
++// start: call with a valid request, serve on a free loopback port and mcp
++// with stdin held open. It fails the test when codebox runs past ten seconds.
++func runMode(t *testing.T, mode string, env []string, args ...string) result {
++	t.Helper()
++	full := append([]string{mode}, args...)
++	switch mode {
++	case "call":
++		full = append(full, "--request", scriptRequest(t, `print("x")`))
++	case "serve":
++		full = append(full, "--listen", "127.0.0.1:0")
++	}
++	cmd := exec.Command(binary(t), full...)
++	cmd.Env = env
++	stdin, keep, err := os.Pipe()
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer func() { _ = keep.Close() }()
++	cmd.Stdin = stdin
++	var stdout, stderr bytes.Buffer
++	cmd.Stdout, cmd.Stderr = &stdout, &stderr
++	if err := cmd.Start(); err != nil {
++		t.Fatal(err)
++	}
++	_ = stdin.Close()
++	done := make(chan error, 1)
++	go func() { done <- cmd.Wait() }()
++	select {
++	case err = <-done:
++	case <-time.After(10 * time.Second):
++		_ = cmd.Process.Kill()
++		_ = <-done
++		t.Fatalf("codebox %s ran past ten seconds; stderr:\n%s", mode, stderr.String())
++	}
++	res := result{stdout: stdout.String(), stderr: stderr.String()}
++	var ee *exec.ExitError
++	switch {
++	case errors.As(err, &ee):
++		res.exit = ee.ExitCode()
++	case err != nil:
++		t.Fatalf("running codebox %s: %v", mode, err)
++	}
++	return res
++}
++
++func TestAnUnwritablePathIsRefused(t *testing.T) {
++	if runtime.GOOS == "windows" {
++		t.Skip("directory modes do not stop writes on Windows")
++	}
++	if os.Geteuid() == 0 {
++		t.Skip("root writes a directory of mode 0555")
++	}
++	r := newCloneRemote(t)
++	for _, c := range []struct {
++		name string
++		// setup returns the extra environment, the flags and the directory
++		// the refusal must name.
++		setup func(t *testing.T) (env, args []string, path string)
++		// clones is whether the row names a clone, which must not reach the
++		// remote.
++		clones bool
++	}{
++		{"an unwritable temporary directory", func(t *testing.T) ([]string, []string, string) {
++			tmp := readOnlyDir(t, t.TempDir())
++			return []string{"TMPDIR=" + tmp}, []string{"--dir", sampleTree(t)}, tmp
++		}, false},
++		{"an unwritable temporary directory with --read-only", func(t *testing.T) ([]string, []string, string) {
++			tmp := readOnlyDir(t, t.TempDir())
++			return []string{"TMPDIR=" + tmp}, []string{"--dir", sampleTree(t), "--read-only"}, tmp
++		}, false},
++		{"an unwritable --dir", func(t *testing.T) ([]string, []string, string) {
++			dir := readOnlyDir(t, sampleTree(t))
++			return nil, []string{"--dir", dir}, dir
++		}, false},
++		{"a clone into a missing --dir under an unwritable parent", func(t *testing.T) ([]string, []string, string) {
++			dir := filepath.Join(readOnlyDir(t, t.TempDir()), "repo")
++			return nil, r.args(dir), dir
++		}, true},
++		{"a clone into an empty unwritable --dir", func(t *testing.T) ([]string, []string, string) {
++			dir := readOnlyDir(t, t.TempDir())
++			return nil, r.args(dir), dir
++		}, true},
++		{"a clone with --read-only into a missing --dir under an unwritable parent", func(t *testing.T) ([]string, []string, string) {
++			dir := filepath.Join(readOnlyDir(t, t.TempDir()), "repo")
++			return nil, append(r.args(dir), "--read-only"), dir
++		}, true},
++	} {
++		for _, mode := range []string{"tools", "mcp", "call", "serve"} {
++			t.Run(c.name+"/"+mode, func(t *testing.T) {
++				env, args, path := c.setup(t)
++				idx := filepath.Join(t.TempDir(), "idx")
++				before := r.Requests()
++				res := runMode(t, mode, testEnv(env...), append(args, "--index-dir", idx)...)
++				want := "codebox: " + filepath.Clean(path) + " cannot be written: "
++				if res.exit != 1 || len(lines(res.stderr)) != 1 || !strings.HasPrefix(res.stderr, want) {
++					t.Fatalf("exit %d, stderr %q; want 1 and the one line %q…", res.exit, res.stderr, want)
++				}
++				if res.stdout != "" {
++					t.Errorf("stdout = %q, want nothing", res.stdout)
++				}
++				if strings.Contains(res.stderr, servingLine) {
++					t.Error("codebox served")
++				}
++				if _, err := os.Stat(idx); err == nil {
++					t.Error("the index directory was made")
++				}
++				if c.clones && r.Requests() != before {
++					t.Errorf("the remote saw %d requests, want none", r.Requests()-before)
++				}
++			})
++		}
++	}
++
++	t.Run("an unwritable --dir with --read-only is served", func(t *testing.T) {
++		dir := readOnlyDir(t, sampleTree(t))
++		res := run(t, "tools", "--dir", dir, "--read-only")
++		if res.exit != 0 {
++			t.Fatalf("exit %d, stderr %q", res.exit, res.stderr)
++		}
++		if names := listedNames(t, res.stdout); !slices.Equal(names, []string{"code_mode"}) {
++			t.Errorf("tools listed %v, want code_mode alone", names)
++		}
++	})
++}
