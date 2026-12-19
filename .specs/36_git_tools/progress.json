@@ -3,7 +3,7 @@
   "spec_id": "36",
   "spec_name": "git_tools",
   "schema_version": 3,
-  "updated_at": "2026-12-19T04:26:48Z",
+  "updated_at": "2026-12-19T04:33:27Z",
   "activation": {
     "profile": "full",
     "intent_hash": "b948216798dbcdd4fd59cc87848967d200262c30723b24ad5fc446f027aa6a5e",
@@ -327,7 +327,263 @@
     },
     {
       "id": 2,
-      "state": "pending"
+      "state": "done",
+      "evidence": [
+        {
+          "covers": "REQ-2.1",
+          "changed_after_red": "read_test.go and helpers_test.go hold every test of the task; after the failing run TestDiff_BetweenTwoSides was corrected to accept go-git's hunk heading after the range ('@@ -2,7 +2,7 @@ l1', as git prints for text), where it had required the range alone at the end of the line",
+          "tests": [
+            {
+              "test": "./gittools:TestStatus_ReportsEachChangedPath",
+              "failed": {
+                "at": "2026-12-19T04:29:30Z",
+                "tree": "5fcef758ef10aa202e2a928fb5c37e30a2501faa",
+                "commit": "94a1fa78a4a2815d309d3404a61e6dea7ba659b9",
+                "patch": "f8c3853e5e29d0635c7ccd17c549f975da5d7ab188fb61579f3510df817a96f8"
+              },
+              "passed": {
+                "at": "2026-12-19T04:33:25Z",
+                "tree": "296456328cf8157ca00063999ccff8f5ce87674b"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/read_test.go",
+              "red": "09722ea617606216ce2263e0b7ab77defe19f50738a8b00b5742734467831d15",
+              "green": "53277b2539546f844262d17133a521b1dc94b72e3543920f7b16ce8ae36f8473"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "f0644939e57c86933f480e6a58716fb175e2281f70bd93c935bbfce2e7dc33c4"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-2.2",
+          "changed_after_red": "read_test.go and helpers_test.go hold every test of the task; after the failing run TestDiff_BetweenTwoSides was corrected to accept go-git's hunk heading after the range ('@@ -2,7 +2,7 @@ l1', as git prints for text), where it had required the range alone at the end of the line",
+          "tests": [
+            {
+              "test": "./gittools:TestDiff_BetweenTwoSides",
+              "failed": {
+                "at": "2026-12-19T04:29:30Z",
+                "tree": "5fcef758ef10aa202e2a928fb5c37e30a2501faa",
+                "commit": "94a1fa78a4a2815d309d3404a61e6dea7ba659b9",
+                "patch": "f8c3853e5e29d0635c7ccd17c549f975da5d7ab188fb61579f3510df817a96f8"
+              },
+              "passed": {
+                "at": "2026-12-19T04:33:25Z",
+                "tree": "296456328cf8157ca00063999ccff8f5ce87674b"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/read_test.go",
+              "red": "09722ea617606216ce2263e0b7ab77defe19f50738a8b00b5742734467831d15",
+              "green": "53277b2539546f844262d17133a521b1dc94b72e3543920f7b16ce8ae36f8473"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "f0644939e57c86933f480e6a58716fb175e2281f70bd93c935bbfce2e7dc33c4"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-2.3",
+          "changed_after_red": "read_test.go and helpers_test.go hold every test of the task; after the failing run TestDiff_BetweenTwoSides was corrected to accept go-git's hunk heading after the range ('@@ -2,7 +2,7 @@ l1', as git prints for text), where it had required the range alone at the end of the line",
+          "tests": [
+            {
+              "test": "./gittools:TestDiff_TruncatesAtTheByteLimit",
+              "failed": {
+                "at": "2026-12-19T04:29:30Z",
+                "tree": "5fcef758ef10aa202e2a928fb5c37e30a2501faa",
+                "commit": "94a1fa78a4a2815d309d3404a61e6dea7ba659b9",
+                "patch": "f8c3853e5e29d0635c7ccd17c549f975da5d7ab188fb61579f3510df817a96f8"
+              },
+              "passed": {
+                "at": "2026-12-19T04:33:25Z",
+                "tree": "296456328cf8157ca00063999ccff8f5ce87674b"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/read_test.go",
+              "red": "09722ea617606216ce2263e0b7ab77defe19f50738a8b00b5742734467831d15",
+              "green": "53277b2539546f844262d17133a521b1dc94b72e3543920f7b16ce8ae36f8473"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "f0644939e57c86933f480e6a58716fb175e2281f70bd93c935bbfce2e7dc33c4"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-2.4",
+          "changed_after_red": "read_test.go and helpers_test.go hold every test of the task; after the failing run TestDiff_BetweenTwoSides was corrected to accept go-git's hunk heading after the range ('@@ -2,7 +2,7 @@ l1', as git prints for text), where it had required the range alone at the end of the line",
+          "tests": [
+            {
+              "test": "./gittools:TestLog_ListsCommitsNewestFirst",
+              "failed": {
+                "at": "2026-12-19T04:29:30Z",
+                "tree": "5fcef758ef10aa202e2a928fb5c37e30a2501faa",
+                "commit": "94a1fa78a4a2815d309d3404a61e6dea7ba659b9",
+                "patch": "f8c3853e5e29d0635c7ccd17c549f975da5d7ab188fb61579f3510df817a96f8"
+              },
+              "passed": {
+                "at": "2026-12-19T04:33:25Z",
+                "tree": "296456328cf8157ca00063999ccff8f5ce87674b"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/read_test.go",
+              "red": "09722ea617606216ce2263e0b7ab77defe19f50738a8b00b5742734467831d15",
+              "green": "53277b2539546f844262d17133a521b1dc94b72e3543920f7b16ce8ae36f8473"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "f0644939e57c86933f480e6a58716fb175e2281f70bd93c935bbfce2e7dc33c4"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-2.5",
+          "changed_after_red": "read_test.go and helpers_test.go hold every test of the task; after the failing run TestDiff_BetweenTwoSides was corrected to accept go-git's hunk heading after the range ('@@ -2,7 +2,7 @@ l1', as git prints for text), where it had required the range alone at the end of the line",
+          "tests": [
+            {
+              "test": "./gittools:TestShow_ACommitOrAFile",
+              "failed": {
+                "at": "2026-12-19T04:29:30Z",
+                "tree": "5fcef758ef10aa202e2a928fb5c37e30a2501faa",
+                "commit": "94a1fa78a4a2815d309d3404a61e6dea7ba659b9",
+                "patch": "f8c3853e5e29d0635c7ccd17c549f975da5d7ab188fb61579f3510df817a96f8"
+              },
+              "passed": {
+                "at": "2026-12-19T04:33:25Z",
+                "tree": "296456328cf8157ca00063999ccff8f5ce87674b"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/read_test.go",
+              "red": "09722ea617606216ce2263e0b7ab77defe19f50738a8b00b5742734467831d15",
+              "green": "53277b2539546f844262d17133a521b1dc94b72e3543920f7b16ce8ae36f8473"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "f0644939e57c86933f480e6a58716fb175e2281f70bd93c935bbfce2e7dc33c4"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-2.6",
+          "changed_after_red": "read_test.go and helpers_test.go hold every test of the task; after the failing run TestDiff_BetweenTwoSides was corrected to accept go-git's hunk heading after the range ('@@ -2,7 +2,7 @@ l1', as git prints for text), where it had required the range alone at the end of the line",
+          "tests": [
+            {
+              "test": "./gittools:TestBlame_AttributesEachLine",
+              "failed": {
+                "at": "2026-12-19T04:29:30Z",
+                "tree": "5fcef758ef10aa202e2a928fb5c37e30a2501faa",
+                "commit": "94a1fa78a4a2815d309d3404a61e6dea7ba659b9",
+                "patch": "f8c3853e5e29d0635c7ccd17c549f975da5d7ab188fb61579f3510df817a96f8"
+              },
+              "passed": {
+                "at": "2026-12-19T04:33:25Z",
+                "tree": "296456328cf8157ca00063999ccff8f5ce87674b"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/read_test.go",
+              "red": "09722ea617606216ce2263e0b7ab77defe19f50738a8b00b5742734467831d15",
+              "green": "53277b2539546f844262d17133a521b1dc94b72e3543920f7b16ce8ae36f8473"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "f0644939e57c86933f480e6a58716fb175e2281f70bd93c935bbfce2e7dc33c4"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-2.7",
+          "changed_after_red": "read_test.go and helpers_test.go hold every test of the task; after the failing run TestDiff_BetweenTwoSides was corrected to accept go-git's hunk heading after the range ('@@ -2,7 +2,7 @@ l1', as git prints for text), where it had required the range alone at the end of the line",
+          "tests": [
+            {
+              "test": "./gittools:TestShowAndBlame_RefuseAMissingPath",
+              "failed": {
+                "at": "2026-12-19T04:29:30Z",
+                "tree": "5fcef758ef10aa202e2a928fb5c37e30a2501faa",
+                "commit": "94a1fa78a4a2815d309d3404a61e6dea7ba659b9",
+                "patch": "f8c3853e5e29d0635c7ccd17c549f975da5d7ab188fb61579f3510df817a96f8"
+              },
+              "passed": {
+                "at": "2026-12-19T04:33:25Z",
+                "tree": "296456328cf8157ca00063999ccff8f5ce87674b"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/read_test.go",
+              "red": "09722ea617606216ce2263e0b7ab77defe19f50738a8b00b5742734467831d15",
+              "green": "53277b2539546f844262d17133a521b1dc94b72e3543920f7b16ce8ae36f8473"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "f0644939e57c86933f480e6a58716fb175e2281f70bd93c935bbfce2e7dc33c4"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-2.8",
+          "changed_after_red": "read_test.go and helpers_test.go hold every test of the task; after the failing run TestDiff_BetweenTwoSides was corrected to accept go-git's hunk heading after the range ('@@ -2,7 +2,7 @@ l1', as git prints for text), where it had required the range alone at the end of the line",
+          "tests": [
+            {
+              "test": "./gittools:TestReads_RefuseAnUnknownRef",
+              "failed": {
+                "at": "2026-12-19T04:29:30Z",
+                "tree": "5fcef758ef10aa202e2a928fb5c37e30a2501faa",
+                "commit": "94a1fa78a4a2815d309d3404a61e6dea7ba659b9",
+                "patch": "f8c3853e5e29d0635c7ccd17c549f975da5d7ab188fb61579f3510df817a96f8"
+              },
+              "passed": {
+                "at": "2026-12-19T04:33:25Z",
+                "tree": "296456328cf8157ca00063999ccff8f5ce87674b"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/read_test.go",
+              "red": "09722ea617606216ce2263e0b7ab77defe19f50738a8b00b5742734467831d15",
+              "green": "53277b2539546f844262d17133a521b1dc94b72e3543920f7b16ce8ae36f8473"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "f0644939e57c86933f480e6a58716fb175e2281f70bd93c935bbfce2e7dc33c4"
+            }
+          ]
+        }
+      ],
+      "touched": [
+        {
+          "path": "gittools/diff.go",
+          "absent": true
+        },
+        {
+          "path": "gittools/read.go",
+          "absent": true
+        },
+        {
+          "path": "gittools/read_test.go",
+          "sha256": "09722ea617606216ce2263e0b7ab77defe19f50738a8b00b5742734467831d15"
+        }
+      ]
     },
     {
       "id": 3,

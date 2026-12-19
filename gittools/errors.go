@@ -2,6 +2,7 @@ package gittools
 
 import (
 	"errors"
+	"fmt"
 
 	"github.com/agent-fox-dev/agentkit-go/core"
 )
@@ -26,6 +27,11 @@ type toolError struct {
 }
 
 func (e *toolError) Error() string { return e.code + ": " + e.detail }
+
+// refuse is the refusal code with a detail formatted from format and args.
+func refuse(code, format string, args ...any) error {
+	return &toolError{code: code, detail: fmt.Sprintf(format, args...)}
+}
 
 // errorResult is the result a tool answers for err: its own code for a
 // refusal, git_error with go-git's message for anything else.

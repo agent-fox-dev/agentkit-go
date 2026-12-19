@@ -20,11 +20,11 @@ type handler func(ctx context.Context, in json.RawMessage) (map[string]any, stri
 // remote. Each is a builtin, sequential tool.
 func (r *Repo) Tools() []core.Tool {
 	ts := []core.Tool{
-		r.tool("git_status", statusDescription, statusInput(), statusOutput(), r.notYet),
-		r.tool("git_diff", diffDescription, diffInput(), diffOutput(), r.notYet),
-		r.tool("git_log", logDescription, logInput(), logOutput(), r.notYet),
-		r.tool("git_show", showDescription, showInput(), showOutput(), r.notYet),
-		r.tool("git_blame", blameDescription, blameInput(), blameOutput(), r.notYet),
+		r.tool("git_status", statusDescription, statusInput(), statusOutput(), r.status),
+		r.tool("git_diff", diffDescription, diffInput(), diffOutput(), r.diff),
+		r.tool("git_log", logDescription, logInput(), logOutput(), r.log),
+		r.tool("git_show", showDescription, showInput(), showOutput(), r.show),
+		r.tool("git_blame", blameDescription, blameInput(), blameOutput(), r.blame),
 	}
 	if r.opts.ReadOnly {
 		return ts
@@ -76,6 +76,18 @@ func (r *Repo) tool(name, description string, in, out *schema.Schema, h handler)
 // notYet answers a tool whose behaviour is still to come.
 func (r *Repo) notYet(context.Context, json.RawMessage) (map[string]any, string, error) {
 	return nil, "", errors.New("not implemented yet")
+}
+
+// decode parses a call's input into an A; an empty input is {}.
+func decode[A any](in json.RawMessage) (A, error) {
+	var a A
+	if len(in) == 0 {
+		return a, nil
+	}
+	if err := json.Unmarshal(in, &a); err != nil {
+		return a, refuse("invalid_arguments", "%v", err)
+	}
+	return a, nil
 }
 
 const (

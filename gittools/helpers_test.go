@@ -204,3 +204,85 @@ func entries(t *testing.T, dir string) []string {
 	slices.Sort(out)
 	return out
 }
+
+// setRef points the full ref name at h.
+func (f *fixture) setRef(name string, h plumbing.Hash) {
+	f.t.Helper()
+	if err := f.repo.Storer.SetReference(plumbing.NewHashReference(plumbing.ReferenceName(name), h)); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+// branch creates or moves the local branch name to h.
+func (f *fixture) branch(name string, h plumbing.Hash) {
+	f.t.Helper()
+	f.setRef("refs/heads/"+name, h)
+}
+
+// checkout switches HEAD, the index and the working tree to the branch
+// name, discarding changes.
+func (f *fixture) checkout(name string) {
+	f.t.Helper()
+	if err := f.wt.Checkout(&git.CheckoutOptions{Branch: plumbing.NewBranchReferenceName(name), Force: true}); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+// detach checks out h with HEAD detached, discarding changes.
+func (f *fixture) detach(h plumbing.Hash) {
+	f.t.Helper()
+	if err := f.wt.Checkout(&git.CheckoutOptions{Hash: h, Force: true}); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+// ref is the SHA the full ref name resolves to, or "" when it does not
+// exist.
+func (f *fixture) ref(name string) string {
+	f.t.Helper()
+	r, err := f.repo.Reference(plumbing.ReferenceName(name), true)
+	if err != nil {
+		return ""
+	}
+	return r.Hash().String()
+}
+
+// head is HEAD's SHA.
+func (f *fixture) head() string {
+	f.t.Helper()
+	return f.ref("HEAD")
+}
+
+// ok fails the test unless res is a success.
+func ok(t *testing.T, res core.ToolResult) core.ToolResult {
+	t.Helper()
+	if !res.OK {
+		t.Fatalf("result failed: %s: %s", res.Error, res.Detail)
+	}
+	return res
+}
+
+// data decodes res.Data, through JSON, into a T.
+func data[T any](t *testing.T, res core.ToolResult) T {
+	t.Helper()
+	var v T
+	b, err := json.Marshal(res.Data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(b, &v); err != nil {
+		t.Fatalf("decode %s: %v", b, err)
+	}
+	return v
+}
+
+// commitMerge commits HEAD's index with the parents parents at when.
+func (f *fixture) commitMerge(msg string, when time.Time, parents ...plumbing.Hash) plumbing.Hash {
+	f.t.Helper()
+	sig := &object.Signature{Name: fixtureName, Email: fixtureEmail, When: when}
+	h, err := f.wt.Commit(msg, &git.CommitOptions{Author: sig, Committer: sig, Parents: parents, AllowEmptyCommits: true})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return h
+}
