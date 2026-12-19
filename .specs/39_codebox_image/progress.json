@@ -3,7 +3,7 @@
   "spec_id": "39",
   "spec_name": "codebox_image",
   "schema_version": 3,
-  "updated_at": "2026-12-19T09:04:01Z",
+  "updated_at": "2026-12-19T10:24:30Z",
   "activation": {
     "profile": "full",
     "intent_hash": "b948216798dbcdd4fd59cc87848967d200262c30723b24ad5fc446f027aa6a5e",
@@ -209,7 +209,39 @@
     },
     {
       "id": 3,
-      "state": "pending"
+      "state": "done",
+      "forced": "2026-12-19T10:24:30Z",
+      "evidence": [
+        {
+          "covers": "REQ-2.3",
+          "no_red": "the behaviour is delivered by tasks 1 and 2 (the group-0 paths of the image, the start-up probes) and packages 37 and 38 (serve, the clone), so this task adds the test alone; its red was shown by injecting the defect it guards: the Containerfile without chgrp -R 0 and chmod -R g=u on /repo made it fail with 'codebox did not start serving; logs: codebox: /repo cannot be written: permission denied'",
+          "tests": [
+            {
+              "test": "./cmd/codebox:TestImageServesARemoteHarnessAsAnArbitraryUID"
+            }
+          ],
+          "files": [
+            {
+              "path": "cmd/codebox/image_test.go",
+              "red": "ee9bd1933011d347d05c14a6052aec3ea2b03b929ceb144ff14ad8887515d48e"
+            },
+            {
+              "path": "cmd/codebox/clone_test.go",
+              "red": "06e176ce11e2a46f17e110cd48aa39bb66c8a236acf443378a5a362c1d82f1b6"
+            }
+          ]
+        }
+      ],
+      "touched": [
+        {
+          "path": "cmd/codebox/image_test.go",
+          "sha256": "ee9bd1933011d347d05c14a6052aec3ea2b03b929ceb144ff14ad8887515d48e"
+        },
+        {
+          "path": "docs/cli.md",
+          "sha256": "02eaedea58478084a98c38d692739ab7f0c20e6569c56fd97df02c10eac28492"
+        }
+      ]
     },
     {
       "id": 4,

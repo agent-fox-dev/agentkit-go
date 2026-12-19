@@ -6,14 +6,21 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/plumbing"
+
+	"github.com/agent-fox-dev/agentkit-go/internal/testutil"
 )
 
 // imageTestsVariable turns the image tests on; make test-image sets it.
@@ -325,5 +332,164 @@ func TestImageIgnoresHomeAndGitConfig(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// worldReadable copies content into a file of mode 0o644, which a container
+// running as any UID can read.
+func worldReadable(t *testing.T, name string, content []byte) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), name)
+	if err := os.WriteFile(p, content, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(p, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestImageKeepsTheDevelopersOwnership(t *testing.T) {
+	img := testImage(t)
+	if runtime.GOOS != "linux" {
+		t.Skip("--userns=keep-id gives the developer's ownership only on a Linux host")
+	}
+	if res := podman(t, "info", "--format", "{{.Host.Security.Rootless}}"); strings.TrimSpace(res.stdout) != "true" {
+		t.Skip("podman is not rootless, so --userns=keep-id does not map the developer's UID")
+	}
+	g := newGitRepo(t, map[string]string{"a.txt": "a\n"}).remote("origin", "https://127.0.0.1:1/r.git").branch("fix/x", nil).checkout("fix/x")
+	start := time.Now().Add(-time.Second)
+	req := requestBody(t, `write_file(path="new.txt", content="n")
+git_add(paths=["new.txt"])
+print(git_commit(message="m")["sha"])`)
+	res := podmanRun(t, 5*time.Minute, req, "run", "--rm", "-i", "--userns=keep-id", "-v", g.dir+":/repo:Z",
+		"-e", "CODEBOX_AUTHOR_NAME=Dev", "-e", "CODEBOX_AUTHOR_EMAIL=dev@x", "-e", "CODEBOX_PROTECT=",
+		img, "call", "--request", "/dev/stdin")
+	if res.exit != 0 {
+		t.Fatalf("exit %d, stderr %s", res.exit, res.stderr)
+	}
+	output(t, parseCall(t, res.stdout))
+
+	uid := os.Getuid()
+	owned := func(p string) {
+		fi, err := os.Stat(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if owner, ok := fileOwner(fi); ok && owner != uid {
+			t.Errorf("%s belongs to UID %d, want %d", p, owner, uid)
+		}
+	}
+	owned(filepath.Join(g.dir, "new.txt"))
+	err := filepath.WalkDir(filepath.Join(g.dir, ".git", "objects"), func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if fi, err := d.Info(); err == nil && fi.ModTime().After(start) {
+			owned(p)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := g.reopen().CommitObject(g.ref("fix/x"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Author.Name != "Dev" || c.Author.Email != "dev@x" {
+		t.Errorf("the commit's author is %s <%s>, want Dev <dev@x>", c.Author.Name, c.Author.Email)
+	}
+}
+
+// harnessScript searches, creates and checks out fix/x, edits a.go, lists
+// the clone with ls, and commits and pushes the edit, printing what each
+// step returned that the test checks.
+const harnessScript = `def must(x):
+    if is_error(x):
+        fail(x.error + ": " + x.detail)
+    return x
+print("found", len(must(code_search(query="needle"))["files"]))
+must(git_branch(action="create", name="fix/x"))
+must(git_checkout(target="fix/x"))
+must(edit_file(path="a.go", edits=[{"old_string": "package sample", "new_string": "package sample // fixed"}]))
+print("listed", must(run_command(argv=["ls"]))["output"].replace("\n", " "))
+must(git_add(paths=["a.go"]))
+print("committed", must(git_commit(message="fix: x"))["sha"])
+must(git_push())`
+
+func TestImageServesARemoteHarnessAsAnArbitraryUID(t *testing.T) {
+	img := testImage(t)
+	r := newCloneRemoteOn(t, "gtok", nil, testutil.GitServerOptions{Listen: "0.0.0.0:0", Hosts: []string{"host.containers.internal"}})
+	token := worldReadable(t, "git-token", []byte("gtok\n"))
+	ca := worldReadable(t, "git-ca.pem", r.CAPEM)
+	cloneURL := "https://host.containers.internal:" + urlPort(t, r.URL) + "/repo.git"
+
+	res := podman(t, "run", "-d", "--user", "54321:0", "--cap-drop=ALL", "--security-opt=no-new-privileges",
+		"-p", "127.0.0.1::8080",
+		"-v", token+":/run/secrets/git-token:ro,Z", "-v", ca+":/run/secrets/git-ca.pem:ro,Z",
+		"-e", "CODEBOX_TOKEN=btok", "-e", "CODEBOX_GIT_TOKEN_FILE=/run/secrets/git-token",
+		"-e", "CODEBOX_GIT_CA_FILE=/run/secrets/git-ca.pem", "-e", "CODEBOX_AUTHOR_NAME=Op", "-e", "CODEBOX_AUTHOR_EMAIL=op@x",
+		img, "serve", "--listen", ":8080", "--clone-url", cloneURL, "--ref", "main", "--allow", "ls")
+	if res.exit != 0 {
+		t.Fatalf("podman run: exit %d, %s", res.exit, res.stderr)
+	}
+	id := strings.TrimSpace(res.stdout)
+	t.Cleanup(func() { _ = exec.Command("podman", "rm", "-f", id).Run() })
+	logs := func() string { l := podman(t, "logs", id); return l.stdout + l.stderr }
+
+	running := func() bool {
+		st := podman(t, "inspect", "-f", "{{.State.Running}}", id)
+		return strings.TrimSpace(st.stdout) == "true"
+	}
+	testutil.Within(3*time.Minute, func() bool { return strings.Contains(logs(), servingLine) || !running() })
+	if !strings.Contains(logs(), servingLine) {
+		t.Fatalf("codebox did not start serving; logs:\n%s", logs())
+	}
+	port := podman(t, "port", id, "8080")
+	addr := strings.TrimSpace(port.stdout)
+	if port.exit != 0 || addr == "" {
+		t.Fatalf("podman port: exit %d, %q %s", port.exit, port.stdout, port.stderr)
+	}
+
+	cs := connect(t, "http://"+addr+"/mcp", "btok")
+	out := runScript(t, cs, harnessScript)
+	_ = cs.Close()
+	fields := map[string]string{}
+	for _, l := range lines(out) {
+		k, v, _ := strings.Cut(l, " ")
+		fields[k] = v
+	}
+	if fields["found"] == "" || fields["found"] == "0" {
+		t.Errorf("code_search found %q files, want at least one; output:\n%s", fields["found"], out)
+	}
+	if !strings.Contains(fields["listed"], "a.go") || !strings.Contains(fields["listed"], "README") {
+		t.Errorf("ls listed %q, want the clone's files", fields["listed"])
+	}
+
+	if f := podman(t, "exec", id, "find", "/var/lib/codebox/index", "-name", "manifest.json"); strings.TrimSpace(f.stdout) == "" {
+		t.Errorf("no manifest.json under /var/lib/codebox/index: exit %d, %s", f.exit, f.stderr)
+	}
+	if u := podman(t, "exec", id, "stat", "-c", "%u", "/repo/.git"); strings.TrimSpace(u.stdout) != "54321" {
+		t.Errorf("/repo/.git belongs to %q, want 54321 (%s)", u.stdout, u.stderr)
+	}
+	podman(t, "stop", id)
+	if w := podman(t, "wait", id); strings.TrimSpace(w.stdout) != "143" {
+		t.Errorf("the container exited %q, want 143; logs:\n%s", w.stdout, logs())
+	}
+
+	remote, err := git.PlainOpen(r.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fix, err := remote.Reference(plumbing.NewBranchReferenceName("fix/x"), true)
+	if err != nil {
+		t.Fatalf("the remote has no fix/x: %v; logs:\n%s", err, logs())
+	}
+	if fix.Hash().String() != fields["committed"] {
+		t.Errorf("the remote's fix/x is %s, want the script's commit %s", fix.Hash(), fields["committed"])
+	}
+	if c, err := remote.CommitObject(fix.Hash()); err != nil || c.Author.Name != "Op" || c.Author.Email != "op@x" {
+		t.Errorf("the remote's fix/x commit is %v (%v), want one by Op <op@x>", c, err)
 	}
 }
