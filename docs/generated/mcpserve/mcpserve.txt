@@ -1,50 +1,57 @@
 package mcpserve // import "github.com/agent-fox-dev/agentkit-go/mcpserve"
 
 Package mcpserve serves one runner.Runner's tools over MCP to a harness that is
-not AgentKit's own model loop: Claude Code, Pi, or any MCP client on the same
-machine.
+not AgentKit's own model loop: Claude Code, Pi, or any MCP client.
 
-It is the one AgentKit module that serves MCP, and it serves one runner's tools
-to a harness on the same machine, over stdio (ServeStdio) or over Streamable
-HTTP on a loopback port behind a bearer token (ServeLoopback). Every call runs
-through the runner's pipeline and guard; the package adds only the protocol,
-and the configuration text a harness needs to connect (Endpoint.ClaudeConfig and
-Endpoint.PiConfig).
+It is the one AgentKit module that serves MCP. It serves one runner's tools to a
+harness on the same machine, over stdio (ServeStdio) or over Streamable HTTP on
+a loopback port behind a generated bearer token (ServeLoopback), and to a client
+elsewhere, such as one that reaches a container through its platform's ingress,
+over Streamable HTTP on a given address, with an optional token and one session
+at a time (ServeListen).
+
+Every call runs through the runner's pipeline and guard; the package adds
+only the protocol, and the configuration text a harness needs to connect
+(Endpoint.ClaudeConfig and Endpoint.PiConfig).
 
 It lives in its own module so the root module listens on no socket.
 
 TYPES
 
 type Endpoint struct {
-	// URL is the Streamable HTTP endpoint, http://127.0.0.1:<port>/mcp.
+	// URL is the Streamable HTTP endpoint, http://<the listener's address>/mcp:
+	// http://127.0.0.1:<port>/mcp for ServeLoopback.
 	URL string
 	// Token is the bearer token every request must carry, in the header
-	// "Authorization: Bearer <Token>": 48 lowercase hex characters, fresh for
-	// each endpoint.
+	// "Authorization: Bearer <Token>": for ServeLoopback 48 lowercase hex
+	// characters, fresh for each endpoint; for ServeListen the token
+	// ListenOptions gave, empty when it serves without one.
 	Token string
 
 	// Has unexported fields.
 }
-    An Endpoint is a running loopback MCP endpoint: where a harness connects,
-    and the bearer token it must present. ServeLoopback returns it; a harness is
-    told of it with ClaudeConfig or PiConfig.
+    An Endpoint is a running Streamable HTTP endpoint: where a client connects,
+    and the bearer token it must present. ServeLoopback and ServeListen return
+    it; a harness on the same machine is told of a loopback endpoint with
+    ClaudeConfig or PiConfig.
 
 func (e *Endpoint) ClaudeConfig(name string) string
-    ClaudeConfig is the JSON Claude Code's --mcp-config takes to connect to this
-    endpoint as the MCP server called name (empty means "agentkit"): a server of
-    type http, with the endpoint's URL and its bearer token in the Authorization
-    header.
+    ClaudeConfig is the JSON Claude Code's --mcp-config takes to connect to
+    this endpoint, made for the Endpoint ServeLoopback returns as the MCP
+    server called name (empty means "agentkit"): a server of type http, with the
+    endpoint's URL and its bearer token in the Authorization header.
 
     The output is built with encoding/json, so any name is escaped correctly,
     and it reflects the Endpoint's URL and Token as they are when it is called.
 
 func (e *Endpoint) Close() error
     Close stops the endpoint, as the end of the ctx it was served with does:
-    it stops accepting connections, lets requests in flight finish for up to
-    two seconds, then closes the connections that remain and cancels the calls
-    still running. It returns when that is done. It is safe to call more than
-    once and from several goroutines, and it does nothing on an Endpoint that
-    ServeLoopback did not return. It returns nil.
+    it stops accepting connections, lets requests in flight finish for up to two
+    seconds, then closes the connections that remain and cancels the calls still
+    running; a ServeListen endpoint then closes its open session. It returns
+    when that is done. It is safe to call more than once and from several
+    goroutines, and it does nothing on an Endpoint that neither ServeLoopback
+    nor ServeListen returned. It returns nil.
 
 func (e *Endpoint) PiConfig(name string) string
     PiConfig is the JSON Pi's .pi/mcp.json takes: ClaudeConfig's object with
@@ -52,6 +59,25 @@ func (e *Endpoint) PiConfig(name string) string
     model directly instead of reaching them only through its own code mode.
     Pi reads a project's .pi/mcp.json only once the project is trusted, and its
     print mode cannot ask: run it with --approve, or it starts with no server.
+
+type ListenOptions struct {
+	// Addr is the address to listen on, host:port. Empty means ":8080".
+	Addr string
+	// Token, when set, is the bearer token every request must carry in the
+	// header "Authorization: Bearer <Token>", compared in constant time; a
+	// request without it is refused with 401 before its body is read. Empty
+	// serves every request without an Authorization check.
+	Token string
+	// IdleTimeout closes a session that receives no request for that long,
+	// which frees the slot for the next one. Zero means 30 minutes.
+	IdleTimeout time.Duration
+	// OnSession, when set, is called when a session opens and when it ends,
+	// once each per session. It must not block for long: it is called on a
+	// request's path. Nil is not called.
+	OnSession func(SessionEvent)
+}
+    ListenOptions configures ServeListen. The zero value is valid: it listens on
+    :8080, without a token, and closes a session idle for 30 minutes.
 
 type Options struct {
 	// Name is the server name an MCP client reads in the initialize result.
@@ -94,17 +120,53 @@ func New(r *runner.Runner, opts Options) (*Server, error)
     package, so a program that serves tools and calls no model links no model
     provider through it.
 
+func (s *Server) ServeListen(ctx context.Context, opts ListenOptions) (*Endpoint, error)
+    ServeListen serves the tools over Streamable HTTP on opts.Addr, for a client
+    that is not on this machine (a harness that reaches a container through its
+    platform's ingress), one session at a time, and returns where it is.
+
+    The returned Endpoint's URL is http://<the listener's address>/mcp and
+    its Token is opts.Token. Endpoint.ClaudeConfig and PiConfig are made for
+    the Endpoint ServeLoopback returns: the address a ServeListen endpoint
+    listens on is seldom the one its clients dial, so its embedder writes their
+    configuration itself.
+
+    A request is refused before the SDK sees it, in this order: without the
+    token, when one is set, with 401 before its body is read; on a path other
+    than /mcp with 404; when it carries no Mcp-Session-Id header while a session
+    is open or opening, with 409 and the body "a session is already open"; with
+    a body over wire.Defaults()'s message size, 413; and with a body wire.Guard
+    refuses, 400. Each refusal is one "request refused" record on the Logger,
+    naming the peer and the reason.
+
+    One session at a time: a session opens when the SDK answers a request
+    without a session id with one, and holds the endpoint until its client
+    deletes it, it receives no request for opts.IdleTimeout, or the
+    endpoint stops. OnSession is told of both ends. The endpoint advertises
+    only the protocol versions before 2026-07-28, which has no sessions:
+    a client that opens with 2026-07-28's server/discover is refused with
+    CodeUnsupportedProtocolVersion and falls back to initialize, which opens a
+    session.
+
+    The endpoint serves until Endpoint.Close is called or ctx ends, and stops as
+    ServeLoopback's does; the sessions still open are then closed, and OnSession
+    is told before the stop returns.
+
+    A ctx that is already done returns nil and ctx.Err() and listens on nothing.
+    A listen that fails returns nil and an error that begins "mcpserve:
+    listening on <Addr>: ", wrapping the cause.
+
 func (s *Server) ServeLoopback(ctx context.Context) (*Endpoint, error)
     ServeLoopback serves the tools over Streamable HTTP on a loopback port, for
     a harness on this machine, and returns where it is and the token it needs.
 
-    It listens on 127.0.0.1 on a port the system chooses, with a token
-    generated for this call. Every request must carry "Authorization:
-    Bearer <token>", compared in constant time, or it is refused with 401
-    before its body is read; only /mcp is served; and a request body is read up
-    to wire.Defaults()'s message size (413 above it) and must pass wire.Guard
-    (400 if it does not) before the SDK's handler, with its default stateful
-    sessions, sees it.
+    It listens on 127.0.0.1 on a port the system chooses, with a token generated
+    for this call. Every request must carry "Authorization: Bearer <token>",
+    compared in constant time, or it is refused with 401 before its body is
+    read; only /mcp is served (404, and a "request refused" record, otherwise);
+    and a request body is read up to wire.Defaults()'s message size (413 above
+    it) and must pass wire.Guard (400 if it does not) before the SDK's handler,
+    with its default stateful sessions, sees it.
 
     The endpoint serves until Endpoint.Close is called or ctx ends, whichever
     comes first. It then stops accepting connections, lets requests in flight
@@ -138,4 +200,14 @@ func (s *Server) ServeStdio(ctx context.Context) error
     does not interrupt. That read is left to a goroutine of its own, which ends
     when the read does: with the client's next byte, the end of its input,
     or the process.
+
+type SessionEvent struct {
+	// ID is the session's Mcp-Session-Id, which its client sends with every
+	// request.
+	ID string
+	// Open is true when the session opened, false when it ended.
+	Open bool
+}
+    A SessionEvent reports that a session of a ServeListen endpoint opened or
+    ended.
 

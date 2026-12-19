@@ -3,7 +3,7 @@
   "spec_id": "38",
   "spec_name": "codebox_service",
   "schema_version": 3,
-  "updated_at": "",
+  "updated_at": "2026-12-19T07:41:25Z",
   "activation": {
     "profile": "full",
     "intent_hash": "b948216798dbcdd4fd59cc87848967d200262c30723b24ad5fc446f027aa6a5e",
@@ -15,7 +15,395 @@
   "tasks": [
     {
       "id": 1,
-      "state": "pending"
+      "state": "done",
+      "evidence": [
+        {
+          "covers": "REQ-1.1",
+          "changed_after_red": "After the red run, two rows of listen_test.go became raw requests that declare a body one byte over the limit and send none (a client writing an oversized body to a server that answers without reading it gets a broken pipe, not the answer), and the idle row compares the session events before B's own idle end; no assertion was weakened",
+          "tests": [
+            {
+              "test": "./mcpserve:TestServeListenServesASessionWithTheToken",
+              "failed": {
+                "at": "2026-12-19T07:37:34Z",
+                "tree": "bc42e89c979d9b881e816e7f750a00f949f9d891",
+                "commit": "0a4eae5cd01af0abba32af84f2358189a6d543de",
+                "patch": "6c4967862a5961f296985036adceef0c02a10b0db975138ddb186d94a6a64138"
+              },
+              "passed": {
+                "at": "2026-12-19T07:41:16Z",
+                "tree": "9465552ef988cfe7bb18d4c4358582b542ba3deb"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "mcpserve/listen_test.go",
+              "red": "4911c92271e23c37602d46d4a4197084eef4d0158238f736259dc920b2b7dde4",
+              "green": "3e7241620a50114de1a229e6f22167d036942d2f74d2d2baf21ba17df46e6319"
+            },
+            {
+              "path": "mcpserve/helpers_test.go",
+              "red": "4ede68c6bb741d428a99f96374c1661633cd6156847a4d5c0318a2227a376689"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-1.2",
+          "changed_after_red": "After the red run, two rows of listen_test.go became raw requests that declare a body one byte over the limit and send none (a client writing an oversized body to a server that answers without reading it gets a broken pipe, not the answer), and the idle row compares the session events before B's own idle end; no assertion was weakened",
+          "tests": [
+            {
+              "test": "./mcpserve:TestServeListenRefusesWhatLoopbackRefuses",
+              "failed": {
+                "at": "2026-12-19T07:37:34Z",
+                "tree": "bc42e89c979d9b881e816e7f750a00f949f9d891",
+                "commit": "0a4eae5cd01af0abba32af84f2358189a6d543de",
+                "patch": "6c4967862a5961f296985036adceef0c02a10b0db975138ddb186d94a6a64138"
+              },
+              "passed": {
+                "at": "2026-12-19T07:41:16Z",
+                "tree": "9465552ef988cfe7bb18d4c4358582b542ba3deb"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "mcpserve/listen_test.go",
+              "red": "4911c92271e23c37602d46d4a4197084eef4d0158238f736259dc920b2b7dde4",
+              "green": "3e7241620a50114de1a229e6f22167d036942d2f74d2d2baf21ba17df46e6319"
+            },
+            {
+              "path": "mcpserve/helpers_test.go",
+              "red": "4ede68c6bb741d428a99f96374c1661633cd6156847a4d5c0318a2227a376689"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-1.3",
+          "changed_after_red": "After the red run, two rows of listen_test.go became raw requests that declare a body one byte over the limit and send none (a client writing an oversized body to a server that answers without reading it gets a broken pipe, not the answer), and the idle row compares the session events before B's own idle end; no assertion was weakened",
+          "tests": [
+            {
+              "test": "./mcpserve:TestServeListenWithoutATokenServesAnyClient",
+              "failed": {
+                "at": "2026-12-19T07:37:34Z",
+                "tree": "bc42e89c979d9b881e816e7f750a00f949f9d891",
+                "commit": "0a4eae5cd01af0abba32af84f2358189a6d543de",
+                "patch": "6c4967862a5961f296985036adceef0c02a10b0db975138ddb186d94a6a64138"
+              },
+              "passed": {
+                "at": "2026-12-19T07:41:16Z",
+                "tree": "9465552ef988cfe7bb18d4c4358582b542ba3deb"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "mcpserve/listen_test.go",
+              "red": "4911c92271e23c37602d46d4a4197084eef4d0158238f736259dc920b2b7dde4",
+              "green": "3e7241620a50114de1a229e6f22167d036942d2f74d2d2baf21ba17df46e6319"
+            },
+            {
+              "path": "mcpserve/helpers_test.go",
+              "red": "4ede68c6bb741d428a99f96374c1661633cd6156847a4d5c0318a2227a376689"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-1.4",
+          "changed_after_red": "After the red run, two rows of listen_test.go became raw requests that declare a body one byte over the limit and send none (a client writing an oversized body to a server that answers without reading it gets a broken pipe, not the answer), and the idle row compares the session events before B's own idle end; no assertion was weakened",
+          "tests": [
+            {
+              "test": "./mcpserve:TestServeListenServesOneSessionAtATime",
+              "failed": {
+                "at": "2026-12-19T07:37:34Z",
+                "tree": "bc42e89c979d9b881e816e7f750a00f949f9d891",
+                "commit": "0a4eae5cd01af0abba32af84f2358189a6d543de",
+                "patch": "6c4967862a5961f296985036adceef0c02a10b0db975138ddb186d94a6a64138"
+              },
+              "passed": {
+                "at": "2026-12-19T07:41:16Z",
+                "tree": "9465552ef988cfe7bb18d4c4358582b542ba3deb"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "mcpserve/listen_test.go",
+              "red": "4911c92271e23c37602d46d4a4197084eef4d0158238f736259dc920b2b7dde4",
+              "green": "3e7241620a50114de1a229e6f22167d036942d2f74d2d2baf21ba17df46e6319"
+            },
+            {
+              "path": "mcpserve/helpers_test.go",
+              "red": "4ede68c6bb741d428a99f96374c1661633cd6156847a4d5c0318a2227a376689"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-1.5",
+          "changed_after_red": "After the red run, two rows of listen_test.go became raw requests that declare a body one byte over the limit and send none (a client writing an oversized body to a server that answers without reading it gets a broken pipe, not the answer), and the idle row compares the session events before B's own idle end; no assertion was weakened",
+          "tests": [
+            {
+              "test": "./mcpserve:TestServeListenFreesTheSlotWhenTheSessionEnds",
+              "failed": {
+                "at": "2026-12-19T07:37:34Z",
+                "tree": "bc42e89c979d9b881e816e7f750a00f949f9d891",
+                "commit": "0a4eae5cd01af0abba32af84f2358189a6d543de",
+                "patch": "6c4967862a5961f296985036adceef0c02a10b0db975138ddb186d94a6a64138"
+              },
+              "passed": {
+                "at": "2026-12-19T07:41:16Z",
+                "tree": "9465552ef988cfe7bb18d4c4358582b542ba3deb"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "mcpserve/listen_test.go",
+              "red": "4911c92271e23c37602d46d4a4197084eef4d0158238f736259dc920b2b7dde4",
+              "green": "3e7241620a50114de1a229e6f22167d036942d2f74d2d2baf21ba17df46e6319"
+            },
+            {
+              "path": "mcpserve/helpers_test.go",
+              "red": "4ede68c6bb741d428a99f96374c1661633cd6156847a4d5c0318a2227a376689"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-1.6",
+          "changed_after_red": "After the red run, two rows of listen_test.go became raw requests that declare a body one byte over the limit and send none (a client writing an oversized body to a server that answers without reading it gets a broken pipe, not the answer), and the idle row compares the session events before B's own idle end; no assertion was weakened",
+          "tests": [
+            {
+              "test": "./mcpserve:TestServeListenDefaults",
+              "failed": {
+                "at": "2026-12-19T07:37:34Z",
+                "tree": "bc42e89c979d9b881e816e7f750a00f949f9d891",
+                "commit": "0a4eae5cd01af0abba32af84f2358189a6d543de",
+                "patch": "6c4967862a5961f296985036adceef0c02a10b0db975138ddb186d94a6a64138"
+              },
+              "passed": {
+                "at": "2026-12-19T07:41:16Z",
+                "tree": "9465552ef988cfe7bb18d4c4358582b542ba3deb"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "mcpserve/listen_test.go",
+              "red": "4911c92271e23c37602d46d4a4197084eef4d0158238f736259dc920b2b7dde4",
+              "green": "3e7241620a50114de1a229e6f22167d036942d2f74d2d2baf21ba17df46e6319"
+            },
+            {
+              "path": "mcpserve/helpers_test.go",
+              "red": "4ede68c6bb741d428a99f96374c1661633cd6156847a4d5c0318a2227a376689"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-1.7",
+          "changed_after_red": "After the red run, two rows of listen_test.go became raw requests that declare a body one byte over the limit and send none (a client writing an oversized body to a server that answers without reading it gets a broken pipe, not the answer), and the idle row compares the session events before B's own idle end; no assertion was weakened",
+          "tests": [
+            {
+              "test": "./mcpserve:TestServeListenFailsWhenItCannotListen",
+              "failed": {
+                "at": "2026-12-19T07:37:34Z",
+                "tree": "bc42e89c979d9b881e816e7f750a00f949f9d891",
+                "commit": "0a4eae5cd01af0abba32af84f2358189a6d543de",
+                "patch": "6c4967862a5961f296985036adceef0c02a10b0db975138ddb186d94a6a64138"
+              },
+              "passed": {
+                "at": "2026-12-19T07:41:16Z",
+                "tree": "9465552ef988cfe7bb18d4c4358582b542ba3deb"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "mcpserve/listen_test.go",
+              "red": "4911c92271e23c37602d46d4a4197084eef4d0158238f736259dc920b2b7dde4",
+              "green": "3e7241620a50114de1a229e6f22167d036942d2f74d2d2baf21ba17df46e6319"
+            },
+            {
+              "path": "mcpserve/helpers_test.go",
+              "red": "4ede68c6bb741d428a99f96374c1661633cd6156847a4d5c0318a2227a376689"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-1.8",
+          "changed_after_red": "After the red run, two rows of listen_test.go became raw requests that declare a body one byte over the limit and send none (a client writing an oversized body to a server that answers without reading it gets a broken pipe, not the answer), and the idle row compares the session events before B's own idle end; no assertion was weakened",
+          "tests": [
+            {
+              "test": "./mcpserve:TestServeListenStopsLikeLoopback",
+              "failed": {
+                "at": "2026-12-19T07:37:34Z",
+                "tree": "bc42e89c979d9b881e816e7f750a00f949f9d891",
+                "commit": "0a4eae5cd01af0abba32af84f2358189a6d543de",
+                "patch": "6c4967862a5961f296985036adceef0c02a10b0db975138ddb186d94a6a64138"
+              },
+              "passed": {
+                "at": "2026-12-19T07:41:16Z",
+                "tree": "9465552ef988cfe7bb18d4c4358582b542ba3deb"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "mcpserve/listen_test.go",
+              "red": "4911c92271e23c37602d46d4a4197084eef4d0158238f736259dc920b2b7dde4",
+              "green": "3e7241620a50114de1a229e6f22167d036942d2f74d2d2baf21ba17df46e6319"
+            },
+            {
+              "path": "mcpserve/helpers_test.go",
+              "red": "4ede68c6bb741d428a99f96374c1661633cd6156847a4d5c0318a2227a376689"
+            }
+          ]
+        }
+      ],
+      "touched": [
+        {
+          "path": "docs/api.md",
+          "sha256": "86f064693b7410619898f9aa799c89650ebc33bb89c5882f8d4390aa865b7d6d"
+        },
+        {
+          "path": "docs/architecture.md",
+          "sha256": "b4f22115b56df15e39fb54a4c134b0a4868c155e3bdb6127e63022162fcd7c86"
+        },
+        {
+          "path": "docs/configuration.md",
+          "sha256": "4305b4e07f5c69f3256051adedbb233ce9f6750d3300621c128ce314f6d241a3"
+        },
+        {
+          "path": "docs/generated/agentkit-go.txt",
+          "sha256": "963f89b37c82a352d452bfa2847ed47c68619b3929a332799f97d1073a65e0c3"
+        },
+        {
+          "path": "docs/generated/catalog.txt",
+          "sha256": "2b2c49baa297613e6fd19407696f841bbed7903845b19d96a6f5cd3c74c4a7e7"
+        },
+        {
+          "path": "docs/generated/cmd/codebox/codebox.txt",
+          "sha256": "346ec55617dad36c6a3b5d3a4ae3d93502d8b17a7c9b0076915e5ee67546d3fc"
+        },
+        {
+          "path": "docs/generated/codemode.txt",
+          "sha256": "d811cc701da26a7717225b584db6c9c68b7a2b82fb678b29b9222d5cff887d01"
+        },
+        {
+          "path": "docs/generated/codesearch/codesearch.txt",
+          "sha256": "6c5646cbd42e5282b34ad41db8b03cac5dedd489c5eac6db1fcd7a6dc0c10ff6"
+        },
+        {
+          "path": "docs/generated/core.txt",
+          "sha256": "55635ab777adcb70a4b924dc99f9bea2440af0383a5d716a4892672a3e7010c9"
+        },
+        {
+          "path": "docs/generated/gittools/gittools.txt",
+          "sha256": "de1f291763644bdf34d71eb7202f8910318761afa63eaa559f3ca7a6c6ac1ff1"
+        },
+        {
+          "path": "docs/generated/guard.txt",
+          "sha256": "abf625daed2a93ddf87ecaaccd34e393d161bcd99332e56de0f8de5bbebdfdf3"
+        },
+        {
+          "path": "docs/generated/mcp.txt",
+          "sha256": "f3582cc45ccdb5d756afc0688d2a284692062129a6130ff76a1ddab9c2413b0b"
+        },
+        {
+          "path": "docs/generated/mcpserve/mcpserve.txt",
+          "sha256": "3662bb810ad70eb7bfc2c3ba2466e727e4f3b1b54eb90c410859b94c17ba420c"
+        },
+        {
+          "path": "docs/generated/outline.txt",
+          "sha256": "8eb35fbd0fcd19b10bfa2b41e5afc610947ad12e0bf837fc7994c000b3dcc406"
+        },
+        {
+          "path": "docs/generated/output.txt",
+          "sha256": "8ae29262003cd427afc73b5f0b6058ddda00dde59611f9e92bebeef766b66c68"
+        },
+        {
+          "path": "docs/generated/prompt.txt",
+          "sha256": "8fe6887acc7cde19e6b99bf138114ff0b24abca0516b6917da71b1cf33e30901"
+        },
+        {
+          "path": "docs/generated/provider.txt",
+          "sha256": "7770ac28a53f1d269db54844614bc8485cdc2f46493211a511e58df543460c24"
+        },
+        {
+          "path": "docs/generated/provider/anthropic.txt",
+          "sha256": "83742f713c801446b5c256d362d442e80147ffeed7b571909ec670b37b16f696"
+        },
+        {
+          "path": "docs/generated/provider/faux.txt",
+          "sha256": "568ff42f7e0c1b9b14ede065d9c7908de48ba56e04e504d0bb26ba7ddc6fca8f"
+        },
+        {
+          "path": "docs/generated/provider/ollama.txt",
+          "sha256": "f3779f7634a60f2338d04dd3ac5303890986f13c2812982e39a1918acaeff166"
+        },
+        {
+          "path": "docs/generated/provider/openrouter.txt",
+          "sha256": "5882c288c7d605402691a2457d659e6ba8bd5b0caee2b36369596d350b1e79fe"
+        },
+        {
+          "path": "docs/generated/runner.txt",
+          "sha256": "8a392aad558ed3fe11b5f28a413c8ede315b7fb2e794fb0a31797172302f9ba6"
+        },
+        {
+          "path": "docs/generated/schema.txt",
+          "sha256": "7960bf3db5077290e1e08fb1a2229d18c2c4474f6ed1b4ee3cf67fbf49b56883"
+        },
+        {
+          "path": "docs/generated/tools.txt",
+          "sha256": "fe624ac51b51c09b1439bce11fe7c8eeb61bea9b0cd2622e443fa6cf266bdf98"
+        },
+        {
+          "path": "docs/generated/wire.txt",
+          "sha256": "c01ba5ffd9b3993a8338b5a0a86a8e5ddab52e9e3effd7e729b1e685dd28e83c"
+        },
+        {
+          "path": "docs/generated/workspace.txt",
+          "sha256": "10569a118a8561eb0f941288e52528ab77b9441baaa16a4f7225f559c9aff92c"
+        },
+        {
+          "path": "docs/guide.md",
+          "sha256": "c8087efa2b60815f8ce4766baf1d70186773a59576a2a6fde7d765b0a4dbeb09"
+        },
+        {
+          "path": "mcpserve/doc.go",
+          "sha256": "2ec54106705df15aca5602ddfcb316913145ff31cbfa1d10c9d31297ea65d5a1"
+        },
+        {
+          "path": "mcpserve/endpoint.go",
+          "sha256": "fcaaec9cf574365e3e3135a13c2491a73443b1ba34c9fa293bd81c38f2d13c45"
+        },
+        {
+          "path": "mcpserve/helpers_test.go",
+          "sha256": "4ede68c6bb741d428a99f96374c1661633cd6156847a4d5c0318a2227a376689"
+        },
+        {
+          "path": "mcpserve/listen.go",
+          "sha256": "f71736f72ef516c5ce237015d227c2af979dda403cf798cfea67c66f5e910e07"
+        },
+        {
+          "path": "mcpserve/listen_test.go",
+          "sha256": "4911c92271e23c37602d46d4a4197084eef4d0158238f736259dc920b2b7dde4"
+        },
+        {
+          "path": "mcpserve/log_test.go",
+          "sha256": "43cdcd87a0ef4af7b8f10efbcfb2ba32f7f0366336ade832e2bdf0193e91886e"
+        },
+        {
+          "path": "mcpserve/loopback.go",
+          "sha256": "73ea7edb5bfd7beb92da453f18ed26389b43606e8c6c4b389d70467384ee3a48"
+        },
+        {
+          "path": "mcpserve/loopback_test.go",
+          "sha256": "df5f3ce111c72e2f03db10dc6142ac7b27c9da6e2e49377ba4dd4aafcdf3a5ed"
+        },
+        {
+          "path": "mcpserve/server.go",
+          "sha256": "0fb210e03246d1d02107336c2eb8db9551568711ca54fe3dd6a19fd88adb00ea"
+        }
+      ]
     },
     {
       "id": 2,

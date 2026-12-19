@@ -29,6 +29,11 @@ type Server struct {
 	srv *sdk.Server
 	run toolRunner
 	log *slog.Logger
+	// impl, instructions and defs are what New was given, so that
+	// ServeListen can build an SDK server of its own over the same tools.
+	impl         sdk.Implementation
+	instructions string
+	defs         []*sdk.Tool
 }
 
 // New builds a Server over the tools of r. It reads r.Tools() once, and serves
@@ -71,12 +76,21 @@ func newServer(r toolRunner, opts Options) (*Server, error) {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	s := &Server{run: r, log: log}
-	s.srv = sdk.NewServer(&sdk.Implementation{Name: name, Version: version}, &sdk.ServerOptions{Instructions: opts.Instructions})
-	for _, d := range defs {
-		s.srv.AddTool(d, s.handler(d.Name))
-	}
+	s := &Server{run: r, log: log, impl: sdk.Implementation{Name: name, Version: version}, instructions: opts.Instructions, defs: defs}
+	s.srv = s.sdkServer(nil)
 	return s, nil
+}
+
+// sdkServer is an SDK server over the Server's tools, advertising the
+// protocol versions given, or every version the SDK supports when there are
+// none.
+func (s *Server) sdkServer(versions []string) *sdk.Server {
+	impl := s.impl
+	srv := sdk.NewServer(&impl, &sdk.ServerOptions{Instructions: s.instructions, SupportedProtocolVersions: versions})
+	for _, d := range s.defs {
+		srv.AddTool(d, s.handler(d.Name))
+	}
+	return srv
 }
 
 // inputSchema is the schema t is served with: its JSON, or {"type":"object"}

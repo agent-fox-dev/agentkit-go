@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -21,6 +22,7 @@ import (
 	"github.com/agent-fox-dev/agentkit-go/runner"
 	"github.com/agent-fox-dev/agentkit-go/schema"
 	"github.com/agent-fox-dev/agentkit-go/wire"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 const (
@@ -211,4 +213,82 @@ func refused(url string) bool {
 		_ = c.Close()
 	}
 	return err != nil
+}
+
+// countSDK wraps the SDK handler for the test and counts the requests it sees.
+func countSDK(t *testing.T) *atomic.Int32 {
+	var n atomic.Int32
+	old := newSDKHandler
+	newSDKHandler = func(srv *sdk.Server, opts *sdk.StreamableHTTPOptions) http.Handler {
+		inner := old(srv, opts)
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { n.Add(1); inner.ServeHTTP(w, r) })
+	}
+	t.Cleanup(func() { newSDKHandler = old })
+	return &n
+}
+
+// serveListen serves s with opts on an endpoint that closes with the test.
+func serveListen(t *testing.T, s *Server, opts ListenOptions) *Endpoint {
+	t.Helper()
+	ep, err := s.ServeListen(context.Background(), opts)
+	if err != nil {
+		t.Fatalf("ServeListen(%+v): %v", opts, err)
+	}
+	t.Cleanup(func() { _ = ep.Close() })
+	return ep
+}
+
+// bearer is an http.RoundTripper that adds "Authorization: Bearer <token>"
+// to every request, or nothing when token is empty.
+type bearer string
+
+func (b bearer) RoundTrip(r *http.Request) (*http.Response, error) {
+	if b != "" {
+		r = r.Clone(r.Context())
+		r.Header.Set("Authorization", "Bearer "+string(b))
+	}
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+// connectSDK connects the SDK's own client to url over Streamable HTTP,
+// presenting token, with the session options opts (nil: the client's
+// defaults, which try the newest protocol first).
+func connectSDK(url, token string, opts *sdk.ClientSessionOptions) (*sdk.ClientSession, error) {
+	c := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "1"}, nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return c.Connect(ctx, &sdk.StreamableClientTransport{Endpoint: url, HTTPClient: &http.Client{Transport: bearer(token)}, MaxRetries: -1}, opts)
+}
+
+// exchange sends a request and returns its status, its body and its
+// headers; a failed exchange is status 0.
+func exchange(method, url, auth, body string, headers ...string) (int, string, http.Header) {
+	req, _ := http.NewRequest(method, url, strings.NewReader(body))
+	headers = append(headers, "Authorization", auth, "Content-Type", "application/json", "Accept", "application/json, text/event-stream")
+	for i := 0; i+1 < len(headers); i += 2 {
+		if headers[i+1] != "" {
+			req.Header.Set(headers[i], headers[i+1])
+		}
+	}
+	res, err := httpClient.Do(req)
+	if err != nil {
+		return 0, "", nil
+	}
+	defer res.Body.Close()
+	b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<10))
+	return res.StatusCode, string(b), res.Header
+}
+
+// sessionLog records what OnSession receives.
+type sessionLog struct {
+	mu  sync.Mutex
+	evs []SessionEvent
+}
+
+func (l *sessionLog) add(e SessionEvent) { l.mu.Lock(); defer l.mu.Unlock(); l.evs = append(l.evs, e) }
+
+func (l *sessionLog) get() []SessionEvent {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Clone(l.evs)
 }
