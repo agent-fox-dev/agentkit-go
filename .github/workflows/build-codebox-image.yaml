@@ -1,20 +1,18 @@
-name: agentkit sandbox containers build
+name: codebox image build
 
 on:
-  #pull_request:
-  #  branches:
-  #    - 'main'
   push:
-    branches:
-      - 'main'
-      
+    tags:
+      - 'cmd/codebox/v*'
+
   workflow_dispatch:
 
 jobs:
-  build-sandbox-container:
+  build-codebox-image:
     uses: ./.github/workflows/inc-build.yaml
     with:
-      container_name: agentkit-sandbox
+      container_name: codebox
+      tag_prefix: cmd/codebox/
     secrets: inherit
     permissions:
       packages: write
