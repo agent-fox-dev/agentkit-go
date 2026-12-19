@@ -191,6 +191,7 @@ func TestADirectoryThatIsMissingOrAFileServesNothing(t *testing.T) {
 		{"a CA file that is not PEM", []string{"--git-ca-file", notPEM}, nil, []string{"--git-ca-file", notPEM}},
 		{"a CA file with no certificate", []string{"--git-ca-file", keyOnly}, nil, []string{"--git-ca-file", keyOnly}},
 		{"--read-only=maybe", []string{"--read-only=maybe"}, nil, []string{"--read-only"}},
+		{"a --protect pattern that does not parse", []string{"--protect", "main,["}, nil, []string{"--protect", `"["`}},
 		{"an index dir inside --dir", []string{"--index-dir", inside}, nil, []string{"--index-dir", inside}},
 	}
 	for i, c := range cases {
@@ -240,17 +241,7 @@ func TestWithoutCodeSearchOnThePlatformTheOtherToolsAreServed(t *testing.T) {
 
 	dir := sampleTree(t)
 	res := inProcess("tools", "--dir", dir)
-	if res.exit != 0 {
-		t.Fatalf("exit %d, stderr %s", res.exit, res.stderr)
-	}
-	got := parseListing(t, res.stdout)
-	if !slices.Equal(got.names(), []string{"code_mode"}) {
-		t.Fatalf("names = %v, want [code_mode]", got.names())
-	}
-	var desc string
-	if err := json.Unmarshal(got.get("code_mode")["description"], &desc); err != nil {
-		t.Fatal(err)
-	}
+	desc := servedDescription(t, res)
 	declaresExactly(t, desc, allTools(t, dir), append(slices.Clone(builtinNames), gitNames...))
 	if l := lines(res.stderr); len(l) != 1 || !strings.Contains(l[0], "code_search") {
 		t.Fatalf("stderr = %q, want one line naming code_search", res.stderr)
@@ -325,18 +316,7 @@ func searchNames(all []core.Tool) []string {
 func TestToolsAndReadOnlyChooseWhatIsServed(t *testing.T) {
 	dir := sampleTree(t)
 	all := allTools(t, dir)
-	res := run(t, "tools", "--dir", dir, "--read-only", "--allow", "echo")
-	if res.exit != 0 {
-		t.Fatalf("exit %d, stderr %s", res.exit, res.stderr)
-	}
-	l := parseListing(t, res.stdout)
-	if !slices.Equal(l.names(), []string{"code_mode"}) {
-		t.Fatalf("names = %v, want [code_mode]", l.names())
-	}
-	var desc string
-	if err := json.Unmarshal(l.get("code_mode")["description"], &desc); err != nil {
-		t.Fatal(err)
-	}
+	desc := servedDescription(t, run(t, "tools", "--dir", dir, "--read-only", "--allow", "echo"))
 	want := []string{"read_file", "list_files", "find_files", "search_files", "file_outline", "find_symbol", "find_references"}
 	want = append(append(want, searchNames(all)...), "git_status", "git_diff", "git_log", "git_show", "git_blame")
 	declaresExactly(t, desc, all, want)
@@ -362,18 +342,7 @@ func TestCodeModeIsBoundToExactlyTheServedTools(t *testing.T) {
 		{[]string{"--tools", "run_command", "--allow", "echo"}, []string{"run_command"}},
 	} {
 		t.Run(strings.Join(c.flags, " "), func(t *testing.T) {
-			res := run(t, append([]string{"tools", "--dir", dir}, c.flags...)...)
-			if res.exit != 0 {
-				t.Fatalf("exit %d, stderr %s", res.exit, res.stderr)
-			}
-			l := parseListing(t, res.stdout)
-			if !slices.Equal(l.names(), []string{"code_mode"}) {
-				t.Fatalf("names = %v, want [code_mode]", l.names())
-			}
-			var desc string
-			if err := json.Unmarshal(l.get("code_mode")["description"], &desc); err != nil {
-				t.Fatal(err)
-			}
+			desc := servedDescription(t, run(t, append([]string{"tools", "--dir", dir}, c.flags...)...))
 			declaresExactly(t, desc, all, c.want)
 		})
 	}
@@ -456,30 +425,69 @@ read_file(path="b.go")`
 	}
 }
 
+// refusedOnce fails the test unless codebox, run with args and env, exits 2
+// with one line on stderr naming what.
+func refusedOnce(t *testing.T, env []string, what string, args ...string) {
+	t.Helper()
+	res := runIn(t, "", testEnv(env...), args...)
+	if l := lines(res.stderr); res.exit != 2 || len(l) != 1 || !strings.Contains(l[0], what) {
+		t.Fatalf("exit %d, stderr %q; want 2 and one line naming %s", res.exit, res.stderr, what)
+	}
+}
+
+// commitsOnMain reports whether a script commits on main of a fixture whose
+// origin's HEAD is main, with env and args.
+func commitsOnMain(t *testing.T, env []string, args ...string) bool {
+	t.Helper()
+	return len(strings.TrimSpace(output(t, scriptIn(t, testEnv(env...), sampleTree(t), commitScript, args...)))) == 40
+}
+
 func TestTheEnvironmentSetsEveryFlag(t *testing.T) {
 	dir := sampleTree(t)
-	all := allTools(t, dir)
-	desc := func(t *testing.T, env []string, args ...string) string {
-		return codeModeDescription(t, testEnv(env...), append([]string{"--dir", dir}, args...)...)
-	}
-	declared := func(d, name string) bool { return strings.Contains(d, "def "+name+"(") }
-	refused := func(t *testing.T, env []string, variable string, args ...string) {
-		t.Helper()
-		res := runIn(t, "", testEnv(env...), args...)
-		if l := lines(res.stderr); res.exit != 2 || len(l) != 1 || !strings.Contains(l[0], variable) {
-			t.Fatalf("exit %d, stderr %q; want 2 and one line naming %s", res.exit, res.stderr, variable)
-		}
-	}
 	notPEM := filepath.Join(t.TempDir(), "ca.pem")
 	if err := os.WriteFile(notPEM, []byte("not pem"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	commitOnMain := func(t *testing.T, env []string, args ...string) string {
-		t.Helper()
-		got := scriptIn(t, testEnv(env...), sampleTree(t), commitScript, args...)
-		return strings.TrimSpace(output(t, got))
+	// What code_mode's description declares, the variable alone and with the
+	// command line winning over it.
+	for _, c := range []struct {
+		name string
+		env  []string
+		args []string
+		want string // the description holds it, or, after "!", does not
+	}{
+		{"CODEBOX_READ_ONLY", []string{"CODEBOX_READ_ONLY=true"}, nil, "!def write_file("},
+		{"CODEBOX_ALLOW", []string{"CODEBOX_ALLOW=echo"}, nil, "def run_command("},
+		{"CODEBOX_SCRIPT_MAX_CALLS", []string{"CODEBOX_SCRIPT_MAX_CALLS=2"}, nil, "2 tool calls"},
+		{"--read-only=false over CODEBOX_READ_ONLY", []string{"CODEBOX_READ_ONLY=true"}, []string{"--read-only=false"}, "def write_file("},
+		{"--script-max-calls over CODEBOX_SCRIPT_MAX_CALLS", []string{"CODEBOX_SCRIPT_MAX_CALLS=2"}, []string{"--script-max-calls", "3"}, "3 tool calls"},
+		{`--allow "" over CODEBOX_ALLOW`, []string{"CODEBOX_ALLOW=echo"}, []string{"--allow", ""}, "!def run_command("},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d := codeModeDescription(t, testEnv(c.env...), append([]string{"--dir", dir}, c.args...)...)
+			if want, not := strings.CutPrefix(c.want, "!"); strings.Contains(d, want) == not {
+				t.Fatalf("the description holds %q: %v", want, !not)
+			}
+		})
 	}
-
+	t.Run("CODEBOX_TOOLS binds read_file alone", func(t *testing.T) {
+		declaresExactly(t, codeModeDescription(t, testEnv("CODEBOX_TOOLS=read_file"), "--dir", dir), allTools(t, dir), []string{"read_file"})
+	})
+	// The refusals name the variable.
+	for _, c := range []struct{ variable, value, mode string }{
+		{"CODEBOX_GIT_TOKEN_FILE", filepath.Join(dir, "missing"), "tools"},
+		{"CODEBOX_GIT_CA_FILE", notPEM, "tools"},
+		{"CODEBOX_SCRIPT_TIMEOUT", "0s", "tools"},
+		{"CODEBOX_TIMEOUT", "soon", "call"},
+	} {
+		t.Run(c.variable, func(t *testing.T) {
+			args := []string{c.mode, "--dir", dir}
+			if c.mode == "call" {
+				args = append(args, "--request", scriptRequest(t, `print(1)`))
+			}
+			refusedOnce(t, []string{c.variable + "=" + c.value}, c.variable, args...)
+		})
+	}
 	t.Run("CODEBOX_DIR", func(t *testing.T) {
 		g := newGitRepo(t, sampleFiles()).branch("from-env", nil).checkout("from-env")
 		res := runIn(t, "", testEnv("CODEBOX_DIR="+g.dir), "call", "--request", scriptRequest(t, `print(git_status()["branch"])`))
@@ -487,42 +495,14 @@ func TestTheEnvironmentSetsEveryFlag(t *testing.T) {
 			t.Fatalf("exit %d, stdout %s, stderr %s", res.exit, res.stdout, res.stderr)
 		}
 	})
-	t.Run("CODEBOX_TOOLS", func(t *testing.T) {
-		declaresExactly(t, desc(t, []string{"CODEBOX_TOOLS=read_file"}), all, []string{"read_file"})
-	})
-	t.Run("CODEBOX_READ_ONLY", func(t *testing.T) {
-		if declared(desc(t, []string{"CODEBOX_READ_ONLY=true"}), "write_file") {
-			t.Fatal("write_file is declared")
-		}
-	})
-	t.Run("CODEBOX_ALLOW", func(t *testing.T) {
-		if !declared(desc(t, []string{"CODEBOX_ALLOW=echo"}), "run_command") {
-			t.Fatal("run_command is not declared")
-		}
-	})
 	t.Run("CODEBOX_PROTECT", func(t *testing.T) {
-		if sha := commitOnMain(t, []string{"CODEBOX_PROTECT="}); len(sha) != 40 {
-			t.Fatalf("commit on main: %q, want a SHA", sha)
+		if !commitsOnMain(t, []string{"CODEBOX_PROTECT="}) || !commitsOnMain(t, []string{"CODEBOX_PROTECT=main"}, "--protect", "") {
+			t.Fatal("a commit on main failed with nothing protected")
 		}
 	})
 	t.Run("CODEBOX_REMOTES", func(t *testing.T) {
-		out := output(t, scriptIn(t, testEnv("CODEBOX_REMOTES="), dir, remoteScript("origin")))
-		if !strings.HasPrefix(out, "unknown_remote") {
+		if out := output(t, scriptIn(t, testEnv("CODEBOX_REMOTES="), dir, remoteScript("origin"))); !strings.HasPrefix(out, "unknown_remote") {
 			t.Fatalf("fetch origin: %q, want unknown_remote", out)
-		}
-	})
-	t.Run("CODEBOX_GIT_TOKEN_FILE", func(t *testing.T) {
-		refused(t, []string{"CODEBOX_GIT_TOKEN_FILE=" + filepath.Join(dir, "missing")}, "CODEBOX_GIT_TOKEN_FILE", "tools", "--dir", dir)
-	})
-	t.Run("CODEBOX_GIT_CA_FILE", func(t *testing.T) {
-		refused(t, []string{"CODEBOX_GIT_CA_FILE=" + notPEM}, "CODEBOX_GIT_CA_FILE", "tools", "--dir", dir)
-	})
-	t.Run("CODEBOX_SCRIPT_TIMEOUT", func(t *testing.T) {
-		refused(t, []string{"CODEBOX_SCRIPT_TIMEOUT=0s"}, "CODEBOX_SCRIPT_TIMEOUT", "tools", "--dir", dir)
-	})
-	t.Run("CODEBOX_SCRIPT_MAX_CALLS", func(t *testing.T) {
-		if d := desc(t, []string{"CODEBOX_SCRIPT_MAX_CALLS=2"}); !strings.Contains(d, "2 tool calls") {
-			t.Fatal("the description does not say 2 tool calls")
 		}
 	})
 	t.Run("CODEBOX_REQUEST", func(t *testing.T) {
@@ -531,38 +511,11 @@ func TestTheEnvironmentSetsEveryFlag(t *testing.T) {
 			t.Fatalf("exit %d, stdout %s, stderr %s", res.exit, res.stdout, res.stderr)
 		}
 	})
-	t.Run("CODEBOX_TIMEOUT", func(t *testing.T) {
-		refused(t, []string{"CODEBOX_TIMEOUT=soon"}, "CODEBOX_TIMEOUT", "call", "--dir", dir, "--request", scriptRequest(t, `print(1)`))
-	})
-
-	t.Run("the command line wins over CODEBOX_READ_ONLY", func(t *testing.T) {
-		if !declared(desc(t, []string{"CODEBOX_READ_ONLY=true"}, "--read-only=false"), "write_file") {
-			t.Fatal("write_file is not declared")
-		}
-	})
-	t.Run("the command line wins over CODEBOX_SCRIPT_MAX_CALLS", func(t *testing.T) {
-		if d := desc(t, []string{"CODEBOX_SCRIPT_MAX_CALLS=2"}, "--script-max-calls", "3"); !strings.Contains(d, "3 tool calls") {
-			t.Fatal("the description does not say 3 tool calls")
-		}
-	})
-	t.Run("the command line wins over CODEBOX_PROTECT", func(t *testing.T) {
-		if sha := commitOnMain(t, []string{"CODEBOX_PROTECT=main"}, "--protect", ""); len(sha) != 40 {
-			t.Fatalf("commit on main: %q, want a SHA", sha)
-		}
-	})
-	t.Run("the command line wins over CODEBOX_ALLOW", func(t *testing.T) {
-		if declared(desc(t, []string{"CODEBOX_ALLOW=echo"}, "--allow", ""), "run_command") {
-			t.Fatal("run_command is declared")
-		}
-	})
-	t.Run("the command line wins over CODEBOX_INDEX_DIR", func(t *testing.T) {
+	t.Run(`--index-dir "" over CODEBOX_INDEX_DIR`, func(t *testing.T) {
 		idx := filepath.Join(t.TempDir(), "idx")
 		res := runIn(t, "", testEnv("CODEBOX_INDEX_DIR="+idx), "call", "--dir", dir, "--index-dir", "", "--request", searchRequest(t, "needle"))
-		if res.exit != 0 {
-			t.Fatalf("exit %d, stderr %s", res.exit, res.stderr)
-		}
-		if _, err := os.Stat(idx); err == nil {
-			t.Fatal("the variable's index directory was created")
+		if _, err := os.Stat(idx); res.exit != 0 || err == nil {
+			t.Fatalf("exit %d, stderr %s; the variable's index directory exists: %v", res.exit, res.stderr, err == nil)
 		}
 	})
 }

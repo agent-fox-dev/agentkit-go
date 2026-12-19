@@ -2,11 +2,13 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"github.com/agent-fox-dev/agentkit-go/core"
@@ -90,15 +92,15 @@ func (s settings) openGit(index tools.Index) (*gittools.Repo, error) {
 }
 
 // gitNotices writes, once each and in this order, what an operator would
-// otherwise have to guess: that the served directory is not a repository,
-// the author commits carry when the flags do not both name it, and, when
-// --protect is absent and no remote HEAD named the protected branch, which
-// branch is protected instead. A directory that is not a repository gets no
-// protection line. Whether the branch came from a remote HEAD is whether the
-// first allowed remote's HEAD ref is a file, which git never packs.
+// otherwise have to guess: that the served directory is not a repository the
+// git tools opened, the author commits carry when the flags do not both name
+// it, and, when --protect is absent and no remote HEAD named the protected
+// branch, which branch is protected instead. A directory that is not a
+// repository gets no protection line. Whether the branch came from a remote
+// HEAD is whether the first allowed remote's HEAD ref, a file git never
+// packs, names a branch of that remote, as gittools reads it.
 func (s settings) gitNotices(repo *gittools.Repo, stderr io.Writer) {
-	_, err := os.Lstat(filepath.Join(s.dir, ".git"))
-	isRepo := err == nil
+	isRepo := opened(repo)
 	if !isRepo {
 		fmt.Fprintf(stderr, "codebox: %s is not a git repository; the git tools answer not_a_repository\n", resolvedDir(s.dir))
 	}
@@ -116,7 +118,8 @@ func (s settings) gitNotices(repo *gittools.Repo, stderr io.Writer) {
 		return
 	}
 	if remotes := repo.Remotes(); len(remotes) > 0 {
-		if _, err := os.Stat(filepath.Join(s.dir, ".git", "refs", "remotes", remotes[0], "HEAD")); err == nil {
+		b, err := os.ReadFile(filepath.Join(s.dir, ".git", "refs", "remotes", remotes[0], "HEAD"))
+		if err == nil && strings.HasPrefix(strings.TrimSpace(string(b)), "ref: refs/remotes/"+remotes[0]+"/") {
 			return
 		}
 	}
@@ -125,6 +128,21 @@ func (s settings) gitNotices(repo *gittools.Repo, stderr io.Writer) {
 	} else {
 		fmt.Fprintln(stderr, "codebox: no remote default branch is known and HEAD is detached; no branch is protected")
 	}
+}
+
+// opened reports whether the git tools opened a repository. It asks
+// git_status with a context that is already done: the git tools answer
+// not_a_repository before they look at the context, and otherwise answer
+// aborted without reading the repository.
+func opened(repo *gittools.Repo) bool {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	for _, t := range repo.Tools() {
+		if t.Name == "git_status" {
+			return t.Execute(ctx, json.RawMessage(`{}`)).Error != "not_a_repository"
+		}
+	}
+	return false
 }
 
 // resolvedDir is dir made absolute with its symbolic links resolved, or as

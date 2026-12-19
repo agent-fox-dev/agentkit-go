@@ -30,10 +30,14 @@ run under `--script-timeout` (default `10m`) and `--script-max-calls`
 `run_command` are bound only when `--allow` names a program, and every shell
 call goes through `guard.Allow` over that list. `git` may not be on it: git
 is served by the git tools, which honour the protected branches and the
-configured remotes, and `git` through the shell would bypass both. The shell
-runs with `tools.ReducedEnv`, without any `CODEBOX_` variable. An allowed
-program can still read every file the process can, the token file and `.git`
-included; the operator is told so, and allows only what the work needs.
+configured remotes, and `git` through the shell would bypass both. An entry
+is `git` when its last path segment is, case ignored and with or without
+`.exe`, since a case-insensitive file system or Windows runs `GIT` and
+`git.exe` as git. The refusal closes the direct way only: a program that
+runs others (`sh`, `env`, `make`) can still run `git`, and an allowed
+program can read every file the process can, the token file and `.git`
+included. The operator is told both, and allows only what the work needs.
+The shell runs with `tools.ReducedEnv`, without any `CODEBOX_` variable.
 
 **`.git` is reached through the git tools alone.** The guard blocks a call
 of a file tool or `code_search` whose path has a `.git` segment, case
@@ -52,7 +56,15 @@ the empty string counts as given.
 directory that is not a repository, a commit author that falls back to
 `codebox <codebox@localhost>`, and the branch protected when no remote
 default branch is known are each one line, written after the last refusal
-could happen, so a refusal stays the only line of a run that refuses.
+could happen, so a refusal stays the only line of a run that refuses. The
+spec decides "not a repository" by whether `.git` exists and "a remote
+default branch is known" by whether the first remote's HEAD file exists;
+codebox decides both as the git tools do instead: a directory is a
+repository when the git tools opened one (asked with `git_status` under a
+context already done, which answers `not_a_repository` or `aborted` without
+reading the repository), and the remote default branch is known when that
+file names a branch of the remote. An empty or broken `.git`, or a remote
+HEAD that is detached, would otherwise get a line that is false or none.
 
 ## Consequences
 

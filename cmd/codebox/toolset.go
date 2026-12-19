@@ -47,7 +47,7 @@ type settings struct {
 
 // refuse is the one-line refusal of a flag's value.
 func (s settings) refuse(name, format string, args ...any) error {
-	return &refusal{fmt.Sprintf("codebox %s: %s: %s", s.mode, s.labels[name], fmt.Sprintf(format, args...))}
+	return refuseValue(s.mode, s.labels[name], format, args...)
 }
 
 // storeDir is the index directory --index-dir (or CODEBOX_INDEX_DIR) names,

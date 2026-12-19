@@ -8,7 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"path/filepath"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -111,7 +111,21 @@ func (c *commandLine) label(name string) string {
 
 // refuse is the one-line refusal of name's value.
 func (c *commandLine) refuse(name, format string, args ...any) error {
-	return &refusal{fmt.Sprintf("codebox %s: %s: %s", c.mode, c.label(name), fmt.Sprintf(format, args...))}
+	return refuseValue(c.mode, c.label(name), format, args...)
+}
+
+// refuseValue is the one-line refusal of the value of the flag label names,
+// in mode.
+func refuseValue(mode, label, format string, args ...any) error {
+	return &refusal{fmt.Sprintf("codebox %s: %s: %s", mode, label, fmt.Sprintf(format, args...))}
+}
+
+// isGit reports whether program names git: its last path segment, either
+// separator splitting it, is git ignoring case, with or without .exe, as a
+// case-insensitive file system or Windows would run it.
+func isGit(program string) bool {
+	base := program[strings.LastIndexAny(program, `/\`)+1:]
+	return strings.TrimSuffix(strings.ToLower(base), ".exe") == "git"
 }
 
 // list is a list flag's value: nil when absent, else its comma-separated
@@ -224,11 +238,16 @@ func (c *commandLine) values(s *settings) error {
 	s.tools = c.list("tools")
 	s.allow = c.list("allow")
 	for _, a := range s.allow {
-		if filepath.Base(a) == "git" {
+		if isGit(a) {
 			return c.refuse("allow", "git is served by the git tools")
 		}
 	}
 	s.protect = c.list("protect")
+	for _, p := range s.protect {
+		if _, err := path.Match(p, ""); err != nil {
+			return c.refuse("protect", "%q is not a branch pattern: %v", p, err)
+		}
+	}
 	s.remotes = c.list("remotes")
 	if v, ok := c.given("index-dir"); ok {
 		s.indexDir = &v

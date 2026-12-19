@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
@@ -34,6 +33,19 @@ const commitScript = `write_file(path="n.txt", content="n")
 git_add(paths=["n.txt"])
 r = git_commit(message="m")
 print(r.error if is_error(r) else r["sha"])`
+
+// saidOnce fails the test unless the lines of stderr holding marker are
+// exactly want, once, or none when want is empty.
+func saidOnce(t *testing.T, stderr, marker, want string) {
+	t.Helper()
+	said := slices.DeleteFunc(lines(stderr), func(l string) bool { return !strings.Contains(l, marker) })
+	switch {
+	case want == "" && len(said) != 0:
+		t.Fatalf("stderr says %q", said)
+	case want != "" && (len(said) != 1 || said[0] != want):
+		t.Fatalf("stderr says %q, want once %q", said, want)
+	}
+}
 
 func TestCommitsCarryTheOperatorsAuthor(t *testing.T) {
 	for _, c := range []struct {
@@ -85,18 +97,7 @@ func TestAMissingAuthorIsSaidOnce(t *testing.T) {
 			if res.exit != 0 {
 				t.Fatalf("exit %d, stderr %s", res.exit, res.stderr)
 			}
-			var said []string
-			for _, l := range lines(res.stderr) {
-				if strings.Contains(l, "commits use the author") {
-					said = append(said, l)
-				}
-			}
-			switch {
-			case c.want == "" && len(said) != 0:
-				t.Fatalf("stderr says %q", said)
-			case c.want != "" && (len(said) != 1 || said[0] != c.want):
-				t.Fatalf("stderr says %q, want once %q", said, c.want)
-			}
+			saidOnce(t, res.stderr, "commits use the author", c.want)
 		})
 	}
 }
@@ -231,38 +232,28 @@ func TestTheProtectedBranchFallbackIsSaid(t *testing.T) {
 		{`--remotes "" with origin's HEAD, dev checked out`, func(t *testing.T) string {
 			return withHEAD(t).branch("dev", nil).checkout("dev").dir
 		}, []string{"--remotes", ""}, protecting("dev")},
+		{"origin's HEAD detached, dev checked out", func(t *testing.T) string {
+			g := withHEAD(t).branch("dev", nil).checkout("dev")
+			head := filepath.Join(g.dir, ".git", "refs", "remotes", "origin", "HEAD")
+			if err := os.WriteFile(head, []byte(g.commitAll("x").String()+"\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			return g.dir
+		}, nil, protecting("dev")},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			res := run(t, append([]string{"tools", "--dir", c.repo(t)}, c.args...)...)
 			if res.exit != 0 {
 				t.Fatalf("exit %d, stderr %s", res.exit, res.stderr)
 			}
-			var said []string
-			for _, l := range lines(res.stderr) {
-				if strings.Contains(l, "no remote default branch") {
-					said = append(said, l)
-				}
-			}
-			switch {
-			case c.want == "" && len(said) != 0:
-				t.Fatalf("stderr says %q", said)
-			case c.want != "" && (len(said) != 1 || said[0] != c.want):
-				t.Fatalf("stderr says %q, want once %q", said, c.want)
-			}
+			saidOnce(t, res.stderr, "no remote default branch", c.want)
 		})
 	}
 }
 
 func TestAPlainDirectoryIsServedWithoutGit(t *testing.T) {
 	dir := plainTree(t)
-	res := run(t, "tools", "--dir", dir)
-	if res.exit != 0 {
-		t.Fatalf("exit %d, stderr %s", res.exit, res.stderr)
-	}
-	var desc string
-	if err := json.Unmarshal(parseListing(t, res.stdout).get("code_mode")["description"], &desc); err != nil {
-		t.Fatal(err)
-	}
+	desc := servedDescription(t, run(t, "tools", "--dir", dir))
 	repo, err := gittools.New(dir, gittools.Options{})
 	if err != nil {
 		t.Fatal(err)
@@ -301,6 +292,16 @@ print(git_push().error)`))
 
 	if git := run(t, "tools", "--dir", sampleTree(t)); strings.Contains(git.stderr, "not a git repository") {
 		t.Fatalf("a repository is said not to be one:\n%s", git.stderr)
+	}
+
+	// An empty .git is not a repository the git tools can open.
+	empty := plainTree(t)
+	if err := os.Mkdir(filepath.Join(empty, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	res := run(t, "tools", "--dir", empty)
+	if !strings.Contains(res.stderr, "is not a git repository") || strings.Contains(res.stderr, "no remote default branch") {
+		t.Fatalf("an empty .git: stderr %q, want the not-a-repository line and no protection line", res.stderr)
 	}
 }
 

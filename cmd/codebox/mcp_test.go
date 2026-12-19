@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/agent-fox-dev/agentkit-go/core"
+	"github.com/agent-fox-dev/agentkit-go/internal/testutil"
 	agentmcp "github.com/agent-fox-dev/agentkit-go/mcp"
 	"github.com/agent-fox-dev/agentkit-go/wire"
 	"github.com/go-git/go-git/v5/plumbing"
@@ -99,16 +101,7 @@ func TestAHarnessSearchesEditsAndSearchesAgainInOneSession(t *testing.T) {
 	g := newGitRepo(t, sampleFiles()).remote("origin", "https://127.0.0.1:1/r.git").remoteHEAD("origin").
 		branch("fix/x", nil).checkout("fix/x")
 	dir := g.dir
-	repo := g.reopen()
-	ref := func(name string) plumbing.Hash {
-		t.Helper()
-		r, err := repo.Reference(plumbing.NewBranchReferenceName(name), true)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return r.Hash()
-	}
-	oldHead, oldMain := ref("fix/x"), ref("main")
+	oldHead, oldMain := g.ref("fix/x"), g.ref("main")
 	s := startSessionIn(t, authorlessEnv("CODEBOX_AUTHOR_NAME=Session Author", "CODEBOX_AUTHOR_EMAIL=session@example.com"), "--dir", dir)
 	list, err := s.conn.ListTools(context.Background())
 	if err != nil {
@@ -163,26 +156,22 @@ print(r["sha"])`
 	if err := s.conn.Close(); err != nil {
 		t.Fatal(err)
 	}
-	done := make(chan struct{})
-	go func() {
-		_ = s.cmd.Wait()
-		close(done)
-	}()
-	select {
-	case <-done:
-	case <-time.After(20 * time.Second):
-		t.Fatal("the command did not exit after the client closed")
-	}
-	if code := s.cmd.ProcessState.ExitCode(); code != 0 {
+	if code := waitExit(t, s); code != 0 {
 		t.Fatalf("exit %d after the client closed; stderr %s", code, s.stderr)
 	}
+	wantOneCommit(t, g, oldHead, oldMain, out[1])
+}
 
-	// fix/x moved by one commit holding the edit, by the operator's author;
-	// main did not move and nothing is left uncommitted.
-	repo = g.reopen()
-	head := ref("fix/x")
-	if head.String() != out[1] {
-		t.Fatalf("fix/x is at %s, the script committed %s", head, out[1])
+// wantOneCommit fails the test unless fix/x of g moved by one commit, sha,
+// whose parent is oldHead, which holds the edit markScript makes and whose
+// author and committer are Session Author <session@example.com>; unless main
+// is still at oldMain; or unless the checkout is not clean.
+func wantOneCommit(t *testing.T, g *gitRepo, oldHead, oldMain plumbing.Hash, sha string) {
+	t.Helper()
+	repo := g.reopen()
+	head := g.ref("fix/x")
+	if head.String() != sha {
+		t.Fatalf("fix/x is at %s, the script committed %s", head, sha)
 	}
 	c, err := repo.CommitObject(head)
 	if err != nil {
@@ -203,7 +192,7 @@ print(r["sha"])`
 	if body, err := f.Contents(); err != nil || !strings.Contains(body, "fresh_marker") {
 		t.Errorf("b.go in the commit lacks the edit: %v\n%s", err, body)
 	}
-	if got := ref("main"); got != oldMain {
+	if got := g.ref("main"); got != oldMain {
 		t.Errorf("main moved from %s to %s", oldMain, got)
 	}
 	wt, err := repo.Worktree()
@@ -267,43 +256,45 @@ func TestASignalEndsTheCommandWithItsStatus(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX signals")
 	}
-	dir := sampleTree(t)
-	sleep := `run_command(argv=["sleep", "30"])`
-	req := scriptRequest(t, sleep)
+	// The script marks that it runs, then sleeps; the signal goes once the
+	// mark is there, and the command must exit within 5 seconds of it.
+	sleep := `write_file(path="started", content="x")
+run_command(argv=["sleep", "30"])`
+	started := func(t *testing.T, dir string) {
+		t.Helper()
+		if !testutil.Within(20*time.Second, func() bool {
+			_, err := os.Stat(filepath.Join(dir, "started"))
+			return err == nil
+		}) {
+			t.Fatal("the script did not start")
+		}
+	}
 	for _, c := range []struct {
 		sig  os.Signal
 		code int
 	}{{syscall.SIGINT, 130}, {syscall.SIGTERM, 143}} {
 		t.Run("mcp/"+c.sig.String(), func(t *testing.T) {
+			dir := sampleTree(t)
 			s := startSession(t, "--dir", dir, "--allow", "sleep")
 			go func() {
 				_, _ = s.conn.Call(context.Background(), "code_mode", map[string]any{"script": sleep})
 			}()
-			time.Sleep(1500 * time.Millisecond) // the call has started its sleep
+			started(t, dir)
 			if err := s.cmd.Process.Signal(c.sig); err != nil {
 				t.Fatal(err)
 			}
-			done := make(chan struct{})
-			go func() {
-				_ = s.cmd.Wait()
-				close(done)
-			}()
-			select {
-			case <-done:
-			case <-time.After(20 * time.Second):
-				t.Fatal("the session outlived the signal")
-			}
-			if code := s.cmd.ProcessState.ExitCode(); code != c.code {
+			if code := waitExitWithin(t, s, 5*time.Second); code != c.code {
 				t.Fatalf("exit %d, want %d; stderr %s", code, c.code, s.stderr)
 			}
 		})
 		t.Run("call/"+c.sig.String(), func(t *testing.T) {
-			p := start(t, testEnv(), "call", "--dir", dir, "--allow", "sleep", "--request", req)
-			time.Sleep(1500 * time.Millisecond) // the call has started its sleep
+			dir := sampleTree(t)
+			p := start(t, testEnv(), "call", "--dir", dir, "--allow", "sleep", "--request", scriptRequest(t, sleep))
+			started(t, dir)
 			if err := p.cmd.Process.Signal(c.sig); err != nil {
 				t.Fatal(err)
 			}
-			if code := p.wait(20 * time.Second); code != c.code {
+			if code := p.wait(5 * time.Second); code != c.code {
 				t.Fatalf("exit %d, want %d; stderr %s", code, c.code, p.stderr)
 			}
 			if p.stdout.Len() != 0 {

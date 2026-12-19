@@ -333,6 +333,17 @@ func (g *gitRepo) remoteHEAD(remote string) *gitRepo {
 	return g
 }
 
+// ref is the commit the branch name points to, read from a fresh open of
+// the repository.
+func (g *gitRepo) ref(name string) plumbing.Hash {
+	g.t.Helper()
+	r, err := g.reopen().Reference(plumbing.NewBranchReferenceName(name), true)
+	if err != nil {
+		g.t.Fatal(err)
+	}
+	return r.Hash()
+}
+
 // reopen is the repository opened again, which sees what codebox wrote.
 func (g *gitRepo) reopen() *git.Repository {
 	g.t.Helper()
@@ -420,6 +431,12 @@ func (s *started) wait(d time.Duration) int {
 // exit code, failing the test when it does not.
 func waitExit(t *testing.T, s *session) int {
 	t.Helper()
+	return waitExitWithin(t, s, 20*time.Second)
+}
+
+// waitExitWithin is waitExit with the bound d.
+func waitExitWithin(t *testing.T, s *session, d time.Duration) int {
+	t.Helper()
 	done := make(chan struct{})
 	go func() {
 		_ = s.cmd.Wait()
@@ -428,8 +445,8 @@ func waitExit(t *testing.T, s *session) int {
 	select {
 	case <-done:
 		return s.cmd.ProcessState.ExitCode()
-	case <-time.After(20 * time.Second):
-		t.Fatal("the command did not exit")
+	case <-time.After(d):
+		t.Fatalf("the command did not exit within %v", d)
 		return -1
 	}
 }

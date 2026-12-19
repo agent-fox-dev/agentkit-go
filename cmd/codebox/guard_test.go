@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -22,21 +23,34 @@ func needPOSIX(t *testing.T) {
 // with args.
 func codeModeDescription(t *testing.T, env []string, args ...string) string {
 	t.Helper()
-	res := runIn(t, "", env, append([]string{"tools"}, args...)...)
+	return servedDescription(t, runIn(t, "", env, append([]string{"tools"}, args...)...))
+}
+
+// servedDescription is the description of code_mode in the listing res
+// wrote. The listing must have exited 0 and hold code_mode alone.
+func servedDescription(t *testing.T, res result) string {
+	t.Helper()
 	if res.exit != 0 {
-		t.Fatalf("codebox tools %v: exit %d, stderr %s", args, res.exit, res.stderr)
+		t.Fatalf("codebox tools: exit %d, stderr %s", res.exit, res.stderr)
+	}
+	l := parseListing(t, res.stdout)
+	if !slices.Equal(l.names(), []string{"code_mode"}) {
+		t.Fatalf("names = %v, want [code_mode]", l.names())
 	}
 	var desc string
-	if err := json.Unmarshal(parseListing(t, res.stdout).get("code_mode")["description"], &desc); err != nil {
+	if err := json.Unmarshal(l.get("code_mode")["description"], &desc); err != nil {
 		t.Fatal(err)
 	}
 	return desc
 }
 
+// declares reports whether a code_mode description declares the tool name.
+func declares(desc, name string) bool { return strings.Contains(desc, "def "+name+"(") }
+
 // declaresShell reports whether a code_mode description declares execute and
 // whether it declares run_command.
 func declaresShell(desc string) (execute, runCommand bool) {
-	return strings.Contains(desc, "def execute("), strings.Contains(desc, "def run_command(")
+	return declares(desc, "execute"), declares(desc, "run_command")
 }
 
 func TestTheAllowlistRunsTheProgramsItNames(t *testing.T) {
@@ -148,6 +162,8 @@ func TestGitMayNotBeAllowed(t *testing.T) {
 		{"git", []string{"--allow", "git"}, nil, flagLine},
 		{"a path to git", []string{"--allow", "go,/usr/bin/git"}, nil, flagLine},
 		{"the variable", nil, []string{"CODEBOX_ALLOW=git"}, envLine},
+		{"git in capitals", []string{"--allow", "GIT"}, nil, flagLine},
+		{"git.exe", []string{"--allow", `C:\Git\bin\git.exe`}, nil, flagLine},
 		{"gitk", []string{"--allow", "gitk"}, nil, ""},
 		{"github-cli", []string{"--allow", "github-cli"}, nil, ""},
 	} {

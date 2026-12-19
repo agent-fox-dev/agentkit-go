@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -238,14 +237,7 @@ func TestACallPastItsTimeoutIsATimeoutResult(t *testing.T) {
 
 func TestARelayListsAndCallsInSingleProcesses(t *testing.T) {
 	dir := sampleTree(t)
-	l := run(t, "tools", "--dir", dir)
-	if l.exit != 0 {
-		t.Fatalf("tools: exit %d, stderr %s", l.exit, l.stderr)
-	}
-	names := parseListing(t, l.stdout).names()
-	if !slices.Equal(names, []string{"code_mode"}) {
-		t.Fatalf("listing = %v", names)
-	}
+	servedDescription(t, run(t, "tools", "--dir", dir))
 	if len(searchNames(allTools(t, dir))) > 0 {
 		res := run(t, "call", "--dir", dir, "--request", searchRequest(t, "needle"))
 		if res.exit != 0 {
@@ -254,13 +246,6 @@ func TestARelayListsAndCallsInSingleProcesses(t *testing.T) {
 		if got := parseCall(t, res.stdout); !got.OK || !strings.Contains(got.Text, "a.go") {
 			t.Fatalf("code_search: ok %v, text %q", got.OK, got.Text)
 		}
-	}
-	res := run(t, "call", "--dir", dir, "--request", writeRequest(t, `{"name":"nope"}`))
-	if res.exit != 0 {
-		t.Fatalf("nope: exit %d", res.exit)
-	}
-	if got := parseCall(t, res.stdout); got.OK || got.Error != "unknown_tool" {
-		t.Fatalf("nope: ok %v, error %q", got.OK, got.Error)
 	}
 }
 

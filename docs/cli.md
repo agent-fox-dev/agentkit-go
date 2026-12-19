@@ -96,10 +96,13 @@ Every call goes through codebox's guard, a call a script makes included.
   when `--allow` names at least one program, and a shell call runs only when
   `guard.Allow` over those programs lets it: a program that is not on the
   list, or a shell operator (`;`, `|`, `&&`, `$(…)` and the like), is
-  `blocked_by_policy`, and the error names it. An entry whose base name is
-  `git` exits 2: `codebox <mode>: --allow: git is served by the git tools`.
+  `blocked_by_policy`, and the error names it. An entry whose last path
+  segment is `git`, case ignored and with or without `.exe`, exits 2:
+  `codebox <mode>: --allow: git is served by the git tools`.
   **An allowed program can read every file the process can read, the token
-  file and `.git` included**: allow only what the work needs.
+  file and `.git` included, and one that runs other programs (`sh`, `bash`,
+  `env`, `make`, `xargs`) can run `git` through them, past the protected
+  branches and the configured remotes**: allow only what the work needs.
 - **The shell gets a reduced environment.** `execute` and `run_command` run
   with the process's environment as `tools.ReducedEnv` reduces it:
   credentials such as `ANTHROPIC_API_KEY` and `GITHUB_TOKEN`, and every
@@ -120,7 +123,7 @@ flags:
 | Flag | Gives the git tools |
 |---|---|
 | `--remotes` | The remotes they may fetch from, pull from and push to. Absent: `origin`, when the repository has it. Empty: none. A name the repository does not have, or a remote whose URL is not `https://`, exits 2, naming the remote and never its URL: `codebox <mode>: gittools: unknown remote "x"`, `codebox <mode>: gittools: remote does not use https://: remote "x"`. |
-| `--protect` | The branches no git tool may move, as glob patterns. Absent: the branch the first remote's HEAD names, else the branch checked out at start-up. Empty: none. |
+| `--protect` | The branches no git tool may move, as glob patterns (`path.Match`). Absent: the branch the first remote's HEAD names, else the branch checked out at start-up. Empty: none. A pattern that does not parse exits 2: `codebox <mode>: --protect: "[" is not a branch pattern: syntax error in pattern`. |
 | `--git-token-file` | The HTTPS token sent to the remotes: the file's content, trimmed. A file that cannot be read or is empty exits 2. |
 | `--git-ca-file` | PEM certificates the remotes are trusted by, besides the system's. A file that cannot be read or holds no `CERTIFICATE` block exits 2. |
 | `--author-name`, `--author-email` | The author and committer of every commit. Each one that is empty falls back to `codebox` and `codebox@localhost`. |
@@ -130,11 +133,12 @@ index, so the next search sees it. Once nothing can be refused any more,
 codebox says on stderr, once each and in this order:
 
 - `codebox: <dir> is not a git repository; the git tools answer not_a_repository`,
-  when the served directory is not a repository (the file tools are served
-  all the same);
+  when the git tools could not open a repository there, no `.git` or one
+  that is empty or broken (the file tools are served all the same);
 - `codebox: commits use the author <name> <<email>>; set --author-name and --author-email to choose it`,
   when `--author-name` or `--author-email` is empty;
-- with `--protect` absent and no `refs/remotes/<first remote>/HEAD`:
+- with `--protect` absent and no `refs/remotes/<first remote>/HEAD` naming a
+  branch of that remote:
   `codebox: no remote default branch is known; protecting the branch checked out at start-up, <branch>`,
   or, with HEAD detached,
   `codebox: no remote default branch is known and HEAD is detached; no branch is protected`.
@@ -251,5 +255,5 @@ empty list, which is not the same as an absent flag.
 |---|---|
 | 0 | `tools` listed `code_mode`; `call` wrote a result, whether the call succeeded or not; `mcp` ended because the client closed its end; `--version`. |
 | 1 | What is served could not be built (the git tools, the index, the workspace), or an `mcp` session ended with an error, such as a rejected frame. |
-| 2 | The command line, a flag's value or the request file is refused: usage, `--dir`, a value that does not parse, `--tools`, `--allow` naming `git`, `--remotes`, `--git-token-file`, `--git-ca-file`, `--index-dir`, `--request`, `--timeout`. Stderr holds one line beginning `codebox` (or the usage, for a command line it cannot read); nothing is served and nothing is written to stdout. |
+| 2 | The command line, a flag's value or the request file is refused: usage, `--dir`, a value that does not parse (a `--protect` pattern among them), `--tools`, `--allow` naming `git`, `--remotes`, `--git-token-file`, `--git-ca-file`, `--index-dir`, `--request`, `--timeout`. Stderr holds one line beginning `codebox` (or the usage, for a command line it cannot read); nothing is served and nothing is written to stdout. |
 | 130, 143 | SIGINT or SIGTERM ended `mcp` or `call`. |
