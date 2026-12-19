@@ -233,6 +233,9 @@ func (r *Repo) pull(ctx context.Context, in json.RawMessage) (map[string]any, st
 	if err != nil {
 		return nil, "", err
 	}
+	if err := r.refuseProtected(branch); err != nil {
+		return nil, "", err
+	}
 	tracking := "refs/remotes/" + name + "/" + from
 	if err := r.fetchInto(ctx, name, config.RefSpec("+refs/heads/"+from+":"+tracking)); err != nil {
 		return nil, "", err
@@ -346,6 +349,11 @@ func (r *Repo) push(ctx context.Context, in json.RawMessage) (map[string]any, st
 		return nil, "", err
 	}
 	full := ref.Name()
+	if full.IsBranch() {
+		if err := r.refuseProtected(full.Short()); err != nil {
+			return nil, "", err
+		}
+	}
 	old, err := r.remoteSHA(ctx, name, full)
 	if err != nil {
 		return nil, "", err

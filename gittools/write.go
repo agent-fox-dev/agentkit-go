@@ -246,6 +246,11 @@ func (r *Repo) commit(_ context.Context, in json.RawMessage) (map[string]any, st
 	if strings.TrimSpace(a.Message) == "" {
 		return nil, "", refuse("invalid_arguments", "message is required")
 	}
+	if branch, _, _, err := r.headState(); err != nil {
+		return nil, "", err
+	} else if err := r.refuseProtected(branch); err != nil {
+		return nil, "", err
+	}
 	wt, err := r.git.Worktree()
 	if err != nil {
 		return nil, "", err
@@ -409,6 +414,9 @@ func (r *Repo) deleteBranch(name string) (map[string]any, string, error) {
 	}
 	if !ok {
 		return nil, "", refuse("not_found", "branch %s does not exist", name)
+	}
+	if err := r.refuseProtected(name); err != nil {
+		return nil, "", err
 	}
 	if current, _, _, err := r.headState(); err != nil {
 		return nil, "", err

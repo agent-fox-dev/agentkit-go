@@ -529,3 +529,15 @@ func untrustedCA(t *testing.T) []byte {
 	}
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
 }
+
+// remoteHEAD makes refs/remotes/<remote>/HEAD a symbolic ref to the
+// remote-tracking branch branch.
+func (f *fixture) remoteHEAD(remote, branch string) {
+	f.t.Helper()
+	ref := plumbing.NewSymbolicReference(
+		plumbing.NewRemoteHEADReferenceName(remote),
+		plumbing.NewRemoteReferenceName(remote, branch))
+	if err := f.repo.Storer.SetReference(ref); err != nil {
+		f.t.Fatal(err)
+	}
+}

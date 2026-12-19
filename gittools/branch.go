@@ -172,6 +172,9 @@ func (r *Repo) merge(_ context.Context, in json.RawMessage) (map[string]any, str
 	if upToDate {
 		return data, "already up to date", nil
 	}
+	if err := r.refuseProtected(branch); err != nil {
+		return nil, "", err
+	}
 	ff, err := head.IsAncestor(target)
 	if err != nil {
 		return nil, "", err
@@ -220,6 +223,12 @@ func (r *Repo) reset(_ context.Context, in json.RawMessage) (map[string]any, str
 	branch, head, err := r.headCommit()
 	if err != nil {
 		return nil, "", err
+	}
+	// Resetting to the commit the branch is at moves no ref.
+	if target.Hash != head.Hash {
+		if err := r.refuseProtected(branch); err != nil {
+			return nil, "", err
+		}
 	}
 	wt, err := r.git.Worktree()
 	if err != nil {

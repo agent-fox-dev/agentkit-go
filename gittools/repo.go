@@ -89,6 +89,7 @@ func New(dir string, opts Options) (*Repo, error) {
 	if r.remotes, err = allowedRemotes(g, opts.Remotes); err != nil {
 		return nil, err
 	}
+	r.protected = protectedPatterns(g, opts.Protect, r.remotes)
 	return r, nil
 }
 
