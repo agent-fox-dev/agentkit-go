@@ -180,8 +180,11 @@ func (r *Repo) restore(_ context.Context, in json.RawMessage) (map[string]any, s
 		if err := r.unstage(paths); err != nil {
 			return nil, "", err
 		}
-	} else if err := r.discard(idx, paths); err != nil {
-		return nil, "", err
+	} else {
+		if err := r.discard(idx, paths); err != nil {
+			return nil, "", err
+		}
+		r.invalidate()
 	}
 	return map[string]any{"restored": paths}, strings.Join(paths, "\n"), nil
 }
@@ -261,6 +264,10 @@ func (r *Repo) commit(_ context.Context, in json.RawMessage) (map[string]any, st
 	if !staged {
 		return nil, "", refuse("nothing_to_commit", "the index has no change from HEAD")
 	}
+	oldBranch, old, _, err := r.headState()
+	if err != nil {
+		return nil, "", err
+	}
 	sig := r.identity()
 	h, err := wt.Commit(a.Message, &git.CommitOptions{Author: sig, Committer: sig})
 	if err != nil {
@@ -278,6 +285,7 @@ func (r *Repo) commit(_ context.Context, in json.RawMessage) (map[string]any, st
 	for _, p := range c.ParentHashes {
 		parents = append(parents, p.String())
 	}
+	r.report(RefChange{Tool: "git_commit", Op: "commit", Ref: headRef(oldBranch), Old: sha(old), New: h.String()})
 	where := "detached HEAD"
 	if branch != "" {
 		where = branch
@@ -385,6 +393,7 @@ func (r *Repo) createBranch(name, from string) (map[string]any, string, error) {
 	if err := r.git.Storer.SetReference(plumbing.NewHashReference(ref, c.Hash)); err != nil {
 		return nil, "", err
 	}
+	r.report(RefChange{Tool: "git_branch", Op: "branch_create", Ref: ref.String(), New: c.Hash.String()})
 	return map[string]any{"branch": name, "head": c.Hash.String()},
 		"created branch " + name + " at " + c.Hash.String()[:8], nil
 }
@@ -412,6 +421,7 @@ func (r *Repo) deleteBranch(name string) (map[string]any, string, error) {
 	if err := r.git.DeleteBranch(name); err != nil && !errors.Is(err, git.ErrBranchNotFound) {
 		return nil, "", err
 	}
+	r.report(RefChange{Tool: "git_branch", Op: "branch_delete", Ref: ref.String(), Old: h.String()})
 	return map[string]any{"branch": name, "head": h.String()},
 		"deleted branch " + name + " (was " + h.String()[:8] + ")", nil
 }
@@ -517,9 +527,12 @@ func (r *Repo) createTag(name, at, message string) (map[string]any, string, erro
 	if strings.TrimSpace(message) != "" {
 		opts = &git.CreateTagOptions{Tagger: r.identity(), Message: message}
 	}
-	if _, err := r.git.CreateTag(name, c.Hash, opts); err != nil {
+	created, err := r.git.CreateTag(name, c.Hash, opts)
+	if err != nil {
 		return nil, "", err
 	}
+	// For an annotated tag the ref holds the tag object, not the commit.
+	r.report(RefChange{Tool: "git_tag", Op: "tag_create", Ref: ref.String(), New: created.Hash().String()})
 	return map[string]any{"tag": name, "target": c.Hash.String()},
 		"created tag " + name + " at " + c.Hash.String()[:8], nil
 }
@@ -543,6 +556,7 @@ func (r *Repo) deleteTag(name string) (map[string]any, string, error) {
 	if err := r.git.DeleteTag(name); err != nil {
 		return nil, "", err
 	}
+	r.report(RefChange{Tool: "git_tag", Op: "tag_delete", Ref: ref.String(), Old: tref.Hash().String()})
 	return map[string]any{"tag": name, "target": target.String()},
 		"deleted tag " + name + " (was " + target.String()[:8] + ")", nil
 }

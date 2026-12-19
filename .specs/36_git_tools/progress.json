@@ -3,7 +3,7 @@
   "spec_id": "36",
   "spec_name": "git_tools",
   "schema_version": 3,
-  "updated_at": "2026-12-19T04:38:04Z",
+  "updated_at": "2026-12-19T04:43:38Z",
   "activation": {
     "profile": "full",
     "intent_hash": "b948216798dbcdd4fd59cc87848967d200262c30723b24ad5fc446f027aa6a5e",
@@ -827,7 +827,258 @@
     },
     {
       "id": 4,
-      "state": "pending"
+      "state": "done",
+      "evidence": [
+        {
+          "covers": "REQ-4.1",
+          "changed_after_red": "branch_test.go holds every test of the task; after the failing run TestReset_MovesTheBranch gained an untracked file and a file only C2 tracks, asserting that a hard reset keeps the untracked file and removes the other, because go-git's HardReset was found to delete untracked files",
+          "tests": [
+            {
+              "test": "./gittools:TestCheckout_SwitchesOrDetaches",
+              "failed": {
+                "at": "2026-12-19T04:40:16Z",
+                "tree": "d75ba099f6caf95faf774bcdface56ccaaa68358",
+                "commit": "c274c93722c756f452dbd6b90e19f722672a7f81",
+                "patch": "683df0a777999f7045aac3dccdd7a2e29b44cba26ffd259d8078af3cd6bed42f"
+              },
+              "passed": {
+                "at": "2026-12-19T04:43:37Z",
+                "tree": "4a9a5edde7f15ede3389ab61ab640dc55f9fc215"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/branch_test.go",
+              "red": "53f5ce5dad0d979bf082876236001b8376dc66897577924115071099bc53a689",
+              "green": "0b2fdf9508bf11ea788f882432e6cb0987e569a3fc20992932d8553ea4041849"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "3dac814893d978e293f2696d413705caf45c0c0d919a0fe420d1b2b7967edefb"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-4.2",
+          "changed_after_red": "branch_test.go holds every test of the task; after the failing run TestReset_MovesTheBranch gained an untracked file and a file only C2 tracks, asserting that a hard reset keeps the untracked file and removes the other, because go-git's HardReset was found to delete untracked files",
+          "tests": [
+            {
+              "test": "./gittools:TestCheckout_RefusesADirtyWorktree",
+              "failed": {
+                "at": "2026-12-19T04:40:16Z",
+                "tree": "d75ba099f6caf95faf774bcdface56ccaaa68358",
+                "commit": "c274c93722c756f452dbd6b90e19f722672a7f81",
+                "patch": "683df0a777999f7045aac3dccdd7a2e29b44cba26ffd259d8078af3cd6bed42f"
+              },
+              "passed": {
+                "at": "2026-12-19T04:43:37Z",
+                "tree": "4a9a5edde7f15ede3389ab61ab640dc55f9fc215"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/branch_test.go",
+              "red": "53f5ce5dad0d979bf082876236001b8376dc66897577924115071099bc53a689",
+              "green": "0b2fdf9508bf11ea788f882432e6cb0987e569a3fc20992932d8553ea4041849"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "3dac814893d978e293f2696d413705caf45c0c0d919a0fe420d1b2b7967edefb"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-4.3",
+          "changed_after_red": "branch_test.go holds every test of the task; after the failing run TestReset_MovesTheBranch gained an untracked file and a file only C2 tracks, asserting that a hard reset keeps the untracked file and removes the other, because go-git's HardReset was found to delete untracked files",
+          "tests": [
+            {
+              "test": "./gittools:TestMerge_FastForwards",
+              "failed": {
+                "at": "2026-12-19T04:40:16Z",
+                "tree": "d75ba099f6caf95faf774bcdface56ccaaa68358",
+                "commit": "c274c93722c756f452dbd6b90e19f722672a7f81",
+                "patch": "683df0a777999f7045aac3dccdd7a2e29b44cba26ffd259d8078af3cd6bed42f"
+              },
+              "passed": {
+                "at": "2026-12-19T04:43:37Z",
+                "tree": "4a9a5edde7f15ede3389ab61ab640dc55f9fc215"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/branch_test.go",
+              "red": "53f5ce5dad0d979bf082876236001b8376dc66897577924115071099bc53a689",
+              "green": "0b2fdf9508bf11ea788f882432e6cb0987e569a3fc20992932d8553ea4041849"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "3dac814893d978e293f2696d413705caf45c0c0d919a0fe420d1b2b7967edefb"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-4.4",
+          "changed_after_red": "branch_test.go holds every test of the task; after the failing run TestReset_MovesTheBranch gained an untracked file and a file only C2 tracks, asserting that a hard reset keeps the untracked file and removes the other, because go-git's HardReset was found to delete untracked files",
+          "tests": [
+            {
+              "test": "./gittools:TestMerge_RefusesDivergedHistory",
+              "failed": {
+                "at": "2026-12-19T04:40:16Z",
+                "tree": "d75ba099f6caf95faf774bcdface56ccaaa68358",
+                "commit": "c274c93722c756f452dbd6b90e19f722672a7f81",
+                "patch": "683df0a777999f7045aac3dccdd7a2e29b44cba26ffd259d8078af3cd6bed42f"
+              },
+              "passed": {
+                "at": "2026-12-19T04:43:37Z",
+                "tree": "4a9a5edde7f15ede3389ab61ab640dc55f9fc215"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/branch_test.go",
+              "red": "53f5ce5dad0d979bf082876236001b8376dc66897577924115071099bc53a689",
+              "green": "0b2fdf9508bf11ea788f882432e6cb0987e569a3fc20992932d8553ea4041849"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "3dac814893d978e293f2696d413705caf45c0c0d919a0fe420d1b2b7967edefb"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-4.5",
+          "changed_after_red": "branch_test.go holds every test of the task; after the failing run TestReset_MovesTheBranch gained an untracked file and a file only C2 tracks, asserting that a hard reset keeps the untracked file and removes the other, because go-git's HardReset was found to delete untracked files",
+          "tests": [
+            {
+              "test": "./gittools:TestReset_MovesTheBranch",
+              "failed": {
+                "at": "2026-12-19T04:40:16Z",
+                "tree": "d75ba099f6caf95faf774bcdface56ccaaa68358",
+                "commit": "c274c93722c756f452dbd6b90e19f722672a7f81",
+                "patch": "683df0a777999f7045aac3dccdd7a2e29b44cba26ffd259d8078af3cd6bed42f"
+              },
+              "passed": {
+                "at": "2026-12-19T04:43:37Z",
+                "tree": "4a9a5edde7f15ede3389ab61ab640dc55f9fc215"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/branch_test.go",
+              "red": "53f5ce5dad0d979bf082876236001b8376dc66897577924115071099bc53a689",
+              "green": "0b2fdf9508bf11ea788f882432e6cb0987e569a3fc20992932d8553ea4041849"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "3dac814893d978e293f2696d413705caf45c0c0d919a0fe420d1b2b7967edefb"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-4.6",
+          "changed_after_red": "branch_test.go holds every test of the task; after the failing run TestReset_MovesTheBranch gained an untracked file and a file only C2 tracks, asserting that a hard reset keeps the untracked file and removes the other, because go-git's HardReset was found to delete untracked files",
+          "tests": [
+            {
+              "test": "./gittools:TestWrites_InvalidateTheSearchIndex",
+              "failed": {
+                "at": "2026-12-19T04:40:16Z",
+                "tree": "d75ba099f6caf95faf774bcdface56ccaaa68358",
+                "commit": "c274c93722c756f452dbd6b90e19f722672a7f81",
+                "patch": "683df0a777999f7045aac3dccdd7a2e29b44cba26ffd259d8078af3cd6bed42f"
+              },
+              "passed": {
+                "at": "2026-12-19T04:43:37Z",
+                "tree": "4a9a5edde7f15ede3389ab61ab640dc55f9fc215"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/branch_test.go",
+              "red": "53f5ce5dad0d979bf082876236001b8376dc66897577924115071099bc53a689",
+              "green": "0b2fdf9508bf11ea788f882432e6cb0987e569a3fc20992932d8553ea4041849"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "3dac814893d978e293f2696d413705caf45c0c0d919a0fe420d1b2b7967edefb"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-4.7",
+          "changed_after_red": "branch_test.go holds every test of the task; after the failing run TestReset_MovesTheBranch gained an untracked file and a file only C2 tracks, asserting that a hard reset keeps the untracked file and removes the other, because go-git's HardReset was found to delete untracked files",
+          "tests": [
+            {
+              "test": "./gittools:TestWrites_ReportRefChanges",
+              "failed": {
+                "at": "2026-12-19T04:40:16Z",
+                "tree": "d75ba099f6caf95faf774bcdface56ccaaa68358",
+                "commit": "c274c93722c756f452dbd6b90e19f722672a7f81",
+                "patch": "683df0a777999f7045aac3dccdd7a2e29b44cba26ffd259d8078af3cd6bed42f"
+              },
+              "passed": {
+                "at": "2026-12-19T04:43:37Z",
+                "tree": "4a9a5edde7f15ede3389ab61ab640dc55f9fc215"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/branch_test.go",
+              "red": "53f5ce5dad0d979bf082876236001b8376dc66897577924115071099bc53a689",
+              "green": "0b2fdf9508bf11ea788f882432e6cb0987e569a3fc20992932d8553ea4041849"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "3dac814893d978e293f2696d413705caf45c0c0d919a0fe420d1b2b7967edefb"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-4.8",
+          "no_red": "before this task no git tool calls OnRefChange and every refused call already moves no ref, so a refused write cannot report one yet; the test guards the reporting this task adds to every write (git_commit, git_branch, git_tag, git_checkout, git_merge, git_reset)",
+          "changed_after_red": "branch_test.go holds every test of the task; after the failing run TestReset_MovesTheBranch gained an untracked file and a file only C2 tracks, asserting that a hard reset keeps the untracked file and removes the other, because go-git's HardReset was found to delete untracked files",
+          "tests": [
+            {
+              "test": "./gittools:TestRefusedWrites_ReportNothing",
+              "passed": {
+                "at": "2026-12-19T04:43:37Z",
+                "tree": "4a9a5edde7f15ede3389ab61ab640dc55f9fc215"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/branch_test.go",
+              "red": "53f5ce5dad0d979bf082876236001b8376dc66897577924115071099bc53a689",
+              "green": "0b2fdf9508bf11ea788f882432e6cb0987e569a3fc20992932d8553ea4041849"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "3dac814893d978e293f2696d413705caf45c0c0d919a0fe420d1b2b7967edefb"
+            }
+          ]
+        }
+      ],
+      "touched": [
+        {
+          "path": "gittools/branch.go",
+          "absent": true
+        },
+        {
+          "path": "gittools/branch_test.go",
+          "sha256": "53f5ce5dad0d979bf082876236001b8376dc66897577924115071099bc53a689"
+        },
+        {
+          "path": "gittools/write.go",
+          "sha256": "54f74aeb0b9b2c6dae7142d89cab1eb6f4769916115888ec8da089b61419f859"
+        }
+      ]
     },
     {
       "id": 5,

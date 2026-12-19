@@ -328,3 +328,10 @@ func (f *fixture) read(rel string) string {
 	}
 	return string(b)
 }
+
+// onDisk reports whether the working tree has the file rel.
+func (f *fixture) onDisk(rel string) bool {
+	f.t.Helper()
+	_, err := os.Lstat(filepath.Join(f.dir, filepath.FromSlash(rel)))
+	return err == nil
+}
