@@ -10,16 +10,12 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"math/big"
-	"net/http"
-	"net/http/cgi"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -358,15 +354,15 @@ func (f *fixture) onDisk(rel string) bool {
 }
 
 // A gitServer is a bare repository served over HTTPS by git http-backend,
-// with pushes enabled, counting every request it receives.
+// with pushes enabled, counting every request it receives: a
+// testutil.GitServer filled from a fixture.
 type gitServer struct {
 	t     *testing.T
 	URL   string // the repository's URL
-	CAPEM []byte // the server's certificate, for Options.CABundle
+	CAPEM []byte // the CA of the server's certificate, for Options.CABundle
 	Dir   string // the bare repository on disk
 
-	requests atomic.Int64
-	srv      *httptest.Server
+	git *testutil.Git
 }
 
 // serverOptions shape a gitServer. With Token set every request must carry
@@ -405,57 +401,14 @@ func runGit(t *testing.T, dir string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// serve starts a gitServer whose repository is a bare clone of f, and adds
-// it to f as the remote name, with remote-tracking refs for each of f's
-// branches as a fetch would leave them.
+// serve starts a gitServer whose repository holds f's branches and tags, as a
+// bare clone of f would, and adds it to f as the remote name, with
+// remote-tracking refs for each of f's branches as a fetch would leave them.
 func serve(t *testing.T, f *fixture, name string, o serverOptions) *gitServer {
 	t.Helper()
-	git := gitBinary(t)
-	root := t.TempDir()
-	dir := filepath.Join(root, "repo.git")
-	runGit(t, root, "clone", "-q", "--bare", f.dir, dir)
-	runGit(t, dir, "config", "http.receivepack", "true")
-	s := &gitServer{t: t, Dir: dir}
-	backend := &cgi.Handler{
-		Path:       git,
-		Args:       []string{"http-backend"},
-		Env:        []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1"},
-		InheritEnv: []string{"PATH", "HOME", "XDG_CONFIG_HOME", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM"},
-	}
-	stop := make(chan struct{})
-	s.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		s.requests.Add(1)
-		if o.Hang {
-			select {
-			case <-req.Context().Done():
-			case <-stop:
-			}
-			return
-		}
-		if o.DenyAll {
-			http.Error(w, "forbidden", http.StatusForbidden)
-			return
-		}
-		if o.Token != "" {
-			user, pass, ok := req.BasicAuth()
-			if ok && o.Forbidden != "" && pass == o.Forbidden {
-				http.Error(w, "forbidden", http.StatusForbidden)
-				return
-			}
-			if !ok || user != "x-access-token" || pass != o.Token {
-				w.Header().Set("WWW-Authenticate", `Basic realm="git"`)
-				http.Error(w, "unauthorized", http.StatusUnauthorized)
-				return
-			}
-		}
-		backend.ServeHTTP(w, req)
-	}))
-	t.Cleanup(func() {
-		close(stop)
-		s.srv.Close()
-	})
-	s.URL = s.srv.URL + "/repo.git"
-	s.CAPEM = pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: s.srv.Certificate().Raw})
+	g := testutil.GitServer(t, testutil.GitServerOptions{Token: o.Token, ForbiddenToken: o.Forbidden, Hang: o.Hang, DenyAll: o.DenyAll})
+	runGit(t, g.Dir, "fetch", "-q", f.dir, "+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*")
+	s := &gitServer{t: t, URL: g.URL, CAPEM: g.CAPEM, Dir: g.Dir, git: g}
 	f.addRemote(name, s.URL)
 	it, err := f.repo.Branches()
 	if err != nil {
@@ -469,7 +422,7 @@ func serve(t *testing.T, f *fixture, name string, o serverOptions) *gitServer {
 }
 
 // count is how many requests the server has received.
-func (s *gitServer) count() int64 { return s.requests.Load() }
+func (s *gitServer) count() int64 { return s.git.Requests() }
 
 // ref is the SHA the server's ref name points at, or "" when it has none.
 func (s *gitServer) ref(name string) string {
@@ -516,11 +469,10 @@ func (s *gitServer) tag(name string) {
 }
 
 // close stops the server: a later request finds no one listening.
-func (s *gitServer) close() { s.srv.Close() }
+func (s *gitServer) close() { s.git.Close() }
 
 // untrustedCA is the PEM of a fresh self-signed certificate: a CA bundle
-// that trusts no test server (every httptest TLS server shares one
-// certificate, so another server's is no use).
+// that trusts no test server.
 func untrustedCA(t *testing.T) []byte {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)

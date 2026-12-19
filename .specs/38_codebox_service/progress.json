@@ -3,7 +3,7 @@
   "spec_id": "38",
   "spec_name": "codebox_service",
   "schema_version": 3,
-  "updated_at": "2026-12-19T07:50:07Z",
+  "updated_at": "2026-12-19T07:59:59Z",
   "activation": {
     "profile": "full",
     "intent_hash": "b948216798dbcdd4fd59cc87848967d200262c30723b24ad5fc446f027aa6a5e",
@@ -591,7 +591,191 @@
     },
     {
       "id": 3,
-      "state": "pending"
+      "state": "done",
+      "evidence": [
+        {
+          "covers": "REQ-3.1",
+          "tests": [
+            {
+              "test": "./cmd/codebox:TestTheCloneHoldsTheWholeRemote",
+              "failed": {
+                "at": "2026-12-19T07:55:32Z",
+                "tree": "43c73563a6146ef09399dc80621617dd3fdb4746",
+                "commit": "9aa77084e1243ded0e2f02665680c534aea50a43",
+                "patch": "324e68232fe59239c88e20f967be1b8478f2cf261bb0420832bac4e5ae7c3562"
+              },
+              "passed": {
+                "at": "2026-12-19T07:59:45Z",
+                "tree": "6c5f038b3619d6b16fe67c5a5b1a2209585d675a"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "cmd/codebox/clone_test.go",
+              "red": "529416b9f29a5bd7cc5a2a23b4eb05c44bdddc46d2e65d6bc8b0f7ef651554d5"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-3.2",
+          "tests": [
+            {
+              "test": "./cmd/codebox:TestARestartServesTheCloneItMade",
+              "failed": {
+                "at": "2026-12-19T07:55:32Z",
+                "tree": "43c73563a6146ef09399dc80621617dd3fdb4746",
+                "commit": "9aa77084e1243ded0e2f02665680c534aea50a43",
+                "patch": "324e68232fe59239c88e20f967be1b8478f2cf261bb0420832bac4e5ae7c3562"
+              },
+              "passed": {
+                "at": "2026-12-19T07:59:45Z",
+                "tree": "6c5f038b3619d6b16fe67c5a5b1a2209585d675a"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "cmd/codebox/clone_test.go",
+              "red": "529416b9f29a5bd7cc5a2a23b4eb05c44bdddc46d2e65d6bc8b0f7ef651554d5"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-3.3",
+          "tests": [
+            {
+              "test": "./cmd/codebox:TestACloneRefusesADirectoryThatHoldsSomethingElse",
+              "failed": {
+                "at": "2026-12-19T07:55:32Z",
+                "tree": "43c73563a6146ef09399dc80621617dd3fdb4746",
+                "commit": "9aa77084e1243ded0e2f02665680c534aea50a43",
+                "patch": "324e68232fe59239c88e20f967be1b8478f2cf261bb0420832bac4e5ae7c3562"
+              },
+              "passed": {
+                "at": "2026-12-19T07:59:45Z",
+                "tree": "6c5f038b3619d6b16fe67c5a5b1a2209585d675a"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "cmd/codebox/clone_test.go",
+              "red": "529416b9f29a5bd7cc5a2a23b4eb05c44bdddc46d2e65d6bc8b0f7ef651554d5"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-3.4",
+          "tests": [
+            {
+              "test": "./cmd/codebox:TestACloneURLMustBeHTTPSWithoutCredentials",
+              "failed": {
+                "at": "2026-12-19T07:55:32Z",
+                "tree": "43c73563a6146ef09399dc80621617dd3fdb4746",
+                "commit": "9aa77084e1243ded0e2f02665680c534aea50a43",
+                "patch": "324e68232fe59239c88e20f967be1b8478f2cf261bb0420832bac4e5ae7c3562"
+              },
+              "passed": {
+                "at": "2026-12-19T07:59:45Z",
+                "tree": "6c5f038b3619d6b16fe67c5a5b1a2209585d675a"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "cmd/codebox/clone_test.go",
+              "red": "529416b9f29a5bd7cc5a2a23b4eb05c44bdddc46d2e65d6bc8b0f7ef651554d5"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-3.5",
+          "tests": [
+            {
+              "test": "./cmd/codebox:TestAFailedCloneLeavesTheDirectoryAsItWas",
+              "failed": {
+                "at": "2026-12-19T07:55:32Z",
+                "tree": "43c73563a6146ef09399dc80621617dd3fdb4746",
+                "commit": "9aa77084e1243ded0e2f02665680c534aea50a43",
+                "patch": "324e68232fe59239c88e20f967be1b8478f2cf261bb0420832bac4e5ae7c3562"
+              },
+              "passed": {
+                "at": "2026-12-19T07:59:45Z",
+                "tree": "6c5f038b3619d6b16fe67c5a5b1a2209585d675a"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "cmd/codebox/clone_test.go",
+              "red": "529416b9f29a5bd7cc5a2a23b4eb05c44bdddc46d2e65d6bc8b0f7ef651554d5"
+            }
+          ]
+        }
+      ],
+      "touched": [
+        {
+          "path": "cmd/codebox/clone.go",
+          "absent": true
+        },
+        {
+          "path": "cmd/codebox/clone_test.go",
+          "sha256": "529416b9f29a5bd7cc5a2a23b4eb05c44bdddc46d2e65d6bc8b0f7ef651554d5"
+        },
+        {
+          "path": "cmd/codebox/config.go",
+          "sha256": "77c44917ad36429c7c9e2edbe1b482da6536a94bbf9865cc99995dde50d9df7a"
+        },
+        {
+          "path": "cmd/codebox/go.mod",
+          "sha256": "63bca90026d679dc70da5b5b35718ad566ac8cda67f82f48429f06469e8b8221"
+        },
+        {
+          "path": "cmd/codebox/go.sum",
+          "sha256": "c4b90c9e747e3da4c8261a8f107a7250b8ac405fb1911caa961529b9e37ddfb1"
+        },
+        {
+          "path": "cmd/codebox/helpers_test.go",
+          "sha256": "740976b27d853e0f2d39ec10309930537191d4dd9a52d48fc51c16f8a0113cbc"
+        },
+        {
+          "path": "cmd/codebox/main.go",
+          "sha256": "78865bc7f1ff487cb1c677137f7c89323051c4ea4098780344939b25d90cad72"
+        },
+        {
+          "path": "cmd/codebox/toolset.go",
+          "sha256": "4f990971fe04d46c6f97f9a2519068146eb34cecf344f28642b841b7b0aa0f06"
+        },
+        {
+          "path": "docs/cli.md",
+          "sha256": "8483f8d5974e2a9834ac1fac99d1c07f5902280596aebe250b57d97f32b948fa"
+        },
+        {
+          "path": "docs/configuration.md",
+          "sha256": "4305b4e07f5c69f3256051adedbb233ce9f6750d3300621c128ce314f6d241a3"
+        },
+        {
+          "path": "docs/development.md",
+          "sha256": "f8f35381ba33d810a19152848f5798a9f6aa802a199cb5f6ad94216c6a76b399"
+        },
+        {
+          "path": "docs/guide.md",
+          "sha256": "c8087efa2b60815f8ce4766baf1d70186773a59576a2a6fde7d765b0a4dbeb09"
+        },
+        {
+          "path": "gittools/helpers_test.go",
+          "sha256": "60c9d4ddbce10a3947f00e3178e63fdf22ea3d9515159a249fd1acc595951789"
+        },
+        {
+          "path": "internal/testutil/gitserver.go",
+          "sha256": "c74c1cfb903388d0b780544c00cb3db42cedbdbb715302d27e5e1c92226fe8b0"
+        },
+        {
+          "path": "internal/testutil/gitserver_test.go",
+          "sha256": "7704f0a8bb613ddc20baf50b89bc86cc0024b1aaca4f0d268ceb0ed73b27e273"
+        }
+      ]
     },
     {
       "id": 4,

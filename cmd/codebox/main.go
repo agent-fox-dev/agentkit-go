@@ -59,6 +59,10 @@ flags of every command, each also read from CODEBOX_<NAME> (CODEBOX_ALLOW for
   --author-email <email>     the author's email
   --script-timeout <d>       the bound on one script's wall time (default 10m)
   --script-max-calls <n>     the bound on one script's tool calls (default 50)
+  --clone-url <url>          clone this https:// repository into --dir at start-up,
+                             unless --dir already holds a clone of it
+  --ref <branch|tag|sha>     what the clone checks out (default: the remote's
+                             default branch)
 
 flags of call:
   --request <file>       the request file: {"name": string, "input": object}

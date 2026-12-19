@@ -4,6 +4,7 @@ whose scripts call AgentKit's file tools, code_search and the git tools, and the
 shell only when --allow names the programs it may run.
 
     codebox mcp   [flags]   one MCP session on stdin and stdout
+    codebox serve [flags]   MCP sessions over Streamable HTTP, one at a time
     codebox call  [flags]   one call read from a request file
     codebox tools [flags]   the served tool definition as JSON
     codebox --version

@@ -18,7 +18,8 @@ import (
 // them; callFlags are call's own and serveFlags serve's.
 var (
 	everyFlag = []string{"dir", "tools", "read-only", "index-dir", "allow", "protect", "remotes",
-		"git-token-file", "git-ca-file", "author-name", "author-email", "script-timeout", "script-max-calls"}
+		"git-token-file", "git-ca-file", "author-name", "author-email", "script-timeout", "script-max-calls",
+		"clone-url", "ref"}
 	callFlags  = []string{"request", "timeout"}
 	serveFlags = []string{"listen", "token-file"}
 )
@@ -180,8 +181,10 @@ func (c *commandLine) settings() (settings, error) {
 }
 
 // checkDir resolves the served directory, the working directory when --dir is
-// absent or empty, and refuses one that does not exist or is not a directory.
-// workspace.Open accepts a root that does not exist, so this runs first.
+// absent or empty, and refuses one that does not exist or is not a directory;
+// with --clone-url one that does not exist is accepted, since the clone
+// creates it. workspace.Open accepts a root that does not exist, so this runs
+// first.
 func (c *commandLine) checkDir(s *settings) error {
 	s.dir, _ = c.given("dir")
 	if s.dir == "" {
@@ -191,8 +194,12 @@ func (c *commandLine) checkDir(s *settings) error {
 		}
 		s.dir = wd
 	}
+	_, cloning := c.given("clone-url")
 	fi, err := os.Stat(s.dir)
 	switch {
+	case errors.Is(err, fs.ErrNotExist) && cloning:
+		// The clone creates it, once the refusals have passed.
+		return nil
 	case errors.Is(err, fs.ErrNotExist):
 		return c.refuse("dir", "%s does not exist", s.dir)
 	case err != nil:
@@ -258,6 +265,18 @@ func (c *commandLine) values(s *settings) error {
 	}
 	s.authorName, _ = c.given("author-name")
 	s.authorEmail, _ = c.given("author-email")
+	if v, ok := c.given("clone-url"); ok {
+		if problem := cloneURLProblem(v); problem != "" {
+			return c.refuse("clone-url", "%s", problem)
+		}
+		s.cloneURL = v
+	}
+	if v, ok := c.given("ref"); ok {
+		if _, cloning := c.given("clone-url"); !cloning {
+			return c.refuse("ref", "needs --clone-url")
+		}
+		s.ref = v
+	}
 	if c.mode == "serve" {
 		s.listen = defaultListen
 		if v, ok := c.given("listen"); ok {

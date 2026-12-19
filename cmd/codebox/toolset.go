@@ -14,6 +14,7 @@ import (
 	"github.com/agent-fox-dev/agentkit-go/codemode"
 	"github.com/agent-fox-dev/agentkit-go/codesearch"
 	"github.com/agent-fox-dev/agentkit-go/core"
+	"github.com/agent-fox-dev/agentkit-go/gittools"
 	"github.com/agent-fox-dev/agentkit-go/internal/pathutil"
 	"github.com/agent-fox-dev/agentkit-go/tools"
 	"github.com/agent-fox-dev/agentkit-go/workspace"
@@ -43,6 +44,10 @@ type settings struct {
 	// request and timeout are call's.
 	request request
 	timeout time.Duration
+	// cloneURL and ref are --clone-url and --ref: the repository to clone into
+	// dir at start-up, "" for none, and what to check out, "" for the remote's
+	// default branch.
+	cloneURL, ref string
 	// listen and serveToken are serve's: the address to listen on, and the
 	// bearer token its clients must present, "" for none.
 	listen     string
@@ -192,9 +197,23 @@ func (s *served) close() {
 // code_mode without code_search and one line on stderr. What an operator
 // would otherwise have to guess about the git tools is said on stderr last,
 // when nothing can be refused any more.
+//
+// With --clone-url a --dir that already holds a clone of it is served as it
+// is. Otherwise the refusals run first, the git tools' against a fresh empty
+// directory and --remotes against origin, then the index directory's probe,
+// and only then the clone, after which the git tools open over it.
 func open(s settings, stderr io.Writer) (*served, error) {
+	cloning, err := s.cloneStart(stderr)
+	if err != nil {
+		return nil, err
+	}
 	late := &lateIndex{}
-	repo, err := s.openGit(late)
+	var repo *gittools.Repo
+	if cloning {
+		repo, err = s.preCloneGit()
+	} else {
+		repo, err = s.openGit(late)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -221,6 +240,11 @@ func open(s settings, stderr io.Writer) (*served, error) {
 	indexDir, err := s.storeDir(stderr)
 	if err != nil {
 		return nil, err
+	}
+	if cloning {
+		if repo, err = s.cloneAndOpen(late, stderr); err != nil {
+			return nil, err
+		}
 	}
 	idx, err := newIndex(ws, indexDir)
 	switch {
