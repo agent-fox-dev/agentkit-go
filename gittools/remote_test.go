@@ -10,6 +10,9 @@ import (
 	"time"
 
 	"github.com/go-git/go-git/v5/plumbing"
+
+	"github.com/agent-fox-dev/agentkit-go/core"
+	"github.com/agent-fox-dev/agentkit-go/runner"
 )
 
 // token is the credential the remote tests' servers require.
@@ -408,5 +411,55 @@ func TestRemotes_ReportAnUnreachableRemote(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestRunner_BranchCommitAndPush(t *testing.T) {
+	f := newFixture(t)
+	f.commit("c1", map[string]string{"a.txt": "1"})
+	s := serve(t, f, "origin", serverOptions{Token: token})
+	f.remoteHEAD("origin", "main")
+	serverMain := s.ref("refs/heads/main")
+	var ops []string
+	repo, err := New(f.dir, Options{Token: token, CABundle: s.CAPEM, OnRefChange: func(c RefChange) { ops = append(ops, c.Op) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// runner.New is agentkit.NewRunner without linking the providers.
+	rn, err := runner.New(runner.Toolset{Tools: repo.Tools()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func(name string, in map[string]any) core.ToolResult {
+		t.Helper()
+		b, err := json.Marshal(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rn.Call(context.Background(), name, b)
+	}
+
+	ok(t, run("git_branch", map[string]any{"action": "create", "name": "fix/x"}))
+	ok(t, run("git_checkout", map[string]any{"target": "fix/x"}))
+	f.write("a.txt", "the fix")
+	ok(t, run("git_add", map[string]any{"all": true}))
+	sha := data[commitData](t, ok(t, run("git_commit", map[string]any{"message": "fix the thing"}))).SHA
+	ok(t, run("git_push", map[string]any{"ref": "fix/x"}))
+	ok(t, run("git_checkout", map[string]any{"target": "main"}))
+	f.write("b.txt", "straight onto main")
+	ok(t, run("git_add", map[string]any{"paths": []string{"b.txt"}}))
+	refused := run("git_commit", map[string]any{"message": "onto main"})
+
+	if got := s.ref("refs/heads/fix/x"); got != sha {
+		t.Errorf("the server's fix/x = %q, want the commit %s", got, sha)
+	}
+	if got := s.ref("refs/heads/main"); got != serverMain {
+		t.Errorf("the server's main moved: %s, was %s", got, serverMain)
+	}
+	if want := []string{"branch_create", "checkout", "commit", "push", "checkout"}; !slices.Equal(ops, want) {
+		t.Errorf("ref changes = %q, want %q", ops, want)
+	}
+	if refused.OK || refused.Error != "protected_branch" {
+		t.Errorf("git_commit on main = %+v, want protected_branch", refused)
 	}
 }

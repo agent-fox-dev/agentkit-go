@@ -3,7 +3,7 @@
   "spec_id": "36",
   "spec_name": "git_tools",
   "schema_version": 3,
-  "updated_at": "2026-12-19T04:56:11Z",
+  "updated_at": "2026-12-19T04:59:09Z",
   "activation": {
     "profile": "full",
     "intent_hash": "b948216798dbcdd4fd59cc87848967d200262c30723b24ad5fc446f027aa6a5e",
@@ -1681,7 +1681,31 @@
     },
     {
       "id": 7,
-      "state": "pending"
+      "state": "done",
+      "evidence": [
+        {
+          "covers": "PATH-1",
+          "tests": [
+            {
+              "test": "./gittools:TestRunner_BranchCommitAndPush",
+              "passed": {
+                "at": "2026-12-19T04:59:07Z",
+                "tree": "151698ea8b4af278b746b4ab9065b487c7f5f871"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "gittools/remote_test.go",
+              "red": "a1bf73d52197e0137828df1619f3a0f4a95cd57a749fc13e725d99a03c28ec0d"
+            },
+            {
+              "path": "gittools/helpers_test.go",
+              "red": "5e1d53279a40bfdfb822a8c6f45de720cf6914ec5b2cda4fd68e14f16a6e3a81"
+            }
+          ]
+        }
+      ]
     }
   ]
 }
