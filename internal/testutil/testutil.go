@@ -9,11 +9,11 @@
 package testutil
 
 import (
-	"net/http"
 	"bytes"
 	"encoding/json"
 	"errors"
 	"flag"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
