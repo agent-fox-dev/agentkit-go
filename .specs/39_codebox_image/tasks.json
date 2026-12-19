@@ -1,0 +1,117 @@
+{
+  "$schema": "https://agent-fox.dev/schemas/tasks.v3.json",
+  "spec_id": "39",
+  "spec_name": "codebox_image",
+  "schema_version": 3,
+  "test_commands": {
+    "all_tests": "make check",
+    "linter": "make lint",
+    "spec_tests": "make test-image"
+  },
+  "dependencies": [
+    {
+      "spec": "37",
+      "reason": "the image runs the codebox command"
+    },
+    {
+      "spec": "38",
+      "reason": "the flow serves over HTTP, clones and audits, which package 38 adds"
+    }
+  ],
+  "tasks": [
+    {
+      "id": 1,
+      "title": "Build the codebox image and test it with Podman",
+      "criteria": [
+        "REQ-1"
+      ],
+      "steps": [
+        "Write containers/codebox/Containerfile as design decision 38 gives it, with the group-0 paths of design decision 39 made in the runtime stage before USER 1001",
+        "Add the make target test-image as design decision 43 gives it, with a help comment, and document it in docs/development.md beside make check, saying it needs Podman and the network and runs every cmd/codebox test",
+        "Write cmd/codebox/image_test.go's harness: skip unless AGENTKIT_IMAGE_TESTS=1, podman is on PATH, testing.Short() is false and the repository root's .git is a directory (saying which is missing); build the image once per test binary with sync.Once as localhost/codebox-test:<pid> from the repository root; remove it, and every image derived from it, with podman rmi -f after the tests from the TestMain cmd/codebox/helpers_test.go already has (a package holds one TestMain)",
+        "Add the image tests of the criteria this task owns"
+      ],
+      "touches": [
+        "containers/codebox/Containerfile",
+        "Makefile",
+        "docs/development.md",
+        "cmd/codebox/image_test.go",
+        "cmd/codebox/helpers_test.go"
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Run without a HOME and refuse a path codebox cannot write",
+      "criteria": [
+        "REQ-2.1",
+        "REQ-2.2"
+      ],
+      "steps": [
+        "Rename the probe file pattern of probe in cmd/codebox/toolset.go to .codebox-probe-*, and call probe on os.TempDir() always and on --dir unless --read-only is given without --clone-url, in every mode (serve included), right before the index directory's probe (design decision 40)",
+        "Move the no-token line of codebox serve in cmd/codebox/serve.go after the probes, just before serving, so a refusal stays the only line",
+        "For --clone-url with a missing --dir, create it with os.MkdirAll(dir, 0o755) just before its probe, in place of package 38's os.MkdirAll in cmd/codebox/clone.go, keeping the record of the directories created for a clone that fails",
+        "Write a failed probe as the one line \"codebox: <path> cannot be written: <error>\" and exit 1",
+        "Document in docs/cli.md the exit 1 for an unwritable temporary directory or --dir, that --read-only spares --dir unless --clone-url is given, and that the global git excludes are not read",
+        "Open the workspace with workspace.Options{Ignore: workspace.NoGlobalExcludes()} (design decision 41), and check that nothing else in codebox calls os.UserHomeDir, reads HOME, or calls ConfigScoped above LocalScope or gitignore.LoadGlobalPatterns or LoadSystemPatterns; the image test of REQ-2.1 pins it"
+      ],
+      "touches": [
+        "cmd/codebox/toolset.go",
+        "cmd/codebox/clone.go",
+        "cmd/codebox/serve.go",
+        "docs/cli.md",
+        "cmd/codebox/runtime_test.go",
+        "cmd/codebox/image_test.go"
+      ],
+      "depends_on": [
+        1
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Run the image as an arbitrary UID and as the developer",
+      "criteria": [
+        "REQ-2.3",
+        "REQ-2.4"
+      ],
+      "steps": [
+        "Add the image test of REQ-2.4 and the image test PATH-1's smoke check names, with the flags of design decision 42 and the testutil.GitServer of design decision 43",
+        "Document running the image in docs/cli.md: Claude Code's MCP configuration with podman run -i --rm --userns=keep-id -v $PWD:/repo:Z and the author variables, and an OpenShift pod under restricted-v2 with the token and git credential from Secrets"
+      ],
+      "touches": [
+        "cmd/codebox/image_test.go",
+        "docs/cli.md"
+      ],
+      "depends_on": [
+        2
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Publish the image on a codebox release tag",
+      "criteria": [
+        "REQ-3"
+      ],
+      "steps": [
+        "Write .github/scripts/image-version.sh (bash, set -euo pipefail, executable, every git call that may fail guarded) as design decision 45 gives it, and replace inc-build.yaml's version step body with bash .github/scripts/image-version.sh \"$TAG_PREFIX\" >> \"$GITHUB_OUTPUT\", the step's env setting TAG_PREFIX from the new workflow_call input tag_prefix (string, default \"\"), and the job's outputs taking version and is_release from that step",
+        "In inc-build.yaml's set-tags step tag latest as design decision 45 says, rename the two login steps that use vars.REGISTRY to login to the image registry, and remove the build job's login to RH registry step",
+        "Write .github/workflows/build-codebox-image.yaml: on push of tags cmd/codebox/v* and on workflow_dispatch, one job using ./.github/workflows/inc-build.yaml with container_name codebox and tag_prefix cmd/codebox/, secrets inherit, and the permissions build-sandbox-containers.yaml gave (packages write, contents read, id-token write, attestations write)",
+        "Delete .github/workflows/build-sandbox-containers.yaml",
+        "Run make doc first, then update docs/releasing.md (the image and how a cmd/codebox/vX.Y.Z tag publishes it as :X.Y.Z and :latest, make test-image before tagging, the repository variables and secrets of design decision 45 as a prerequisite of the first release, the line saying no images are published removed, and no paragraph on the sandbox workflow), docs/guide.md (deriving a toolchain image both ways, design decision 44) and README.md (the image)"
+      ],
+      "touches": [
+        ".github/scripts/image-version.sh",
+        ".github/workflows/inc-build.yaml",
+        ".github/workflows/build-codebox-image.yaml",
+        ".github/workflows/build-sandbox-containers.yaml",
+        "cmd/codebox/release_test.go",
+        "docs/releasing.md",
+        "docs/guide.md",
+        "README.md",
+        "docs/generated"
+      ],
+      "depends_on": [
+        3
+      ]
+    }
+  ]
+}

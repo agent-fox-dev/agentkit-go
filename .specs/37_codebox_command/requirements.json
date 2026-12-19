@@ -1,0 +1,479 @@
+{
+  "$schema": "https://agent-fox.dev/schemas/requirements.v3.json",
+  "spec_id": "37",
+  "spec_name": "codebox_command",
+  "schema_version": 3,
+  "requirements": [
+    {
+      "id": "REQ-1",
+      "title": "Run codebox's modes as agentkit-tools ran them",
+      "rationale": "codebox replaces agentkit-tools; the harnesses and relays that start it keep the request, result and exit-code shapes they already rely on.",
+      "system": "codebox",
+      "criteria": [
+        {
+          "id": "REQ-1.1",
+          "pattern": "event_driven",
+          "condition": "codebox is run with the single argument --version",
+          "action": "print the version of the module github.com/agent-fox-dev/agentkit-go/cmd/codebox and exit 0",
+          "contract": "stdout is the version buildver.Version reads for that module path, then a newline; exit 0",
+          "check": {
+            "kind": "unit",
+            "pseudocode": "in cmd/codebox/toolset_test.go, TestVersionPrintsTheModuleVersion (moved from agentkit-tools): a table of debug.BuildInfo values whose Main or Deps entry has path github.com/agent-fox-dev/agentkit-go/cmd/codebox at v1.2.3 -> versionFrom == \"v1.2.3\", and one that records only github.com/agent-fox-dev/agentkit-go/cmd/agentkit-tools at v1.2.3 -> not \"v1.2.3\"; and run(t, \"--version\") exits 0 with one line on stdout"
+          }
+        },
+        {
+          "id": "REQ-1.2",
+          "pattern": "event_driven",
+          "condition": "codebox call is run with --request naming a readable JSON object of at most 16 MiB with a non-empty string name",
+          "action": "make the one call the file holds and write its result to stdout as one JSON object, exiting 0 whether the call succeeded or not; a call that runs past --timeout writes the result {ok: false, error: \"timeout\"}",
+          "contract": "stdout is exactly one line: the JSON of core.ToolResult with the key \"text\" added, holding the text an MCP session serves for the same result; exit 0",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in cmd/codebox/call_test.go, extending TestACallWritesOneResultObjectWithTheServedText and TestACallPastItsTimeoutIsATimeoutResult (moved): a table over {request {name: code_mode, input: {script: 'print(\"hi\")'}} -> one stdout line, ok true, text contains hi; request {name: code_mode, input: {script: 'fail(\"boom\")'}} -> ok false, exit 0; a valid print request padded with spaces to exactly 16777216 bytes (16 MiB) -> ok true, exit 0; with --allow sleep and --timeout 1s, request {name: code_mode, input: {script: 'run_command(argv=[\"sleep\", \"5\"])'}} -> ok false, error \"timeout\", exit 0 within 10s (skipped on Windows)}; assert exit 0 and len(lines(stdout)) == 1 in every row"
+          }
+        },
+        {
+          "id": "REQ-1.3",
+          "pattern": "unwanted",
+          "condition": "codebox call is run with no --request, a request file that cannot be read, is larger than 16 MiB, is not a JSON object or has no non-empty string name, or a --timeout that is not a positive duration",
+          "action": "refuse with exit 2 and one line on stderr naming the cause, making no call and writing nothing to stdout",
+          "contract": "exit 2; stdout empty; stderr one line beginning \"codebox call: \"",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in cmd/codebox/call_test.go, TestABadRequestOrTimeoutMakesNoCall (moved): a table over {no --request; --request missing.json; a 16 MiB + 1 byte file; \"[1]\"; '{\"input\": {}}'; '{\"name\": \"\"}'; '{\"name\": 7}'; a request file with mode 0o000 (skipped on Windows and as root); --timeout 0s; --timeout -1s; --timeout soon}, each with a request whose script would write marker.txt through write_file where the request is otherwise valid; assert exit 2, stdout == \"\", stderr has one line beginning \"codebox call: \", and marker.txt does not exist"
+          }
+        },
+        {
+          "id": "REQ-1.4",
+          "pattern": "event_driven",
+          "condition": "codebox mcp or codebox call receives SIGINT or SIGTERM",
+          "action": "end the session or the call and exit 130 for SIGINT or 143 for SIGTERM, within 5 seconds of the signal",
+          "contract": "the process exits with status 130 or 143",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in cmd/codebox/mcp_test.go, TestASignalEndsTheCommandWithItsStatus (moved; skipped on Windows): a table over {mcp, SIGINT -> 130; mcp, SIGTERM -> 143; call running run_command(argv=[\"sleep\", \"30\"]) with --allow sleep, SIGINT -> 130; call, SIGTERM -> 143}; start the command, wait until it serves (an initialize answered, or the call started), send the signal; assert the exit status within 5s"
+          }
+        },
+        {
+          "id": "REQ-1.5",
+          "pattern": "ubiquitous",
+          "action": "take each flag's value from the environment variable CODEBOX_ followed by the flag's name upper-cased with - as _, when that variable is set, even to the empty string, and the flag is not on the command line; the command line wins",
+          "contract": "the served surface, the stored index and the refusals are what the same flag given on the command line gives",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in cmd/codebox/toolset_test.go, TestTheEnvironmentSetsEveryFlag: one row per flag, each run through codebox tools or codebox call with the variable in the environment and the flag absent: {CODEBOX_DIR=<git fixture> -> a script's git_status reports the fixture's branch; CODEBOX_TOOLS=read_file -> read_file the only bound tool; CODEBOX_READ_ONLY=true -> no write_file signature; CODEBOX_ALLOW=echo -> run_command's signature is declared; CODEBOX_PROTECT=\"\" -> git_commit on main succeeds in a fixture whose origin/HEAD is main; CODEBOX_REMOTES=\"\" -> git_fetch(remote=\"origin\") answers unknown_remote; CODEBOX_GIT_TOKEN_FILE=<missing> -> exit 2 naming CODEBOX_GIT_TOKEN_FILE; CODEBOX_GIT_CA_FILE=<file holding not pem> -> exit 2 naming CODEBOX_GIT_CA_FILE; CODEBOX_SCRIPT_TIMEOUT=0s -> exit 2 naming CODEBOX_SCRIPT_TIMEOUT; CODEBOX_SCRIPT_MAX_CALLS=2 -> the description says 2 tool calls; CODEBOX_REQUEST=<request file> with no --request -> codebox call makes the call; CODEBOX_TIMEOUT=soon -> codebox call exits 2 naming CODEBOX_TIMEOUT}; and the command line wins: {CODEBOX_READ_ONLY=true with --read-only=false -> write_file is declared; CODEBOX_SCRIPT_MAX_CALLS=2 with --script-max-calls 3 -> 3 tool calls; CODEBOX_PROTECT=main with --protect \"\" -> git_commit on main succeeds; CODEBOX_ALLOW=echo with --allow \"\" -> run_command is not declared; CODEBOX_INDEX_DIR=<tmp>/idx with --index-dir \"\" -> the index is temporary and <tmp>/idx is not created}; CODEBOX_INDEX_DIR and the author variables are covered by TestTheIndexDirComesFromTheFlagThenTheVariable and REQ-3.1's check, not repeated here"
+          }
+        },
+        {
+          "id": "REQ-1.6",
+          "pattern": "unwanted",
+          "condition": "codebox mcp, call or tools is started with a --dir that does not exist or is not a directory, a flag value that does not parse (a boolean strconv.ParseBool refuses, a --script-timeout that is not a positive duration, a --script-max-calls that is not a positive integer), a --git-token-file that cannot be read or is empty after trimming, a --git-ca-file that cannot be read or holds no PEM certificate, or an --index-dir inside the served directory",
+          "action": "refuse with exit 2 and one line on stderr naming the cause, before anything is served or any index directory is created",
+          "contract": "exit 2; stdout empty; stderr is exactly one line, beginning \"codebox\" and naming the flag (and, for a value from the environment, the variable too) or the path; the token file's content never appears on stderr; no index directory is created",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in cmd/codebox/toolset_test.go, extending TestADirectoryThatIsMissingOrAFileServesNothing (moved), with the index row extending TestAnIndexDirInsideTheServedDirectoryIsRefused in cmd/codebox/index_test.go (moved): a table over {--dir missing; --dir a file; CODEBOX_READ_ONLY=maybe; --script-timeout 0s; --script-timeout -1s; --script-timeout soon; --script-max-calls 0; --script-max-calls -5; --script-max-calls two; --git-token-file missing; a token file holding \"  \\n\"; --git-ca-file missing; a CA file holding \"not pem\"; a CA file holding one PEM block of type RSA PRIVATE KEY and no CERTIFICATE block; --read-only=maybe; --index-dir <dir>/idx}, each run as codebox tools, as codebox mcp with stdin closed and as codebox call with a valid code_mode request, and every row but the last also given --index-dir <tmp>/outside-idx (outside --dir); assert exit 2, stdout == \"\", stderr is exactly one line beginning \"codebox\" that contains the flag name or the path (the CODEBOX_READ_ONLY row: both CODEBOX_READ_ONLY and --read-only), and neither <dir>/idx nor <tmp>/outside-idx exists; with a token file holding \"s3cret-token\" and --git-ca-file missing, assert stderr does not contain s3cret-token"
+          }
+        },
+        {
+          "id": "REQ-1.7",
+          "pattern": "unwanted",
+          "condition": "codebox is run with no arguments, an unknown command, a flag the command does not define (--guard among them) or a stray argument",
+          "action": "print the usage on stderr and exit 2",
+          "contract": "exit 2; stdout empty; stderr holds the usage, which begins \"usage: codebox <command> [flags]\"",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in cmd/codebox/toolset_test.go, TestAMisspelledCommandLinePrintsUsage (moved): a table over {no arguments; \"serv\"; \"mcp --guard allow-all\"; \"tools --guard restricted\"; \"tools extra\"; \"call --nope\"; \"mcp --request req.json\"; \"tools --timeout 1s\"}; assert exit 2, stdout == \"\", stderr contains \"usage: codebox <command> [flags]\""
+          }
+        }
+      ]
+    },
+    {
+      "id": "REQ-2",
+      "title": "Serve code_mode alone, bound to every other tool",
+      "rationale": "The model reaches the repository through one door: every other tool is a function inside a code_mode script.",
+      "system": "codebox",
+      "criteria": [
+        {
+          "id": "REQ-2.1",
+          "pattern": "event_driven",
+          "condition": "an MCP client lists the tools of codebox mcp, or codebox tools is run, with no --tools, --read-only or --allow",
+          "action": "list code_mode as the only tool, its description declaring as a Starlark function each bound tool: the tools of tools.For without execute and run_command, then code_search where it is served, then the sixteen git tools",
+          "contract": "tools/list and the JSON array of codebox tools each hold exactly one tool, named code_mode; its description contains codemode.RenderSignature(t) for every bound tool t and for no other tool",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in cmd/codebox/list_test.go, extending TestTheListingHasTheFourKeysAndDefaultSchemas, and cmd/codebox/mcp_test.go: on a git fixture, names(parseListing(run(tools --dir fixture))) == [code_mode] and names(session.ListTools) == [code_mode]; want = read_file, write_file, edit_file, list_files, find_files, search_files, file_outline, find_symbol, find_references, code_search (where served), git_status, git_diff, git_log, git_show, git_blame, git_add, git_restore, git_commit, git_branch, git_checkout, git_merge, git_reset, git_tag, git_fetch, git_pull, git_push; for each name in want assert the description contains codemode.RenderSignature of that tool (built in the test from tools.For, codesearch and gittools.New over the fixture) and that the positions of those signatures in the description increase in want's order; assert it contains neither the signature of execute nor that of run_command"
+          }
+        },
+        {
+          "id": "REQ-2.2",
+          "pattern": "unwanted",
+          "condition": "a client calls a tool name other than code_mode, in an MCP session or through codebox call",
+          "action": "answer the call with the error unknown_tool and run no tool",
+          "contract": "in a session the MCP SDK answers with a JSON-RPC error whose message is unknown tool \"<name>\", and the runner is not called; codebox call writes {ok: false, error: \"unknown_tool\"} and exits 0; the file a write_file call names is not created",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in cmd/codebox/call_test.go, TestANameThatIsNotServedIsUnknownTool (moved): a table over {read_file {path: a.go}; write_file {path: made.txt, content: x}; git_status {}; code_search {query: x}}, each through codebox call -> ok false, error \"unknown_tool\", exit 0, and through an MCP session (AgentKit's MCP client Call) -> an error whose message contains unknown tool \"<name>\"; assert made.txt does not exist after every row"
+          }
+        },
+        {
+          "id": "REQ-2.3",
+          "pattern": "event_driven",
+          "condition": "codebox is started with --tools naming a comma-separated list of available tools",
+          "action": "bind into code_mode only the tools --tools names, in serving order, still serving code_mode alone; code_mode in the list is accepted and changes nothing",
+          "contract": "code_mode's description declares exactly the named tools, in serving order whatever the order of the list",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in cmd/codebox/toolset_test.go, rewriting TestToolsAndReadOnlyChooseWhatIsServed and TestCodeModeIsBoundToExactlyTheServedTools (moved): a table over {--tools read_file -> [read_file]; --tools \" git_log , read_file \" -> [read_file, git_log]; --tools code_mode,git_status -> [git_status]; --tools run_command --allow echo -> [run_command]}; assert codebox tools lists only code_mode, its description declares exactly the row's tools, and their signatures appear in the row's order"
+          }
+        },
+        {
+          "id": "REQ-2.4",
+          "pattern": "unwanted",
+          "condition": "--tools names a tool that is not available with the given --allow (run_command without --allow among them), or --tools and --read-only together leave no tool to bind",
+          "action": "refuse with exit 2 and one line on stderr, serving nothing",
+          "contract": "exit 2; stdout empty; for an unknown name stderr's one line names it and lists the available tools; for an empty selection it says no tool is selected",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in cmd/codebox/toolset_test.go, TestASelectionThatNamesNoToolOrLeavesNoneIsRefused (moved): a table over {--tools nope -> the line begins \"codebox tools: --tools: names no tool nope; the tools are \" and lists read_file and git_status; CODEBOX_TOOLS=nope -> begins \"codebox tools: CODEBOX_TOOLS (--tools): names no tool nope\"; --tools run_command (no --allow) -> names no tool run_command; --tools write_file --read-only -> \"codebox tools: --tools: no tool is selected: --tools and --read-only leave nothing to bind\"; --tools git_commit --read-only -> the same; --tools \"\" -> the same}; each also given --index-dir <tmp>/idx; assert exit 2, stdout empty, stderr exactly one line with the row's text, and <tmp>/idx does not exist"
+          }
+        },
+        {
+          "id": "REQ-2.5",
+          "pattern": "optional",
+          "condition": "--read-only is given",
+          "action": "leave write_file, edit_file, execute, run_command and the git tools that write out of code_mode, binding the read tools and git_status, git_diff, git_log, git_show and git_blame",
+          "contract": "code_mode's description declares none of the left-out tools; a script that calls write_file fails and creates no file",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in cmd/codebox/toolset_test.go, extending TestToolsAndReadOnlyChooseWhatIsServed: with --read-only --allow echo, assert the description declares read_file, list_files, find_files, search_files, file_outline, find_symbol, find_references, code_search (where served) and git_status, git_diff, git_log, git_show and git_blame, and none of write_file, edit_file, execute, run_command, git_add, git_restore, git_commit, git_branch, git_checkout, git_merge, git_reset, git_tag, git_fetch, git_pull, git_push; codebox call with script 'write_file(path=\"made.txt\", content=\"x\")' -> ok false and made.txt does not exist"
+          }
+        },
+        {
+          "id": "REQ-2.6",
+          "pattern": "event_driven",
+          "condition": "a client runs a code_mode script",
+          "action": "run every script under a wall-time limit of --script-timeout (default 10m) and a limit of --script-max-calls tool calls (default 50), ending a script past either with code mode's error timeout or call_limit_exceeded",
+          "contract": "code_mode's description states the two limits; a script within them completes; one past the call limit ends with error call_limit_exceeded, one past the wall time with error timeout",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in cmd/codebox/toolset_test.go, TestScriptLimitsComeFromTheFlags: with no limit flags assert the description contains \"50 tool calls\" and \"10m0s wall time\"; with --script-max-calls 2, a script making 2 read_file calls -> ok true and one making 3 -> error call_limit_exceeded; with --script-timeout 1s --allow sleep, a script calling run_command(argv=[\"sleep\", \"0\"]) -> ok true and one calling run_command(argv=[\"sleep\", \"3\"]) -> error timeout within 5s (skipped on Windows); each through codebox call with --timeout 1m; and with --script-timeout 1s --script-max-calls 2 the description contains \"2 tool calls\" and \"1s wall time\", and through an MCP session of codebox mcp with --script-timeout 1s --allow sleep the sleep 3 script ends with error timeout within 5s"
+          }
+        }
+      ]
+    },
+    {
+      "id": "REQ-3",
+      "title": "Serve the git tools as the operator configured them",
+      "rationale": "codebox turns the operator's flags into the git tools' options, and says on stderr what an operator would otherwise have to guess.",
+      "system": "codebox",
+      "criteria": [
+        {
+          "id": "REQ-3.1",
+          "pattern": "event_driven",
+          "condition": "a script calls git_add and git_commit on an unprotected branch of the served repository",
+          "action": "commit with the author and committer --author-name and --author-email name",
+          "contract": "the new commit's author and committer name and email are the flags' values; the result is ok with the new SHA",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in cmd/codebox/git_test.go, TestCommitsCarryTheOperatorsAuthor: a table over {--author-name Ann --author-email ann@x -> Ann <ann@x>; CODEBOX_AUTHOR_NAME=Bo CODEBOX_AUTHOR_EMAIL=bo@x -> Bo <bo@x>; no author flags -> codebox <codebox@localhost>}; on a go-git fixture with branch fix/x checked out and --protect \"\", run a script 'write_file(path=\"n.txt\", content=\"n\"); git_add(paths=[\"n.txt\"]); print(git_commit(message=\"m\")[\"sha\"])' through codebox call; open the fixture with go-git and assert the commit's author and committer"
+          }
+        },
+        {
+          "id": "REQ-3.2",
+          "pattern": "event_driven",
+          "condition": "codebox starts with --author-name or --author-email empty or absent",
+          "action": "write once on stderr, before serving, codebox: commits use the author <name> <<email>>; set --author-name and --author-email to choose it, with the identity commits will carry",
+          "contract": "exactly one such line when either is empty, naming the identity; no such line when both are set",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in cmd/codebox/git_test.go, TestAMissingAuthorIsSaidOnce: a table over {none -> \"codebox: commits use the author codebox <codebox@localhost>; set --author-name and --author-email to choose it\"; --author-name Ann -> the line naming Ann <codebox@localhost>; --author-email ann@x -> codebox <ann@x>; --author-name \"\" --author-email \"\" -> the line naming codebox <codebox@localhost>; both set -> no line}; run codebox tools on a git fixture; assert the count of lines containing \"commits use the author\" is 1 with the row's text, or 0"
+          }
+        },
+        {
+          "id": "REQ-3.3",
+          "pattern": "event_driven",
+          "condition": "codebox starts on a repository whose origin has a remote HEAD pointing to main",
+          "action": "pass --protect and --remotes to the git tools as nil when absent and as the parsed list when given, an empty value being an empty list",
+          "contract": "git_commit on main answers protected_branch with --protect absent and succeeds with --protect \"\"; git_fetch {remote: origin} is allowed (it reaches the network) with --remotes absent and answers unknown_remote with --remotes \"\" and when --remotes names another remote",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in cmd/codebox/git_test.go, TestProtectAndRemotesReachTheGitTools: a go-git fixture with main checked out, remotes origin and upstream (https URLs on 127.0.0.1 ports nothing listens on) and refs/remotes/origin/HEAD -> refs/remotes/origin/main; a table over {no flags: commit on main -> protected_branch; --protect \"\": commit on main -> ok; --protect \"release/*\": commit on main -> ok, then git_checkout release/1.0 created from main and commit -> protected_branch; --remotes \"\": git_fetch(remote=\"origin\") -> unknown_remote; --remotes upstream: git_fetch(remote=\"origin\") -> unknown_remote whose detail names upstream, and git_fetch(remote=\"upstream\") -> unreachable; no --remotes: git_fetch(remote=\"origin\") -> unreachable (not unknown_remote) and git_fetch(remote=\"upstream\") -> unknown_remote}; each through codebox call with a script; assert the result's error code (or ok)"
+          }
+        },
+        {
+          "id": "REQ-3.4",
+          "pattern": "unwanted",
+          "condition": "--remotes names a remote the repository does not have, or an allowed remote's URL does not begin with https://",
+          "action": "refuse with exit 2 and one line on stderr naming the remote, never its URL, serving nothing",
+          "contract": "exit 2; stdout empty; stderr's line names the remote and contains no part of its URL",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in cmd/codebox/git_test.go, TestARemoteThatCannotBeServedIsRefused: a table over {--remotes nope on a fixture with origin -> names nope; origin at git@host.example:secret-org/r.git with no --remotes -> names origin; --remotes origin,up with up at http://host.example/secret-org/r -> names up}; run codebox tools; assert exit 2, stdout empty, stderr names the remote and does not contain \"secret-org\""
+          }
+        },
+        {
+          "id": "REQ-3.5",
+          "pattern": "event_driven",
+          "condition": "--protect is absent and refs/remotes/<first allowed remote>/HEAD does not exist in the served repository",
+          "action": "write once on stderr, before serving, which branch is protected for want of a remote default branch: codebox: no remote default branch is known; protecting the branch checked out at start-up, <branch>, or codebox: no remote default branch is known and HEAD is detached; no branch is protected",
+          "contract": "exactly one of the two lines; no such line when that ref exists or --protect is given",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in cmd/codebox/git_test.go, TestTheProtectedBranchFallbackIsSaid: a table over {no remote, dev checked out -> the line naming dev; origin without origin/HEAD, main checked out -> the line naming main; HEAD detached, no remote -> the detached line; origin/HEAD -> main present, dev checked out -> no line; origin/HEAD -> main present, main checked out -> no line; no remote, --protect main -> no line; --remotes \"\" with origin/HEAD present, dev checked out -> the line naming dev}; run codebox tools; assert the count and text of lines containing \"no remote default branch\""
+          }
+        },
+        {
+          "id": "REQ-3.6",
+          "pattern": "event_driven",
+          "condition": "the served directory has no .git entry",
+          "action": "serve the directory, write codebox: <dir> is not a git repository; the git tools answer not_a_repository once on stderr, and let every git tool answer not_a_repository",
+          "contract": "the command serves code_mode; the line is written once; a script's git_status returns a ToolError with error not_a_repository; the file tools work",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in cmd/codebox/git_test.go, TestAPlainDirectoryIsServedWithoutGit: plainTree (no .git); the description declares all sixteen git tools; codebox call with a script 'print(read_file(path=\"a.go\")[\"content\"][:7]); print(git_status().error); print(git_commit(message=\"m\").error); print(git_push().error)' -> ok true, text contains \"package\" and \"not_a_repository\" three times; stderr has the line \"codebox: <dir> is not a git repository; the git tools answer not_a_repository\" once, <dir> being plainTree's path made absolute and resolved with filepath.EvalSymlinks, and no line containing \"no remote default branch\"; on a git fixture no not-a-repository line"
+          }
+        },
+        {
+          "id": "REQ-3.7",
+          "pattern": "event_driven",
+          "condition": "a script calls git_fetch on an allowed https remote",
+          "action": "send the token --git-token-file holds as basic auth with the user name x-access-token over a TLS connection that trusts --git-ca-file, keeping the token out of every result",
+          "contract": "the remote receives Authorization basic x-access-token:<token>; the token appears in no result, Detail or Text",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in cmd/codebox/git_test.go, TestTheTokenAndTheCAReachTheRemote: srv = httptest.NewTLSServer recording each request's BasicAuth and answering 404; a fixture whose origin is srv.URL + \"/r.git\"; a token file holding \"s3cret-token\\n\" and a CA file holding srv.Certificate() as PEM; codebox call with script 'r = git_fetch(); print(r.error, r.detail)'; assert srv saw a request whose BasicAuth is (x-access-token, s3cret-token), and the JSON stdout does not contain s3cret-token; with --git-ca-file absent the server sees no request (the TLS handshake fails) and the result's error is unreachable"
+          }
+        },
+        {
+          "id": "REQ-3.8",
+          "pattern": "event_driven",
+          "condition": "code_search is served and a script calls a git tool that changes the working tree",
+          "action": "invalidate the code_search index so the next search sees the files a git tool changed",
+          "contract": "a code_search after git_checkout of a branch whose file holds a marker finds that file",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in cmd/codebox/git_test.go, TestAGitCheckoutIsSeenByTheNextSearch (skipped where code_search is not served): a fixture whose branch other has a.go containing other_marker and main does not, main checked out, --protect \"\"; one codebox call script 'print(len(code_search(query=\"other_marker\")[\"files\"])); git_checkout(target=\"other\"); print(len(code_search(query=\"other_marker\")[\"files\"]))' -> text lines 0 then 1 or more"
+          }
+        }
+      ]
+    },
+    {
+      "id": "REQ-4",
+      "title": "Guard every call: the shell allowlist and the .git directory",
+      "rationale": "The shell runs only what the operator allowed, without the operator's secrets, and the file tools never reach the repository's metadata behind the git tools' back.",
+      "system": "codebox",
+      "criteria": [
+        {
+          "id": "REQ-4.1",
+          "pattern": "event_driven",
+          "condition": "--allow names one or more programs",
+          "action": "bind execute and run_command into code_mode and run a command whose program is on the list, in the served directory",
+          "contract": "code_mode's description declares execute and run_command; run_command of an allowed program returns ok with its output",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in cmd/codebox/guard_test.go, TestTheAllowlistRunsTheProgramsItNames (skipped on Windows): with --allow echo,pwd, codebox tools' description has the signatures of execute and run_command; codebox call with script 'print(run_command(argv=[\"echo\", \"hi\"])[\"output\"]); print(run_command(argv=[\"pwd\"])[\"output\"]); print(execute(command=\"echo there\")[\"output\"])' -> ok, text contains hi, there and the served directory's resolved path"
+          }
+        },
+        {
+          "id": "REQ-4.2",
+          "pattern": "unwanted",
+          "condition": "a script calls execute or run_command with a command line whose program is not on --allow",
+          "action": "block the command before it runs",
+          "contract": "the call returns a ToolError with error blocked_by_policy and guard.Allow's reason, which names the program (or, for execute, a shell operator the guard does not permit); the command does not run",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in cmd/codebox/guard_test.go, TestAProgramOffTheAllowlistIsBlocked (skipped on Windows): with --allow echo, a table over {run_command(argv=[\"touch\", \"made.txt\"]) -> detail contains \"touch\"; execute(command=\"touch made.txt\") -> detail contains \"touch\"; execute(command=\"echo a; touch made.txt\") -> detail contains \"shell operator\"}; script prints r.error and r.detail; assert error blocked_by_policy, the row's detail text, and made.txt does not exist; and run_command(argv=[\"echo\", \"a\"]) in the same script -> ok"
+          }
+        },
+        {
+          "id": "REQ-4.3",
+          "pattern": "event_driven",
+          "condition": "--allow is absent or names no program",
+          "action": "leave execute and run_command out of code_mode",
+          "contract": "code_mode's description declares neither; a script that calls run_command fails and runs nothing",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in cmd/codebox/guard_test.go, TestWithoutAnAllowlistThereIsNoShell: a table over {no --allow; --allow \"\"; CODEBOX_ALLOW=\"\"}; assert the description has neither signature, and codebox call with script 'run_command(argv=[\"touch\", \"made.txt\"])' -> ok false and made.txt does not exist; and with --allow touch the same script creates made.txt"
+          }
+        },
+        {
+          "id": "REQ-4.4",
+          "pattern": "ubiquitous",
+          "action": "run every shell command with the process environment as tools.ReducedEnv reduces it, without any variable whose name begins CODEBOX_",
+          "contract": "a command's environment holds PATH and no CODEBOX_ variable and no *_TOKEN variable",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in cmd/codebox/guard_test.go, TestTheShellGetsNoCodeboxVariable (skipped on Windows), extending TestTheShellToolsGetTheReducedEnvironment (moved): environment CODEBOX_GIT_TOKEN_FILE=<tokfile>, CODEBOX_ALLOW=env, CODEBOX_X=1, GITHUB_TOKEN=gh-secret; codebox call with script 'print(run_command(argv=[\"env\"])[\"output\"])'; assert the output contains PATH= and contains none of CODEBOX_, <tokfile>, gh-secret"
+          }
+        },
+        {
+          "id": "REQ-4.5",
+          "pattern": "unwanted",
+          "condition": "--allow names a program whose base name is git",
+          "action": "refuse with exit 2 and the line codebox <mode>: --allow: git is served by the git tools, or codebox <mode>: CODEBOX_ALLOW (--allow): git is served by the git tools when the list came from the variable",
+          "contract": "exit 2; stdout empty; stderr is that one line",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in cmd/codebox/guard_test.go, TestGitMayNotBeAllowed: lines L = \"codebox tools: --allow: git is served by the git tools\" and E = \"codebox tools: CODEBOX_ALLOW (--allow): git is served by the git tools\"; a table over {--allow git -> L; --allow go,/usr/bin/git -> L; CODEBOX_ALLOW=git -> E; --allow gitk -> served; --allow github-cli -> served}; run codebox tools; assert exit 2 and stderr == the row's line for the refused rows, exit 0 for the others"
+          }
+        },
+        {
+          "id": "REQ-4.6",
+          "pattern": "unwanted",
+          "condition": "a script calls read_file, write_file, edit_file, list_files, find_files, search_files, file_outline, find_symbol, find_references or code_search with a path argument that has a segment equal to .git ignoring case, as given or after it is resolved in the workspace",
+          "action": "block the call before the tool runs",
+          "contract": "the call returns a ToolError with error blocked_by_policy and a detail containing \"is inside .git; use the git tools\"; no file under .git is read, created or changed",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in cmd/codebox/guard_test.go, TestTheFileToolsRefuseTheGitDirectory: a git fixture with a symbolic link meta -> .git (skipped where symbolic links cannot be made), a file .gitignore and a directory x.git holding a file; a table over {read_file .git/config; read_file .GIT/config; read_file ./sub/../.git/HEAD; read_file <abs dir>/.git/HEAD; read_file meta/config; write_file .git/hooks/pre-commit; edit_file .git/config; list_files .git; find_files {pattern: \"*\", path: .git}; search_files {pattern: x, path: .git}; file_outline .git/config; find_symbol {name: x, path: .git}; find_references {name: x, path: .git}; code_search {query: x, path: .git} (where served)}; each through a script that makes the call as r and prints r.error and r.detail; assert blocked_by_policy and the detail text, that .git/hooks/pre-commit does not exist and .git/config is byte-identical; and, not blocked, read_file(path=\".gitignore\") and list_files(path=\"x.git\") -> each returns a dict (ok)"
+          }
+        }
+      ]
+    },
+    {
+      "id": "REQ-5",
+      "title": "Replace agentkit-tools in the example",
+      "rationale": "The example a newcomer runs shows codebox as it is served: one tool, scripts inside it.",
+      "system": "codebox",
+      "criteria": [
+        {
+          "id": "REQ-5.1",
+          "pattern": "event_driven",
+          "condition": "a developer runs go run . in examples/toolserver",
+          "action": "build codebox, list code_mode alone, run an MCP session whose script searches, edits and searches again, and make a code_mode call from a request file, printing a line for each and exiting 0 with nothing left behind",
+          "contract": "stdout has the whole line \"codebox serves code_mode\" and contains \"toolserver example completed successfully\", and, where code_search runs, \"session: code_search for needle found a.go\", \"session: after edit_file, code_search for fresh_marker found b.go\" and \"call: code_mode read 3 files\"; exit 0; no codebox-toolserver-example-* directory is left in TMPDIR",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in examples/toolserver/main_test.go, TestTheProgramDrivesTheCommandInBothModes: run testutil.GoRun in examples/toolserver with TMPDIR a temporary directory; assert exit 0, that one stdout line is exactly \"codebox serves code_mode\", each wanted text, and no codebox-toolserver-example-* left; on Windows the wants are \"code_search is not served on this platform\" and the completion line"
+          }
+        }
+      ]
+    }
+  ],
+  "execution_paths": [
+    {
+      "id": "PATH-1",
+      "title": "Claude Code edits and commits on a feature branch through code_mode alone",
+      "steps": [
+        {
+          "actor": "harness",
+          "action": "starts codebox mcp --dir <checkout> with CODEBOX_AUTHOR_NAME and CODEBOX_AUTHOR_EMAIL set, as Claude Code starts an MCP server, and lists its tools"
+        },
+        {
+          "actor": "codebox",
+          "action": "builds the tools over the checkout, binds them and the git tools into code_mode, and lists code_mode alone"
+        },
+        {
+          "actor": "harness",
+          "action": "calls code_mode with a script that searches with code_search, reads two files, edits one with edit_file and calls git_diff, git_add and git_commit"
+        },
+        {
+          "actor": "git tools",
+          "action": "commit the change on the checked-out feature branch with the operator's author"
+        },
+        {
+          "actor": "harness",
+          "action": "closes the session; codebox exits 0"
+        }
+      ],
+      "smoke": {
+        "real_components": [
+          "the codebox binary built from cmd/codebox",
+          "mcpserve's stdio session",
+          "AgentKit's MCP client",
+          "code_mode",
+          "the tools of tools.For",
+          "code_search where zoekt runs",
+          "gittools over go-git"
+        ],
+        "setup": [
+          "a go-git checkout with main and a feature branch fix/x checked out, its origin at https://127.0.0.1:<a port nothing listens on>/r.git and origin/HEAD pointing to main"
+        ],
+        "end_state": [
+          "tools/list held code_mode alone",
+          "fix/x's head is a new commit whose parent is the old head, with the edit in its tree and author and committer the CODEBOX_AUTHOR_NAME and CODEBOX_AUTHOR_EMAIL values",
+          "main is unchanged and git status of the checkout is clean",
+          "codebox exited 0 after the client closed"
+        ],
+        "pseudocode": "extends TestAHarnessSearchesEditsAndSearchesAgainInOneSession in cmd/codebox/mcp_test.go: s = startSession(t, \"--dir\", checkout) with the author variables; assert names(ListTools) == [code_mode]; text = s.call(t, \"code_mode\", {script: search (where served), read_file a.go and b.go, edit_file b.go, print(git_diff()[\"files\"][0][\"path\"]), git_add(paths=[\"b.go\"]), print(git_commit(message=\"edit b\")[\"sha\"])}); assert text names b.go and a SHA; close; assert exit 0; open the checkout with go-git and assert the end state"
+      }
+    }
+  ],
+  "external_apis": [
+    {
+      "package": "github.com/agent-fox-dev/agentkit-go/gittools",
+      "version": "package 36 (not yet implemented)",
+      "verified": false,
+      "symbols": [
+        {
+          "name": "gittools.New",
+          "import_path": "github.com/agent-fox-dev/agentkit-go/gittools",
+          "signature": "func New(dir string, opts Options) (*Repo, error)"
+        },
+        {
+          "name": "Repo.Tools",
+          "import_path": "github.com/agent-fox-dev/agentkit-go/gittools",
+          "signature": "func (r *Repo) Tools() []core.Tool"
+        },
+        {
+          "name": "Repo.Protected",
+          "import_path": "github.com/agent-fox-dev/agentkit-go/gittools",
+          "signature": "func (r *Repo) Protected() []string"
+        },
+        {
+          "name": "Repo.Remotes",
+          "import_path": "github.com/agent-fox-dev/agentkit-go/gittools",
+          "signature": "func (r *Repo) Remotes() []string"
+        },
+        {
+          "name": "ErrUnknownRemote",
+          "import_path": "github.com/agent-fox-dev/agentkit-go/gittools",
+          "signature": "var ErrUnknownRemote error"
+        },
+        {
+          "name": "ErrUnsupportedRemote",
+          "import_path": "github.com/agent-fox-dev/agentkit-go/gittools",
+          "signature": "var ErrUnsupportedRemote error"
+        }
+      ]
+    },
+    {
+      "package": "github.com/agent-fox-dev/agentkit-go",
+      "version": "v0.11.0 (the replaced root module)",
+      "verified": true,
+      "symbols": [
+        {
+          "name": "codemode.New",
+          "import_path": "github.com/agent-fox-dev/agentkit-go/codemode",
+          "signature": "func New(tools []core.Tool, opts Options) (core.Tool, BuildInfo, error)"
+        },
+        {
+          "name": "codemode.RenderSignature",
+          "import_path": "github.com/agent-fox-dev/agentkit-go/codemode",
+          "signature": "func RenderSignature(t core.Tool) string"
+        },
+        {
+          "name": "guard.Allow",
+          "import_path": "github.com/agent-fox-dev/agentkit-go/guard",
+          "signature": "func Allow(programs ...string) core.BeforeToolCall"
+        },
+        {
+          "name": "tools.ReducedEnv",
+          "import_path": "github.com/agent-fox-dev/agentkit-go/tools",
+          "signature": "func ReducedEnv(base []string, extraPrefixes ...string) []string"
+        },
+        {
+          "name": "Workspace.Resolve",
+          "import_path": "github.com/agent-fox-dev/agentkit-go/workspace",
+          "signature": "func (w *Workspace) Resolve(p string) (string, error)"
+        },
+        {
+          "name": "agentkit.NewRunner",
+          "import_path": "github.com/agent-fox-dev/agentkit-go",
+          "signature": "func NewRunner(ts Toolset) (*Runner, error)"
+        }
+      ]
+    }
+  ]
+}

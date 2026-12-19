@@ -1,0 +1,177 @@
+{
+  "$schema": "https://agent-fox.dev/schemas/requirements.v3.json",
+  "spec_id": "39",
+  "spec_name": "codebox_image",
+  "schema_version": 3,
+  "requirements": [
+    {
+      "id": "REQ-1",
+      "title": "Build the codebox image",
+      "rationale": "The image is what an operator runs and what a project derives its toolchain image from.",
+      "system": "codebox image",
+      "criteria": [
+        {
+          "id": "REQ-1.1",
+          "pattern": "event_driven",
+          "condition": "podman build is run on containers/codebox/Containerfile with the repository as the context",
+          "action": "produce an image that runs codebox as user 1001 when given only codebox's arguments",
+          "contract": "the build succeeds; podman run --rm <image> --version exits 0 with one line that is not (devel); podman run --rm <image> tools exits 0 and lists code_mode alone; the process runs as UID 1001",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in the image tests in cmd/codebox/image_test.go (run by make test-image; skipped unless AGENTKIT_IMAGE_TESTS=1 and podman is on PATH, under -short, and when the repository root's .git is not a directory), TestImageRunsCodebox: build once as localhost/codebox-test:<pid>; run --version -> exit 0, one line, not \"(devel)\"; run tools -> exit 0 and the listed names == [code_mode]; podman run --rm --entrypoint /usr/bin/id <image> -u -> stdout 1001 and exit 0"
+          }
+        },
+        {
+          "id": "REQ-1.2",
+          "pattern": "ubiquitous",
+          "action": "hold no git, go or gcc program, and let any UID of group 0 write in /repo and /var/lib/codebox/index",
+          "contract": "no file named git, go, gcc or cc1 and no /usr/local/go directory is in the image; a process with UID 54321 and GID 0 creates a file in /repo and one in /var/lib/codebox/index",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in the image tests in cmd/codebox/image_test.go (run by make test-image; skipped unless AGENTKIT_IMAGE_TESTS=1 and podman is on PATH, under -short, and when the repository root's .git is not a directory), TestImageHoldsOnlyWhatCodeboxNeeds: podman run --rm --entrypoint /bin/sh <image> -c 'find / -xdev \\( -name git -o -name go -o -name gcc -o -name \"cc1*\" \\) -print; test -e /usr/local/go && echo has-go-root; true' -> output empty; podman run --rm --user 54321:0 --entrypoint /bin/sh <image> -c 'touch /repo/w && touch /var/lib/codebox/index/w && echo ok' -> exit 0, output \"ok\"; and the same with --user 54321:54321 -> exit non-zero (the write needs group 0)"
+          }
+        },
+        {
+          "id": "REQ-1.3",
+          "pattern": "event_driven",
+          "condition": "a project builds an image FROM the codebox image that switches to USER 0, installs a package with microdnf and switches back to USER 1001",
+          "action": "build, and run codebox with a program the derived image added",
+          "contract": "the derived build succeeds; codebox in it, given --allow make, runs run_command(argv=[\"make\", \"--version\"]) with ok true and output naming GNU Make",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in the image tests in cmd/codebox/image_test.go (run by make test-image; skipped unless AGENTKIT_IMAGE_TESTS=1 and podman is on PATH, under -short, and when the repository root's .git is not a directory), TestImageCanBeDerived: write a Containerfile 'FROM localhost/codebox-test:<pid>\\nUSER 0\\nRUN microdnf install -y make && microdnf clean all\\nUSER 1001'; podman build it; podman run --rm -i <derived> call --allow make --request /dev/stdin with a code_mode request whose script prints run_command(argv=[\"make\", \"--version\"])[\"output\"]; assert exit 0, ok true and the text contains \"GNU Make\"; the base image alone, same request -> ok false (make is not there)"
+          }
+        }
+      ]
+    },
+    {
+      "id": "REQ-2",
+      "title": "Run without a HOME, as any UID, and say which path cannot be written",
+      "rationale": "OpenShift's restricted-v2 gives a random UID in group 0 with no passwd entry; rootless Podman maps the developer's UID into the container.",
+      "system": "codebox",
+      "criteria": [
+        {
+          "id": "REQ-2.1",
+          "pattern": "ubiquitous",
+          "action": "serve and commit without a HOME and without reading git's global or system configuration",
+          "contract": "with a HOME, an XDG_CONFIG_HOME and an /etc/gitconfig that all name the user Wrong <wrong@x> and a global excludes file hiding hidden.txt, and with HOME empty or unset, a commit made without author flags has the author and committer codebox <codebox@localhost>, and list_files lists hidden.txt",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in the image tests in cmd/codebox/image_test.go (run by make test-image; skipped unless AGENTKIT_IMAGE_TESTS=1 and podman is on PATH, under -short, and when the repository root's .git is not a directory), TestImageIgnoresHomeAndGitConfig: a host directory H holding .gitconfig and git/config, each '[user]\\n name = Wrong\\n email = wrong@x\\n[core]\\n excludesFile = /h/excl', a file H/excl, a file H/git/ignore and a file H/.config/git/ignore each holding 'hidden.txt' and 'untracked.txt', and a file G with the same content as .gitconfig; a go-git fixture on fix/x holding hidden.txt, mounted at /repo with --userns=keep-id; a table over {-e HOME=/h -e XDG_CONFIG_HOME=/h -v H:/h:ro,Z -v G:/etc/gitconfig:ro,Z; -e HOME= (empty) -v G:/etc/gitconfig:ro,Z}; and outside the image the codebox binary of the other tests run with HOME, XDG_CONFIG_HOME, CODEBOX_AUTHOR_NAME and CODEBOX_AUTHOR_EMAIL removed from its environment; podman run --rm -i ... <image> call --protect \"\" --request /dev/stdin with the script 'print([f[\"path\"] for f in list_files()[\"files\"]]); write_file(path=\"untracked.txt\", content=\"u\"); print(git_status()); write_file(path=\"n.txt\", content=\"n\"); git_add(paths=[\"n.txt\"]); print(git_commit(message=\"m\")[\"sha\"])'; assert exit 0, ok true, the printed list contains hidden.txt, the printed git_status result names untracked.txt, and the commit's author and committer, read from the fixture with go-git, are codebox <codebox@localhost>"
+          }
+        },
+        {
+          "id": "REQ-2.2",
+          "pattern": "unwanted",
+          "condition": "the temporary directory cannot be written, or --dir cannot be written or created and either --read-only is not given or --clone-url is",
+          "action": "exit 1 with the one line codebox: <path> cannot be written: <error>, before anything is cloned, indexed or served",
+          "contract": "exit 1; stdout empty; stderr is exactly that line; no clone is made; nothing is served; with --read-only and no --clone-url an unwritable --dir is served, but an unwritable temporary directory still exits 1",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in cmd/codebox/runtime_test.go, TestAnUnwritablePathIsRefused (skipped on Windows and when the test runs as root): rows {TMPDIR=<dir mode 0555> -> the line names it; TMPDIR=<dir mode 0555> with --read-only -> the line names it; --dir <git fixture made mode 0555> -> the line names it; --clone-url <a testutil.GitServer> --dir <missing dir under a 0555 parent> -> the line names the dir, and the server's Requests() == 0; --clone-url <the server> --dir <an existing empty dir of mode 0555> -> the line names the dir, and Requests() == 0}, each also given --index-dir <tmp>/idx, and each run as codebox tools, as codebox mcp with stdin open, as codebox call with a valid request and as codebox serve --listen 127.0.0.1:0; assert exit 1 within 10s, stdout == \"\", stderr is exactly one line, beginning \"codebox: <path> cannot be written: \" where <path> is the row's directory as given (TMPDIR's value, or --dir) passed through filepath.Clean, no \"serving MCP at\" line, and <tmp>/idx does not exist (nothing was indexed); and --clone-url <the server> --read-only --dir <missing dir under a 0555 parent> -> exit 1 naming the dir (the clone's --dir is probed even with --read-only); and --dir <the 0555 fixture> --read-only as codebox tools -> exit 0 listing code_mode"
+          }
+        },
+        {
+          "id": "REQ-2.3",
+          "pattern": "event_driven",
+          "condition": "the image runs as a UID with no passwd entry and GID 0, with no capabilities and no privilege escalation, with --clone-url and the default --dir",
+          "action": "clone into /repo, keep the index in /var/lib/codebox/index and serve, as an arbitrary UID with group 0",
+          "contract": "the clone is in /repo, the index's manifest is under /var/lib/codebox/index, and the session's work, a push included, succeeds",
+          "check": {
+            "same_as": "PATH-1"
+          }
+        },
+        {
+          "id": "REQ-2.4",
+          "pattern": "event_driven",
+          "condition": "the image runs rootless with --userns=keep-id and the developer's checkout mounted at /repo",
+          "action": "leave every file it writes in the mounted checkout owned by the developer's UID",
+          "contract": "after a script that writes a file and commits, the new file and the new objects under .git/objects belong to the UID that ran podman",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in the image tests in cmd/codebox/image_test.go (run by make test-image; skipped unless AGENTKIT_IMAGE_TESTS=1 and podman is on PATH, under -short, and when the repository root's .git is not a directory), TestImageKeepsTheDevelopersOwnership (run only on Linux with a rootless Podman, podman info --format {{.Host.Security.Rootless}} printing true, and skipped otherwise, saying why): a go-git fixture on fix/x with an https origin that nothing listens on; podman run --rm -i --userns=keep-id -v <fixture>:/repo:Z -e CODEBOX_AUTHOR_NAME=Dev -e CODEBOX_AUTHOR_EMAIL=dev@x -e CODEBOX_PROTECT= <image> call --request /dev/stdin with the script 'write_file(path=\"new.txt\", content=\"n\"); git_add(paths=[\"new.txt\"]); print(git_commit(message=\"m\")[\"sha\"])'; assert exit 0 and ok true; new.txt and every file under .git/objects modified after the start have Uid == os.Getuid(); the commit's author is Dev <dev@x>"
+          }
+        }
+      ]
+    },
+    {
+      "id": "REQ-3",
+      "title": "Publish the image on a codebox release tag",
+      "rationale": "A tag of cmd/codebox publishes the image; its version must come from that tag and no other on the same commit.",
+      "system": "release workflow",
+      "criteria": [
+        {
+          "id": "REQ-3.1",
+          "pattern": "event_driven",
+          "condition": ".github/scripts/image-version.sh is run in a git checkout with a tag prefix as its argument, or with none",
+          "action": "print version=<version> and is_release=<true|false>: with a prefix, the version of the tag <prefix>v* on HEAD without the prefix and the v (is_release=true), else git describe --tags --match '<prefix>v*' without them, else the short SHA (is_release=false); with no prefix, the exact tag on HEAD, else git describe --tags, else the short SHA, without a leading v",
+          "contract": "exactly two lines on stdout, version=... then is_release=...; exit 0",
+          "check": {
+            "kind": "integration",
+            "pseudocode": "in cmd/codebox/release_test.go, TestTheImageVersionComesFromThePrefixedTag (skipped on Windows and without git and bash): a temporary repository with commits A and B (HEAD), every tag lightweight (git tag <name>), as the project's release tags are; rows {B tagged v0.12.0, codesearch/v0.12.0 and cmd/codebox/v0.12.0, prefix cmd/codebox/ -> 0.12.0, true; B tagged only v0.12.0, A tagged cmd/codebox/v0.11.0, prefix cmd/codebox/ -> 0.11.0-1-g<B short>, false; no tags, prefix cmd/codebox/ -> <B short>, false; B tagged v0.12.0, no prefix -> 0.12.0, true; A tagged v0.11.0, no prefix -> 0.11.0-1-g<B short>, false; B tagged v0.12.0 and codesearch/v0.13.0, A tagged cmd/codebox/v0.11.0, prefix cmd/codebox/ -> 0.11.0-1-g<B short>, false; no tags, no prefix -> <B short>, false; B tagged codesearch/v0.13.0 only, no prefix -> codesearch/v0.13.0, true}; run bash .github/scripts/image-version.sh [prefix] there; assert exit 0 and stdout == \"version=<v>\\nis_release=<r>\\n\" exactly"
+          }
+        }
+      ]
+    }
+  ],
+  "execution_paths": [
+    {
+      "id": "PATH-1",
+      "title": "A remote harness works on a clone in the image as an arbitrary UID",
+      "steps": [
+        {
+          "actor": "operator",
+          "action": "runs the image as UID 54321 in group 0 with --cap-drop=ALL and no-new-privileges, the git token and CA mounted as files, CODEBOX_TOKEN set and the port published: serve --listen :8080 --clone-url <https remote> --ref main --allow ls"
+        },
+        {
+          "actor": "codebox",
+          "action": "clones main into /repo as that UID and listens"
+        },
+        {
+          "actor": "harness",
+          "action": "opens a session with the bearer token"
+        },
+        {
+          "actor": "harness",
+          "action": "runs a script that searches with code_search, creates and checks out fix/x, edits a file, runs ls through run_command, and calls git_add, git_commit and git_push"
+        },
+        {
+          "actor": "git tools",
+          "action": "push refs/heads/fix/x over HTTPS with the token"
+        },
+        {
+          "actor": "HTTPS remote",
+          "action": "holds fix/x at the new commit"
+        }
+      ],
+      "smoke": {
+        "real_components": [
+          "the image built from containers/codebox/Containerfile",
+          "podman",
+          "the codebox binary in it",
+          "mcpserve's ServeListen",
+          "the MCP Go SDK client over Streamable HTTP",
+          "code_mode and code_search",
+          "gittools over go-git",
+          "git http-backend behind testutil.GitServer on the host"
+        ],
+        "setup": [
+          "AGENTKIT_IMAGE_TESTS=1 and podman on PATH",
+          "a testutil.GitServer with Listen 0.0.0.0:0, Hosts [host.containers.internal] and Token gtok, whose bare repository has main",
+          "the token and the CA written to files of mode 0o644",
+          "git on PATH"
+        ],
+        "end_state": [
+          "the server's fix/x is the commit the script made",
+          "code_search returned at least one file",
+          "run_command ls listed the clone's files",
+          "a manifest.json exists under /var/lib/codebox/index in the container",
+          "/repo in the container is the clone, owned by UID 54321",
+          "the container exits with 143 after podman stop"
+        ],
+        "pseudocode": "in the image tests in cmd/codebox/image_test.go (run by make test-image; skipped unless AGENTKIT_IMAGE_TESTS=1 and podman is on PATH, under -short, and when the repository root's .git is not a directory), TestImageServesARemoteHarnessAsAnArbitraryUID: start the git server; podman run -d --user 54321:0 --cap-drop=ALL --security-opt=no-new-privileges -p 127.0.0.1::8080 -v <token file>:/run/secrets/git-token:ro,Z -v <ca file>:/run/secrets/git-ca.pem:ro,Z -e CODEBOX_TOKEN=btok -e CODEBOX_GIT_TOKEN_FILE=/run/secrets/git-token -e CODEBOX_GIT_CA_FILE=/run/secrets/git-ca.pem -e CODEBOX_AUTHOR_NAME=Op -e CODEBOX_AUTHOR_EMAIL=op@x <image> serve --listen :8080 --clone-url <the server's URL with its host replaced by host.containers.internal> --ref main --allow ls; read the published port with podman port; wait for the serving line in podman logs; one SDK client with Authorization: Bearer btok runs the script; podman exec <c> find /var/lib/codebox/index -name manifest.json -> non-empty; podman exec <c> stat -c %u /repo/.git -> 54321; podman stop; podman wait -> 143; podman rm the container; assert the end state from the server's bare repository"
+      }
+    }
+  ],
+  "external_apis": []
+}
