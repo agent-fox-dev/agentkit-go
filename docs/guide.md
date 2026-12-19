@@ -25,6 +25,7 @@ in the [architecture](architecture.md) document.
 - [Serving tools to another harness over MCP](#serving-tools-to-another-harness-over-mcp)
 - [Serving the tools from the command line](#serving-the-tools-from-the-command-line)
 - [Indexed code search](#indexed-code-search)
+- [Git tools](#git-tools)
 - [Testing without a model](#testing-without-a-model)
 - [Troubleshooting](#troubleshooting)
 
@@ -481,6 +482,44 @@ ts, err := tools.For(ws, opts)
 The index is built on the first query and kept up to date as the tools write
 files. See [`codesearch/README.md`](../codesearch/README.md) and
 [`examples/indexedsearch`](../examples/indexedsearch).
+
+## Git tools
+
+The nested `gittools` module gives a model git over one checkout: sixteen
+tools from `git_status` to `git_push`, on go-git, so the machine needs no git
+binary and no repository hook runs. You decide what they may do; the model
+decides none of it:
+
+```go
+repo, err := gittools.New(dir, gittools.Options{
+	Token:       token,        // basic auth to the remotes; never in a result
+	CABundle:    caPEM,        // PEM, trusted beside the system's
+	AuthorName:  "Review Bot", // on every commit and annotated tag
+	AuthorEmail: "bot@example.com",
+	OnRefChange: func(c gittools.RefChange) {
+		log.Printf("%s: %s %s %s -> %s", c.Tool, c.Op, c.Ref, c.Old, c.New)
+	},
+})
+if err != nil {
+	return err
+}
+rn, err := runner.New(runner.Toolset{Tools: repo.Tools()})
+if err != nil {
+	return err
+}
+res := rn.Call(ctx, "git_branch", json.RawMessage(`{"action": "create", "name": "fix/x"}`))
+```
+
+The defaults are the safe ones. The tools may reach `origin` alone, and
+never a URL the model names. The branch `origin/HEAD` points to is
+protected: a commit, merge, reset, pull or push that would move it answers
+`protected_branch`, while checking it out, reading it and branching from it
+still work. Merges and pulls only fast-forward. A failure is a result with a
+code such as `dirty_worktree` or `not_fast_forward`, never a Go error. Set
+`Remotes`, `Protect` and `ReadOnly` to change what is allowed
+([configuration](configuration.md#git-tools-gittoolsoptions)). Pass a
+`codesearch` index as `Options.Index`, and a checkout or a reset marks it
+stale. Every tool and code is listed in the [API map](api.md#git-tools).
 
 ## Testing without a model
 

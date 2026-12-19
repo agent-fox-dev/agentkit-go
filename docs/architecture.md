@@ -30,10 +30,13 @@ disagree, fix this file.
 ## Shape
 
 One Go module, `github.com/agent-fox-dev/agentkit-go` (`go 1.27`), plus
-five nested modules with their own `go.mod`, none of them in the root build
+six nested modules with their own `go.mod`, none of them in the root build
 graph:
 
 - [`codesearch/`](../codesearch), the zoekt-backed index;
+- [`gittools/`](../gittools) (`…/gittools`), git over one repository as
+  sixteen tools on go-git, with no git binary. It requires the root module
+  through `replace ../` and go-git, whose graph stays out of the root's;
 - [`mcpserve/`](../mcpserve) (`…/mcpserve`), the MCP server for a `Runner`'s
   tools, on stdio or on loopback HTTP behind a bearer token, for a harness on
   the same machine. It requires the root module through `replace ../`,
@@ -82,7 +85,7 @@ an embedder configures.
 
 First-party imports, from
 `go list -f '{{.ImportPath}}: {{join .Imports " "}}' ./...` (tests excluded),
-run in the root module and in `codesearch`, `mcpserve` and `cmd/agentkit-tools`.
+run in the root module and in `codesearch`, `gittools`, `mcpserve` and `cmd/agentkit-tools`.
 The nested example modules `examples/indexedsearch` and `examples/toolserver`
 are programs and not listed. A package marked "tests
 only" exists for tests: it holds only test files, or only test files import it.
@@ -123,6 +126,7 @@ only" exists for tests: it holds only test files, or only test files import it.
 | `.` (root, `agentkit`) | `core`, `catalog`, `prompt`, `provider`, `provider/anthropic`, `provider/openrouter`, `provider/ollama`, `runner`, `internal/envlookup` | |
 | `examples/{agentdemo,codemode,codingagent,customtools,mcp}` (programs) | `.`, `codemode`, `core`, `guard`, `mcp`, `provider/anthropic`, `provider/faux`, `schema`, `tools`, `wire`, `workspace`, by program | |
 | `codesearch` (nested module) | `core`, `outline`, `output`, `schema`, `tools`, `workspace`, `internal/pathutil` | `github.com/sourcegraph/zoekt` |
+| `gittools` (nested module) | `core`, `schema`, `tools` | `github.com/go-git/go-git/v5` |
 
 What follows from it:
 
@@ -160,6 +164,14 @@ What follows from it:
   `workspace`: it serves whatever tools a runner holds.
 - `codesearch` imports `core`, `outline`, `output`, `schema`, `tools` and
   `workspace`, and not the root.
+- `gittools` imports `core` and `schema` for its tools, and `tools` only for
+  the `tools.Index` it tells about working-tree changes and the
+  `tools.DefaultByteLimit` it cuts diffs at; not `workspace`, and not the
+  root. It sits beside `codesearch` as a tool provider: an embedder adds
+  `Repo.Tools()` to a toolset as it adds the built-in tools, and passes the
+  same `codesearch` index as `Options.Index`, so a checkout or a reset marks
+  the index stale. Ref changes leave it through `Options.OnRefChange`, after
+  the change, for the embedder to log or audit.
 - A test in `internal/policy` holds the tools-only packages to this: `runner`,
   `codemode`, `core`, `schema`, `guard` and `mcpserve` may not come to import
   a tree-sitter package, the root package, a provider or a provider's SDK.
@@ -200,6 +212,7 @@ What follows from it:
 | `internal/toolconformance` | Tests only: the conformance case table of the built-in tools, run against `tools.For`. |
 | `internal/providerconformance` | Tests only: the opt-in live tests of the three providers (below). Its only non-test file is `doc.go`. |
 | `mcpserve` | The MCP server (nested module): one MCP tool per tool of a `runner.Runner`, every call through `Runner.Call`, served on stdio (`ServeStdio`) or on loopback HTTP behind a bearer token (`ServeLoopback`). |
+| `gittools` | The git tools (nested module): `New` opens a checkout with go-git and `Repo.Tools()` returns sixteen tools that read, change, and fetch and push it, within the remotes and protected branches the embedder chose. |
 | `cmd/agentkit-tools` | The `agentkit-tools` command (nested module): the tool set of one directory, served as an MCP session (`mcp`), as one call from a request file (`call`) or as a listing (`tools`). |
 
 ## The embedder's path

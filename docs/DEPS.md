@@ -52,6 +52,12 @@ graph holds nothing the root module's lacks. It covers the nested
 only the root, codesearch and mcpserve modules directly. The
 `codesearch` module is separate and not covered: its zoekt graph stays out of
 the root module's, and `cmd/agentkit-tools` carries it as codesearch does.
+The `gittools` module is separate too. It requires the root module and
+`github.com/go-git/go-git/v5` v5.19.3 directly: go-git is a pure-Go git
+implementation, so the git tools need no git binary in the machine or the
+container that runs them, and it brings a graph of its own (ssh, crypto, diff
+and file-system packages) that a nested module keeps out of the root's, so
+only an embedder that imports `gittools` pays for it.
 
 ## `github.com/anthropics/anthropic-sdk-go`
 

@@ -103,20 +103,21 @@ effort).
 go get github.com/agent-fox-dev/agentkit-go
 ```
 
-Two optional parts are separate Go modules, so you only pay for their
-dependencies when you use them, and the `agentkit-tools` command is a third:
+Three optional parts are separate Go modules, so you only pay for their
+dependencies when you use them, and the `agentkit-tools` command is a fourth:
 
 | Module | Adds |
 |---|---|
 | `github.com/agent-fox-dev/agentkit-go/mcpserve` | Serving a set of tools over MCP to another harness. |
 | `github.com/agent-fox-dev/agentkit-go/codesearch` | An indexed `code_search` tool for large repositories. |
+| `github.com/agent-fox-dev/agentkit-go/gittools` | Git over one repository as tools, from `git_status` to `git_push`, with no git binary. |
 | `github.com/agent-fox-dev/agentkit-go/cmd/agentkit-tools` | The `agentkit-tools` command: `go install github.com/agent-fox-dev/agentkit-go/cmd/agentkit-tools@latest`. |
 
 ## Documentation
 
 | Document | Read it to |
 |---|---|
-| [User guide](docs/guide.md) | Learn each part with examples: providers and credentials, tools and the guard, code mode, MCP, running tools without a model, serving tools over MCP, serving them from the command line, code search. **Start here.** |
+| [User guide](docs/guide.md) | Learn each part with examples: providers and credentials, tools and the guard, code mode, MCP, running tools without a model, serving tools over MCP, serving them from the command line, code search, git. **Start here.** |
 | [Examples](examples/README.md) | Run eight small, self-contained programs, most of them offline. |
 | [API map](docs/api.md) | Find the package and identifier for a task. |
 | [Configuration reference](docs/configuration.md) | Look up every option, environment variable, default and limit. |
