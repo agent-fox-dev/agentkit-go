@@ -3,6 +3,7 @@ package main
 import (
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -17,22 +18,23 @@ func TestTheProgramDrivesTheCommandInBothModes(t *testing.T) {
 	if res.Exit != 0 {
 		t.Fatalf("go run exited %d:\n%s\n%s", res.Exit, res.Stdout, res.Stderr)
 	}
-	wants := []string{"codebox serves read_file", "code_mode", "toolserver example completed successfully"}
+	if !slices.Contains(strings.Split(res.Stdout, "\n"), "codebox serves code_mode") {
+		t.Errorf("no line is exactly %q:\n%s", "codebox serves code_mode", res.Stdout)
+	}
+	wants := []string{"call: code_mode read 3 files", "toolserver example completed successfully"}
 	if runtime.GOOS == "windows" {
-		wants = []string{"code_search is not served on this platform", "toolserver example completed successfully"}
+		wants = append(wants, "code_search is not served on this platform")
 	} else {
 		wants = append(wants,
 			"session: code_search for needle found a.go",
-			"session: after edit_file, code_search for fresh_marker found b.go",
-			"call: code_search for needle found a.go",
-			"call: code_mode read 3 files")
+			"session: after edit_file, code_search for fresh_marker found b.go")
 	}
 	for _, w := range wants {
 		if !strings.Contains(res.Stdout, w) {
 			t.Errorf("the output lacks %q:\n%s", w, res.Stdout)
 		}
 	}
-	if left, _ := filepath.Glob(filepath.Join(tmp, "agentkit-toolserver-example-*")); len(left) > 0 {
+	if left, _ := filepath.Glob(filepath.Join(tmp, "codebox-toolserver-example-*")); len(left) > 0 {
 		t.Errorf("left behind: %v", left)
 	}
 }

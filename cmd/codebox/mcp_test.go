@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agent-fox-dev/agentkit-go/core"
 	agentmcp "github.com/agent-fox-dev/agentkit-go/mcp"
 	"github.com/agent-fox-dev/agentkit-go/wire"
 )
@@ -57,8 +58,19 @@ func startSession(t *testing.T, args ...string) *session {
 	return s
 }
 
-// text is the text of a tools/call result.
+// call is the text of a tools/call result, and fails the test when the call
+// is an error.
 func (s *session) call(t *testing.T, name string, args map[string]any) string {
+	t.Helper()
+	text, isErr := s.try(t, name, args)
+	if isErr {
+		t.Fatalf("%s failed: %s", name, text)
+	}
+	return text
+}
+
+// try is the text of a tools/call result and whether the result is an error.
+func (s *session) try(t *testing.T, name string, args map[string]any) (string, bool) {
 	t.Helper()
 	res, err := s.conn.Call(context.Background(), name, args)
 	if err != nil {
@@ -70,10 +82,7 @@ func (s *session) call(t *testing.T, name string, args map[string]any) string {
 			b.WriteString(tc.Text)
 		}
 	}
-	if res.IsError {
-		t.Fatalf("%s failed: %s", name, b.String())
-	}
-	return b.String()
+	return b.String(), res.IsError
 }
 
 func TestAHarnessSearchesEditsAndSearchesAgainInOneSession(t *testing.T) {
@@ -87,20 +96,28 @@ func TestAHarnessSearchesEditsAndSearchesAgainInOneSession(t *testing.T) {
 	for _, tl := range list {
 		names = append(names, tl.Name)
 	}
-	// The MCP SDK lists a server's tools by name; the set is the served one.
-	want := parseListing(t, run(t, "tools", "--dir", dir).stdout).names()
-	if !slices.Equal(slices.Sorted(slices.Values(names)), slices.Sorted(slices.Values(want))) {
-		t.Fatalf("tools/list = %v, want the tools %v", names, want)
+	if !slices.Equal(names, []string{"code_mode"}) {
+		t.Fatalf("tools/list = %v, want [code_mode]", names)
 	}
-	if slices.Contains(names, "code_search") {
-		if got := s.call(t, "code_search", map[string]any{"query": "needle"}); !strings.Contains(got, "a.go") {
+	var desc string
+	for _, tl := range list {
+		desc = tl.Description
+	}
+	want := wantTools(t, dir)
+	var wantNames []string
+	for _, tl := range want {
+		wantNames = append(wantNames, tl.Name)
+	}
+	declaresExactly(t, desc, allTools(t, dir), wantNames)
+	searches := slices.ContainsFunc(want, func(tl core.Tool) bool { return tl.Name == "code_search" })
+	if searches {
+		if got := s.call(t, "code_mode", map[string]any{"script": searchScript("needle")}); !strings.Contains(got, "a.go") {
 			t.Fatalf("the first search did not find a.go:\n%s", got)
 		}
 	}
-	s.call(t, "edit_file", map[string]any{"path": "b.go", "edits": []any{map[string]any{
-		"old_string": "func Other() int { return 2 }", "new_string": "func Other() int { return 2 } // fresh_marker"}}})
-	if slices.Contains(names, "code_search") {
-		if got := s.call(t, "code_search", map[string]any{"query": "fresh_marker"}); !strings.Contains(got, "b.go") {
+	s.call(t, "code_mode", map[string]any{"script": markScript})
+	if searches {
+		if got := s.call(t, "code_mode", map[string]any{"script": searchScript("fresh_marker")}); !strings.Contains(got, "b.go") {
 			t.Fatalf("the search after the edit did not find b.go:\n%s", got)
 		}
 	}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -151,6 +152,21 @@ func scriptRequest(t *testing.T, script string) string {
 	}
 	return writeRequest(t, string(body))
 }
+
+// searchScript is a code_mode script that searches for query with
+// code_search, fails when the search does, and prints what it found.
+func searchScript(query string) string {
+	return fmt.Sprintf(`r = code_search(query=%q)
+if is_error(r):
+    fail(r.error + ": " + r.detail)
+print(r)`, query)
+}
+
+// markScript is a code_mode script that edits b.go to hold fresh_marker, and
+// fails when the edit does.
+const markScript = `r = edit_file(path="b.go", edits=[{"old_string": "func Other() int { return 2 }", "new_string": "func Other() int { return 2 } // fresh_marker"}])
+if is_error(r):
+    fail(r.error + ": " + r.detail)`
 
 // script runs `codebox call --dir dir` with a code_mode request holding
 // script, and the further args, and returns the result it wrote. The command

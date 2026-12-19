@@ -48,9 +48,20 @@ func TestTheListingHasTheFourKeysAndDefaultSchemas(t *testing.T) {
 		t.Errorf("bare: schemas = %s, %s", got[1]["input_schema"], got[1]["output_schema"])
 	}
 
-	res := run(t, "tools", "--dir", sampleTree(t))
+	dir := sampleTree(t)
+	res := run(t, "tools", "--dir", dir)
 	if res.exit != 0 {
 		t.Fatalf("exit %d, stderr %s", res.exit, res.stderr)
 	}
-	parseListing(t, res.stdout)
+	l := parseListing(t, res.stdout)
+	if !slices.Equal(l.names(), []string{"code_mode"}) {
+		t.Fatalf("names = %v, want [code_mode]", l.names())
+	}
+	var desc string
+	if err := json.Unmarshal(l.get("code_mode")["description"], &desc); err != nil {
+		t.Fatal(err)
+	}
+	all := allTools(t, dir)
+	want := append(append(slices.Clone(builtinNames), searchNames(all)...), gitNames...)
+	declaresExactly(t, desc, all, want)
 }

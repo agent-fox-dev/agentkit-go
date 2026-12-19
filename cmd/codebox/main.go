@@ -1,10 +1,11 @@
 // Command codebox serves one directory, a git repository, to a model through
-// code mode: AgentKit's tools, code_search and code_mode, to a harness or a
-// relay that runs beside it.
+// code mode, to a harness or a relay that runs beside it: one tool, code_mode,
+// whose scripts call AgentKit's file tools, code_search and the git tools, and
+// the shell only when --allow names the programs it may run.
 //
 //	codebox mcp   [flags]   one MCP session on stdin and stdout
 //	codebox call  [flags]   one call read from a request file
-//	codebox tools [flags]   the served tool definitions as JSON
+//	codebox tools [flags]   the served tool definition as JSON
 //	codebox --version
 //
 // Every flag also takes its value from the variable CODEBOX_ and its name
@@ -35,18 +36,19 @@ const usage = `usage: codebox <command> [flags]
 commands:
   mcp     serve one MCP session on stdin and stdout
   call    make one call read from --request <file>
-  tools   print the served tool definitions as a JSON array
+  tools   print the served tool definition, code_mode's, as a JSON array
 
   codebox --version prints the version.
 
 flags of every command, each also read from CODEBOX_<NAME> (CODEBOX_ALLOW for
 --allow) when the command line does not give it:
   --dir <path>               the directory to serve (default: the working directory)
-  --tools a,b,c              serve only the named tools
-  --read-only                leave out write_file, edit_file, execute and run_command
+  --tools a,b,c              bind only the named tools into code_mode
+  --read-only                bind only the tools that read: no write_file,
+                             edit_file, execute, run_command or git tool that writes
   --index-dir <path>         keep the code_search index there for later processes
                              (default: a temporary index)
-  --allow a,b,c              the programs the shell may run
+  --allow a,b,c              the programs the shell may run (default: no shell)
   --protect a,b,c            the branches no git tool may move (glob patterns)
   --remotes a,b,c            the remotes the git tools may use (default: origin)
   --git-token-file <path>    the HTTPS token sent to the remotes

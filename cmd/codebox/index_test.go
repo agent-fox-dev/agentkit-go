@@ -13,10 +13,10 @@ import (
 	"github.com/agent-fox-dev/agentkit-go/internal/testutil"
 )
 
-// searchRequest is a request file for a code_search of query.
+// searchRequest is a request file for a code_mode call of searchScript.
 func searchRequest(t *testing.T, query string) string {
 	t.Helper()
-	return writeRequest(t, fmt.Sprintf(`{"name":"code_search","input":{"query":%q}}`, query))
+	return scriptRequest(t, searchScript(query))
 }
 
 // manifests are the store manifests under indexDir.
@@ -246,11 +246,10 @@ func TestASessionsEditIsSeenByALaterSingleCall(t *testing.T) {
 	}
 	indexDir := t.TempDir()
 	s := startSession(t, "--dir", dir, "--index-dir", indexDir)
-	if got := s.call(t, "code_search", map[string]any{"query": "needle"}); !strings.Contains(got, "a.go") {
+	if got := s.call(t, "code_mode", map[string]any{"script": searchScript("needle")}); !strings.Contains(got, "a.go") {
 		t.Fatalf("the session's search: %s", got)
 	}
-	s.call(t, "edit_file", map[string]any{"path": "b.go", "edits": []any{map[string]any{
-		"old_string": "func Other() int { return 2 }", "new_string": "func Other() int { return 2 } // fresh_marker"}}})
+	s.call(t, "code_mode", map[string]any{"script": markScript})
 	if err := s.conn.Close(); err != nil {
 		t.Fatal(err)
 	}

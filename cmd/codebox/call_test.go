@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -60,9 +61,9 @@ func TestACallWritesOneResultObjectWithTheServedText(t *testing.T) {
 	for _, c := range []struct {
 		name, body string
 	}{
-		{"read a file", `{"name":"read_file","input":{"path":"a.go"}}`},
-		{"read a missing file", `{"name":"read_file","input":{"path":"missing.go"}}`},
-		{"no input", `{"name":"list_files"}`},
+		{"read a file", `{"name":"code_mode","input":{"script":"print(read_file(path=\"a.go\")[\"content\"])"}}`},
+		{"read a missing file", `{"name":"code_mode","input":{"script":"r = read_file(path=\"missing.go\")\nprint(r.error if is_error(r) else \"read\")"}}`},
+		{"a result value", `{"name":"code_mode","input":{"script":"result = list_files()"}}`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			res := run(t, "call", "--dir", dir, "--request", writeRequest(t, c.body))
@@ -170,7 +171,7 @@ func TestABadRequestOrTimeoutMakesNoCall(t *testing.T) {
 }
 
 func TestAnInputThatIsNotAnObjectIsInvalidArguments(t *testing.T) {
-	res := run(t, "call", "--dir", sampleTree(t), "--request", writeRequest(t, `{"name":"read_file","input":[1]}`))
+	res := run(t, "call", "--dir", sampleTree(t), "--request", writeRequest(t, `{"name":"code_mode","input":[1]}`))
 	if res.exit != 0 {
 		t.Fatalf("exit %d, stderr %s", res.exit, res.stderr)
 	}
@@ -181,20 +182,31 @@ func TestAnInputThatIsNotAnObjectIsInvalidArguments(t *testing.T) {
 
 func TestANameThatIsNotServedIsUnknownTool(t *testing.T) {
 	dir := sampleTree(t)
+	s := startSession(t, "--dir", dir)
 	for _, c := range []struct {
-		name, body string
-		flags      []string
+		name  string
+		input map[string]any
 	}{
-		{"no such tool", `{"name":"no_such_tool"}`, nil},
-		{"left out by --read-only", `{"name":"write_file","input":{"path":"made.txt","content":"x"}}`, []string{"--read-only"}},
+		{"read_file", map[string]any{"path": "a.go"}},
+		{"write_file", map[string]any{"path": "made.txt", "content": "x"}},
+		{"git_status", map[string]any{}},
+		{"code_search", map[string]any{"query": "x"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			res := run(t, append([]string{"call", "--dir", dir, "--request", writeRequest(t, c.body)}, c.flags...)...)
+			body, err := json.Marshal(map[string]any{"name": c.name, "input": c.input})
+			if err != nil {
+				t.Fatal(err)
+			}
+			res := run(t, "call", "--dir", dir, "--request", writeRequest(t, string(body)))
 			if res.exit != 0 {
 				t.Fatalf("exit %d, stderr %s", res.exit, res.stderr)
 			}
 			if got := parseCall(t, res.stdout); got.OK || got.Error != "unknown_tool" {
-				t.Fatalf("ok %v, error %q; want unknown_tool", got.OK, got.Error)
+				t.Fatalf("codebox call: ok %v, error %q; want unknown_tool", got.OK, got.Error)
+			}
+			_, err = s.conn.Call(context.Background(), c.name, c.input)
+			if want := fmt.Sprintf("unknown tool %q", c.name); err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("in a session: %v; want an error containing %s", err, want)
 			}
 			if _, err := os.Stat(filepath.Join(dir, "made.txt")); err == nil {
 				t.Fatal("a tool that is not served wrote a file")
@@ -231,11 +243,11 @@ func TestARelayListsAndCallsInSingleProcesses(t *testing.T) {
 		t.Fatalf("tools: exit %d, stderr %s", l.exit, l.stderr)
 	}
 	names := parseListing(t, l.stdout).names()
-	if len(names) == 0 || names[len(names)-1] != "code_mode" {
+	if !slices.Equal(names, []string{"code_mode"}) {
 		t.Fatalf("listing = %v", names)
 	}
-	if slices.Contains(names, "code_search") {
-		res := run(t, "call", "--dir", dir, "--request", writeRequest(t, `{"name":"code_search","input":{"query":"needle"}}`))
+	if len(searchNames(allTools(t, dir))) > 0 {
+		res := run(t, "call", "--dir", dir, "--request", searchRequest(t, "needle"))
 		if res.exit != 0 {
 			t.Fatalf("code_search: exit %d, stderr %s", res.exit, res.stderr)
 		}
@@ -256,7 +268,7 @@ func TestACodeModeScriptRunsItsCallsInOneProcess(t *testing.T) {
 	dir := sampleTree(t)
 	search := `h = code_search(query="needle")` + "\n"
 	searches := 1
-	if !slices.Contains(parseListing(t, run(t, "tools", "--dir", dir).stdout).names(), "code_search") {
+	if len(searchNames(allTools(t, dir))) == 0 {
 		search, searches = "", 0
 	}
 	src := search + `files = parallel([call(read_file, path=p) for p in ["a.go", "b.go", "c.go"]])
