@@ -126,7 +126,7 @@ only" exists for tests: it holds only test files, or only test files import it.
 | `.` (root, `agentkit`) | `core`, `catalog`, `prompt`, `provider`, `provider/anthropic`, `provider/openrouter`, `provider/ollama`, `runner`, `internal/envlookup` | |
 | `examples/{agentdemo,codemode,codingagent,customtools,mcp}` (programs) | `.`, `codemode`, `core`, `guard`, `mcp`, `provider/anthropic`, `provider/faux`, `schema`, `tools`, `wire`, `workspace`, by program | |
 | `codesearch` (nested module) | `core`, `outline`, `output`, `schema`, `tools`, `workspace`, `internal/pathutil` | `github.com/sourcegraph/zoekt` |
-| `gittools` (nested module) | `core`, `schema`, `tools` | `github.com/go-git/go-git/v5` |
+| `gittools` (nested module) | `core`, `schema`, `tools` | `github.com/go-git/go-git/v5`, `github.com/sergi/go-diff` |
 
 What follows from it:
 
@@ -169,9 +169,13 @@ What follows from it:
   `tools.DefaultByteLimit` it cuts diffs at; not `workspace`, and not the
   root. It sits beside `codesearch` as a tool provider: an embedder adds
   `Repo.Tools()` to a toolset as it adds the built-in tools, and passes the
-  same `codesearch` index as `Options.Index`, so a checkout or a reset marks
-  the index stale. Ref changes leave it through `Options.OnRefChange`, after
-  the change, for the embedder to log or audit.
+  same `codesearch` index as `Options.Index`, so every call that changes
+  working-tree files marks the index stale. Ref changes leave it through
+  `Options.OnRefChange`, after the change, for the embedder to log or audit;
+  a write that fails after go-git moved a ref still reports the move. Each
+  allowed remote's URL is read once, in `New`, and is the only one contacted;
+  only `Detail` is scrubbed of the token and those URLs
+  ([ADR 11](adr/11-scrub-only-what-the-git-tools-say-themselves.md)).
 - A test in `internal/policy` holds the tools-only packages to this: `runner`,
   `codemode`, `core`, `schema`, `guard` and `mcpserve` may not come to import
   a tree-sitter package, the root package, a provider or a provider's SDK.

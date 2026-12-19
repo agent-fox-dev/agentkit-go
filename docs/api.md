@@ -196,7 +196,7 @@ package, and so links no model provider's SDK.
 
 | Identifier | Shape |
 |---|---|
-| `gittools.New` | `New(dir string, opts Options) (*Repo, error)`: opens the checkout whose root is `dir`, with no network call. A `dir` that is not a repository's root is no error: every tool of the `Repo` answers `not_a_repository`. Refuses a remote in `Options.Remotes` the repository lacks (`ErrUnknownRemote`) and an allowed remote whose first URL is not `https://` (`ErrUnsupportedRemote`) |
+| `gittools.New` | `New(dir string, opts Options) (*Repo, error)`: opens the checkout whose root is `dir`, with no network call, and reads each allowed remote's URL, the only one its tools contact. Refuses a malformed `Protect` pattern (`path.ErrBadPattern`). A `dir` that is not a repository's root is no error: every tool of the `Repo` answers `not_a_repository`. Refuses a remote in `Options.Remotes` the repository lacks (`ErrUnknownRemote`) and an allowed remote whose first URL is not `https://` (`ErrUnsupportedRemote`) |
 | `gittools.Options` | `Remotes`, `Protect`, `Token`, `CABundle`, `AuthorName`, `AuthorEmail`, `ReadOnly`, `Index tools.Index`, `OnRefChange func(RefChange)` ([configuration](configuration.md#git-tools-gittoolsoptions)) |
 | `Repo.Tools` | `Tools() []core.Tool`: the sixteen tools below, or the five that read when `ReadOnly` is set. They run one call at a time |
 | `Repo.Remotes` | `Remotes() []string`: the allowed remotes, in order; the first is the default of `git_fetch` and `git_push` |
@@ -214,7 +214,7 @@ package, and so links no model provider's SDK.
 | `git_restore` | Unstages `paths` with `staged`, or discards their working-tree changes. |
 | `git_commit` | Commits the staged changes with the operator's author and committer. |
 | `git_branch` | Lists, creates (at `from`, without switching) or deletes a local branch. |
-| `git_checkout` | Switches to a local branch, or detaches HEAD at a commit; refused while a tracked file has a change. |
+| `git_checkout` | Switches to a local branch, or detaches HEAD at a commit; refused while a tracked file has a change or an untracked file is where the target has one. |
 | `git_merge` | Fast-forwards the current branch to `ref`; a diverged ref is refused. |
 | `git_reset` | Moves the current branch (or a detached HEAD) to `ref`, `soft`, `mixed` (the default) or `hard`; a hard reset keeps untracked files. |
 | `git_tag` | Lists, creates (annotated when given a `message`) or deletes a tag. |
@@ -223,24 +223,25 @@ package, and so links no model provider's SDK.
 | `git_push` | Pushes a local branch or tag to the same name on an allowed remote, forced with `force`. |
 
 A refusal is a `core.ToolResult` with `OK` false, one of these codes as
-`Error` and a `Detail` that says why, never a Go error. No `Detail` or `Text`
-carries the token or an allowed remote's URL.
+`Error` and a `Detail` that says why, never a Go error. No `Detail` carries
+the token or an allowed remote's URL; `Text` is the repository's own content,
+left as it is ([ADR 11](adr/11-scrub-only-what-the-git-tools-say-themselves.md)).
 
 | Code | When |
 |---|---|
 | `not_a_repository` | `New` was given a directory that is not a repository's root. |
-| `invalid_arguments` | The arguments do not parse, one the tool needs is missing, a path is outside the repository, or a name or mode is not valid. |
+| `invalid_arguments` | The arguments do not parse, one the tool needs is missing, a path is outside the repository or beyond a symbolic link, or a name or mode is not valid. |
 | `unknown_ref` | A ref names no commit; HEAD is detached where `git_pull` or `git_push` needs a branch; the upstream has no such branch. |
 | `unknown_remote` | A remote that is not allowed, a URL, or any remote while none is allowed; nothing is contacted. |
 | `not_found` | A path is not in the tree or matches no file, or the branch or tag to delete does not exist. |
 | `protected_branch` | A commit, merge, reset, pull, branch delete or push would move a protected branch; nothing is contacted. |
-| `dirty_worktree` | `git_checkout`, a fast-forward `git_merge` or `git_pull` while a tracked file has a staged or unstaged change. |
+| `dirty_worktree` | `git_checkout`, a fast-forward `git_merge` or `git_pull` while a tracked file has a staged or unstaged change, or while an untracked file sits where the target has one. |
 | `current_branch` | Deleting the branch that is checked out. |
 | `nothing_to_commit` | `git_commit` with nothing staged. |
 | `branch_exists`, `tag_exists` | Creating a branch or tag that exists. |
 | `not_fast_forward` | `git_merge` or `git_pull` of a history that diverged from HEAD. |
 | `rejected` | A push without `force` that is not a fast-forward; `Detail` carries go-git's reason. |
-| `auth_required` | The remote asks for a credential and no `Token` is set. |
+| `auth_required` | No `Token` is set and the remote asks for a credential (HTTP 401) or denies access (HTTP 403). |
 | `auth_failed` | The remote refused the token (HTTP 401) or denied it access (HTTP 403). |
 | `unreachable` | The connection was refused, the certificate is not trusted, or the call's context ended before the remote answered. |
 | `git_error` | Anything else, with go-git's message. |

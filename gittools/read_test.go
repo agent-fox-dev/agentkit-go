@@ -331,14 +331,16 @@ func TestLog_ListsCommitsNewestFirst(t *testing.T) {
 
 	g := newFixture(t)
 	at := func(m int) time.Time { return t0.Add(time.Duration(m) * time.Minute) }
-	c0 := g.commitAt("C0", map[string]string{"c.txt": "0\n"}, at(0))
+	// Author times run backwards, so only the commit time gives the order.
+	authored := func(m int) time.Time { return at(9 - m) }
+	c0 := g.commitTimes("C0", map[string]string{"c.txt": "0\n"}, authored(0), at(0))
 	g.branch("b", c0)
 	g.checkout("b")
-	g.commitAt("B1", map[string]string{"b.txt": "1\n"}, at(1))
-	b3 := g.commitAt("B3", map[string]string{"b.txt": "3\n"}, at(3))
+	g.commitTimes("B1", map[string]string{"b.txt": "1\n"}, authored(1), at(1))
+	b3 := g.commitTimes("B3", map[string]string{"b.txt": "3\n"}, authored(3), at(3))
 	g.checkout("main")
-	g.commitAt("M2", map[string]string{"m.txt": "2\n"}, at(2))
-	m4 := g.commitAt("M4", map[string]string{"m.txt": "4\n"}, at(4))
+	g.commitTimes("M2", map[string]string{"m.txt": "2\n"}, authored(2), at(2))
+	m4 := g.commitTimes("M4", map[string]string{"m.txt": "4\n"}, authored(4), at(4))
 	g.write("b.txt", "3\n")
 	g.stage("b.txt")
 	g.commitMerge("M5", at(5), m4, b3)
@@ -349,6 +351,9 @@ func TestLog_ListsCommitsNewestFirst(t *testing.T) {
 	}
 	if want := []string{"M5", "M4", "B3", "M2", "B1", "C0"}; !slices.Equal(subjects, want) {
 		t.Errorf("subjects = %v, want %v", subjects, want)
+	}
+	if len(d.Commits) > 2 && d.Commits[2].Date != authored(3).Format(time.RFC3339) {
+		t.Errorf("B3's date = %s, want its author date %s", d.Commits[2].Date, authored(3).Format(time.RFC3339))
 	}
 }
 
@@ -400,9 +405,13 @@ func TestShow_ACommitOrAFile(t *testing.T) {
 	}
 
 	c3 := f.commit("c3: big", map[string]string{"a.txt": xLines(400), "b.txt": xLines(360), "c.txt": xLines(80)})
-	d = data[showData](t, ok(t, call(t, r, "git_show", map[string]any{"ref": c3.String()})))
+	res = ok(t, call(t, r, "git_show", map[string]any{"ref": c3.String()}))
+	d = data[showData](t, res)
 	if len(d.Files) != 3 || d.Files[0].Patch == "" || d.Files[1].Patch == "" || d.Files[2].Patch != "" || !d.Truncated {
 		t.Errorf("a big commit is truncated as a diff is: truncated %v", d.Truncated)
+	}
+	if marker := fmt.Sprintf("[diff truncated at %d bytes]", tools.DefaultByteLimit); !strings.HasSuffix(res.Text, marker) {
+		t.Errorf("git_show Text ends %q, want the marker %q", res.Text[max(0, len(res.Text)-60):], marker)
 	}
 }
 
@@ -489,5 +498,19 @@ func TestReads_RefuseAnUnknownRef(t *testing.T) {
 			t.Errorf("%s %v = %+v, want unknown_ref naming nope", tc.tool, tc.in("nope"), res)
 		}
 		ok(t, call(t, r, tc.tool, tc.in("HEAD~1")))
+	}
+}
+
+func TestReads_KeepARemoteURLInTheirContent(t *testing.T) {
+	f := newFixture(t)
+	content := "clone it with: git clone " + offline + "\n"
+	f.commit("docs: how to clone "+offline, map[string]string{"README.md": content})
+	f.addRemote("origin", offline)
+	r := f.open(testOptions())
+	if res := ok(t, call(t, r, "git_show", map[string]any{"path": "README.md"})); res.Text != content {
+		t.Errorf("git_show Text = %q, want the file's content %q", res.Text, content)
+	}
+	if res := ok(t, call(t, r, "git_log", nil)); !strings.Contains(res.Text, offline) {
+		t.Errorf("git_log Text = %q, want the subject with its URL", res.Text)
 	}
 }

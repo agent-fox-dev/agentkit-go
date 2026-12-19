@@ -121,36 +121,40 @@ func protectFixture(t *testing.T, b string) (*fixture, plumbing.Hash, plumbing.H
 	return f, c1, c2
 }
 
-// localWrite is a write a protected branch b refuses: run prepares f and
-// calls the tool on r, whose options it may complete.
+// localWrite is a write a protected branch b refuses: setup prepares f
+// and completes opts, and answers the call to make and the server it may
+// reach.
 type localWrite struct {
-	name string
-	run  func(t *testing.T, f *fixture, b string, opts Options, c2 plumbing.Hash) (core.ToolResult, *gitServer)
+	name  string
+	setup func(t *testing.T, f *fixture, b string, opts *Options, c2 plumbing.Hash) (string, map[string]any, *gitServer)
 }
 
 var localWrites = []localWrite{
-	{"commit", func(t *testing.T, f *fixture, b string, opts Options, _ plumbing.Hash) (core.ToolResult, *gitServer) {
-		return commitOn(t, f, f.open(opts), b), nil
-	}},
-	{"merge", func(t *testing.T, f *fixture, b string, opts Options, _ plumbing.Hash) (core.ToolResult, *gitServer) {
+	{"commit", func(t *testing.T, f *fixture, b string, _ *Options, _ plumbing.Hash) (string, map[string]any, *gitServer) {
 		f.checkout(b)
-		return call(t, f.open(opts), "git_merge", map[string]any{"ref": "ahead"}), nil
+		f.write("a.txt", "change on "+b)
+		f.stage("a.txt")
+		return "git_commit", map[string]any{"message": "m"}, nil
 	}},
-	{"reset", func(t *testing.T, f *fixture, b string, opts Options, c2 plumbing.Hash) (core.ToolResult, *gitServer) {
+	{"merge", func(t *testing.T, f *fixture, b string, _ *Options, _ plumbing.Hash) (string, map[string]any, *gitServer) {
+		f.checkout(b)
+		return "git_merge", map[string]any{"ref": "ahead"}, nil
+	}},
+	{"reset", func(t *testing.T, f *fixture, b string, _ *Options, c2 plumbing.Hash) (string, map[string]any, *gitServer) {
 		f.branch(b, c2)
 		f.checkout(b)
-		return call(t, f.open(opts), "git_reset", map[string]any{"ref": "HEAD~1"}), nil
+		return "git_reset", map[string]any{"ref": "HEAD~1"}, nil
 	}},
-	{"pull", func(t *testing.T, f *fixture, b string, opts Options, _ plumbing.Hash) (core.ToolResult, *gitServer) {
+	{"pull", func(t *testing.T, f *fixture, b string, opts *Options, _ plumbing.Hash) (string, map[string]any, *gitServer) {
 		s := serve(t, f, "origin", serverOptions{})
 		s.commit(b, map[string]string{"s.txt": "server"})
 		f.checkout(b)
 		opts.CABundle = s.CAPEM
-		return call(t, f.open(opts), "git_pull", nil), s
+		return "git_pull", nil, s
 	}},
-	{"delete", func(t *testing.T, f *fixture, b string, opts Options, _ plumbing.Hash) (core.ToolResult, *gitServer) {
+	{"delete", func(t *testing.T, f *fixture, b string, _ *Options, _ plumbing.Hash) (string, map[string]any, *gitServer) {
 		f.checkout("side")
-		return call(t, f.open(opts), "git_branch", map[string]any{"action": "delete", "name": b}), nil
+		return "git_branch", map[string]any{"action": "delete", "name": b}, nil
 	}},
 }
 
@@ -170,8 +174,12 @@ func TestProtected_RefusesLocalWrites(t *testing.T) {
 				opts := testOptions()
 				opts.Protect = []string{tc.pattern}
 				opts.OnRefChange = func(c RefChange) { changes = append(changes, c) }
-				before := f.refs()
-				res, s := w.run(t, f, tc.branch, opts, c2)
+				tool, in, s := w.setup(t, f, tc.branch, &opts, c2)
+				r := f.open(opts)
+				refs := f.refs()
+				status := data[statusData](t, ok(t, call(t, r, "git_status", nil)))
+				content := f.read("a.txt")
+				res := call(t, r, tool, in)
 				if !tc.protected {
 					ok(t, res)
 					return
@@ -179,22 +187,12 @@ func TestProtected_RefusesLocalWrites(t *testing.T) {
 				if res.OK || res.Error != "protected_branch" || !strings.Contains(res.Detail, tc.branch) || !strings.Contains(res.Detail, tc.pattern) {
 					t.Fatalf("%+v, want protected_branch naming %s and %s", res, tc.branch, tc.pattern)
 				}
-				// The fixture moved its own HEAD and refs before the call.
-				after := f.refs()
-				delete(after, "HEAD")
-				delete(before, "HEAD")
-				if w.name == "reset" {
-					before["refs/heads/"+tc.branch] = c2.String()
+				after := data[statusData](t, ok(t, call(t, r, "git_status", nil)))
+				if now := f.refs(); !maps.Equal(now, refs) || len(changes) != 0 {
+					t.Errorf("refs %v (were %v), ref changes %+v", now, refs, changes)
 				}
-				if w.name == "pull" {
-					for k, v := range after {
-						if strings.HasPrefix(k, "refs/remotes/") {
-							before[k] = v
-						}
-					}
-				}
-				if !maps.Equal(after, before) || len(changes) != 0 {
-					t.Errorf("refs %v (were %v), ref changes %+v", after, before, changes)
+				if !slices.Equal(after.Files, status.Files) || f.read("a.txt") != content {
+					t.Errorf("status %+v (was %+v), a.txt %q (was %q)", after.Files, status.Files, f.read("a.txt"), content)
 				}
 				if s != nil && s.count() != 0 {
 					t.Errorf("%d requests reached the server", s.count())

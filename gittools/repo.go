@@ -3,6 +3,7 @@ package gittools
 import (
 	"errors"
 	"fmt"
+	"path"
 	"slices"
 	"strings"
 	"sync"
@@ -38,10 +39,13 @@ type Options struct {
 	// ReadOnly serves only the five tools that read.
 	ReadOnly bool
 	// Index, when set, is told (Invalidate("")) after every call that
-	// changed files in the working tree.
+	// changed files in the working tree. It is called while the Repo's lock
+	// is held, so it must not call a tool of the same Repo.
 	Index tools.Index
 	// OnRefChange, when set, is called once after every write that moved,
-	// created or deleted a ref.
+	// created or deleted a ref, a write that failed after it had moved one
+	// included. It is called while the Repo's lock is held, so it must not
+	// call a tool of the same Repo.
 	OnRefChange func(RefChange)
 }
 
@@ -65,6 +69,7 @@ type Repo struct {
 	opts      Options
 	git       *git.Repository // nil when dir is not a repository's root
 	remotes   []string
+	urls      map[string]string // each allowed remote's URL, read in New
 	protected []string
 
 	mu sync.Mutex
@@ -77,7 +82,12 @@ type Repo struct {
 // not have (ErrUnknownRemote) and an allowed remote whose first URL does not
 // use https:// (ErrUnsupportedRemote). It makes no network call.
 func New(dir string, opts Options) (*Repo, error) {
-	r := &Repo{dir: dir, opts: opts, remotes: []string{}, protected: []string{}}
+	r := &Repo{dir: dir, opts: opts, remotes: []string{}, urls: map[string]string{}, protected: []string{}}
+	for _, p := range opts.Protect {
+		if _, err := path.Match(p, ""); err != nil {
+			return nil, fmt.Errorf("gittools: protect pattern %q: %w", p, err)
+		}
+	}
 	g, err := git.PlainOpen(dir)
 	if errors.Is(err, git.ErrRepositoryNotExists) {
 		return r, nil
@@ -86,7 +96,7 @@ func New(dir string, opts Options) (*Repo, error) {
 		return nil, fmt.Errorf("gittools: open %s: %w", dir, err)
 	}
 	r.git = g
-	if r.remotes, err = allowedRemotes(g, opts.Remotes); err != nil {
+	if r.remotes, r.urls, err = allowedRemotes(g, opts.Remotes); err != nil {
 		return nil, err
 	}
 	r.protected = protectedPatterns(g, opts.Protect, r.remotes)
@@ -94,9 +104,12 @@ func New(dir string, opts Options) (*Repo, error) {
 }
 
 // allowedRemotes checks the remotes the tools may use: want as given, or,
-// when it is nil, origin when the repository has it.
-func allowedRemotes(g *git.Repository, want []string) ([]string, error) {
+// when it is nil, origin when the repository has it. It returns their names
+// and each one's URL, which every later fetch, pull and push uses: a URL
+// changed in the configuration after New is never contacted.
+func allowedRemotes(g *git.Repository, want []string) ([]string, map[string]string, error) {
 	names := slices.Clone(want)
+	byName := map[string]string{}
 	if want == nil {
 		names = []string{}
 		if _, err := g.Remote("origin"); err == nil {
@@ -106,17 +119,19 @@ func allowedRemotes(g *git.Repository, want []string) ([]string, error) {
 	for _, name := range names {
 		rem, err := g.Remote(name)
 		if errors.Is(err, git.ErrRemoteNotFound) {
-			return nil, fmt.Errorf("%w %q", ErrUnknownRemote, name)
+			return nil, nil, fmt.Errorf("%w %q", ErrUnknownRemote, name)
 		}
 		if err != nil {
-			return nil, fmt.Errorf("gittools: remote %q: %w", name, err)
+			return nil, nil, fmt.Errorf("gittools: remote %q: %w", name, err)
 		}
 		// The URL is left out of the error: it may carry a credential.
-		if urls := rem.Config().URLs; len(urls) == 0 || !strings.HasPrefix(urls[0], "https://") {
-			return nil, fmt.Errorf("%w: remote %q", ErrUnsupportedRemote, name)
+		urls := rem.Config().URLs
+		if len(urls) == 0 || !strings.HasPrefix(urls[0], "https://") {
+			return nil, nil, fmt.Errorf("%w: remote %q", ErrUnsupportedRemote, name)
 		}
+		byName[name] = urls[0]
 	}
-	return names, nil
+	return names, byName, nil
 }
 
 // Remotes returns the names of the remotes the tools may use, in the order

@@ -3,6 +3,8 @@ package gittools
 import (
 	"context"
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -76,12 +78,14 @@ func TestCheckout_RefusesADirtyWorktree(t *testing.T) {
 			f.stage("a.txt")
 		}
 		r := f.open(testOptions())
+		before := data[statusData](t, ok(t, call(t, r, "git_status", nil)))
 		res := call(t, r, "git_checkout", map[string]any{"target": "fix/x"})
 		if res.OK || res.Error != "dirty_worktree" || !strings.Contains(res.Detail, "a.txt") {
 			t.Errorf("staged %v: %+v, want dirty_worktree naming a.txt", staged, res)
 		}
-		if b := data[statusData](t, ok(t, call(t, r, "git_status", nil))).Branch; b != "main" || f.read("a.txt") != "edited" {
-			t.Errorf("staged %v: on %s, a.txt %q", staged, b, f.read("a.txt"))
+		after := data[statusData](t, ok(t, call(t, r, "git_status", nil)))
+		if after.Branch != "main" || !slices.Equal(after.Files, before.Files) || f.read("a.txt") != "edited" {
+			t.Errorf("staged %v: on %s, status %+v (was %+v), a.txt %q", staged, after.Branch, after.Files, before.Files, f.read("a.txt"))
 		}
 	}
 	f := newFixture(t)
@@ -89,6 +93,9 @@ func TestCheckout_RefusesADirtyWorktree(t *testing.T) {
 	f.branch("fix/x", c1)
 	f.write("u.txt", "untracked")
 	ok(t, call(t, f.open(testOptions()), "git_checkout", map[string]any{"target": "fix/x"}))
+	if f.read("u.txt") != "untracked" {
+		t.Errorf("the untracked u.txt became %q", f.read("u.txt"))
+	}
 }
 
 type mergeData struct {
@@ -229,7 +236,10 @@ func TestWrites_InvalidateTheSearchIndex(t *testing.T) {
 			idx := &recordingIndex{}
 			opts := testOptions()
 			opts.Index = idx
-			call(t, f.open(opts), tc.tool, tc.in)
+			res := call(t, f.open(opts), tc.tool, tc.in)
+			if refused := strings.HasSuffix(tc.name, "refused"); res.OK == refused {
+				t.Fatalf("%s: %+v, want OK %v", tc.tool, res, !refused)
+			}
 			if len(idx.calls) != tc.want || slices.ContainsFunc(idx.calls, func(s string) bool { return s != "" }) {
 				t.Errorf("Invalidate calls = %q, want %d with \"\"", idx.calls, tc.want)
 			}
@@ -354,6 +364,106 @@ func TestRefusedWrites_ReportNothing(t *testing.T) {
 			}
 			if after := f.refs(); !maps.Equal(after, before) || len(*got) != 0 {
 				t.Errorf("refs %v (was %v), ref changes %+v", after, before, *got)
+			}
+		})
+	}
+}
+
+// readOnly makes rel and the checkout's root unwritable until the test ends,
+// so no write to rel can succeed; the test skips as root, which writes
+// anyway.
+func (f *fixture) readOnly(rel string) {
+	f.t.Helper()
+	if os.Geteuid() == 0 {
+		f.t.Skip("root writes a read-only file")
+	}
+	p := filepath.Join(f.dir, filepath.FromSlash(rel))
+	for _, x := range []struct {
+		path string
+		mode os.FileMode
+	}{{p, 0o444}, {f.dir, 0o555}} {
+		if err := os.Chmod(x.path, x.mode); err != nil {
+			f.t.Fatal(err)
+		}
+	}
+	f.t.Cleanup(func() {
+		_ = os.Chmod(f.dir, 0o755)
+		_ = os.Chmod(p, 0o644)
+	})
+}
+
+func TestWrites_ReportAMoveThatFailedHalfway(t *testing.T) {
+	for _, tc := range []struct {
+		tool string
+		in   map[string]any
+	}{
+		{"git_reset", map[string]any{"ref": "fix/x", "mode": "hard"}},
+		{"git_checkout", map[string]any{"target": "fix/x"}},
+		{"git_merge", map[string]any{"ref": "fix/x"}},
+	} {
+		t.Run(tc.tool, func(t *testing.T) {
+			f, c1, _ := moveFixture(t)
+			f.readOnly("a.txt")
+			idx := &recordingIndex{}
+			opts := testOptions()
+			opts.Index = idx
+			var changes []RefChange
+			opts.OnRefChange = func(c RefChange) { changes = append(changes, c) }
+			r := f.open(opts)
+			res := call(t, r, tc.tool, tc.in)
+			if res.OK {
+				t.Fatalf("%s wrote a read-only file: %+v", tc.tool, res)
+			}
+			now := f.head()
+			if now == c1.String() {
+				if len(changes) != 0 {
+					t.Errorf("HEAD did not move, yet ref changes %+v", changes)
+				}
+				return
+			}
+			if len(changes) != 1 || changes[0].Tool != tc.tool || changes[0].Old != c1.String() || changes[0].New != now {
+				t.Errorf("HEAD moved %s -> %s before the failure; ref changes %+v", c1, now, changes)
+			}
+			if len(idx.calls) != 1 {
+				t.Errorf("Invalidate calls = %q, want one", idx.calls)
+			}
+		})
+	}
+}
+
+func TestMoves_RefuseToOverwriteAnUntrackedFile(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		run  func(t *testing.T, f *fixture) core.ToolResult
+	}{
+		{"checkout", func(t *testing.T, f *fixture) core.ToolResult {
+			return call(t, f.open(testOptions()), "git_checkout", map[string]any{"target": "fix/x"})
+		}},
+		{"merge", func(t *testing.T, f *fixture) core.ToolResult {
+			return call(t, f.open(testOptions()), "git_merge", map[string]any{"ref": "fix/x"})
+		}},
+		{"pull", func(t *testing.T, f *fixture) core.ToolResult {
+			s := serve(t, f, "origin", serverOptions{})
+			s.commit("main", map[string]string{"new.txt": "from the server"})
+			opts := testOptions()
+			opts.CABundle = s.CAPEM
+			return call(t, f.open(opts), "git_pull", nil)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			c1 := f.commit("c1", map[string]string{"a.txt": "1"})
+			f.branch("fix/x", c1)
+			f.checkout("fix/x")
+			f.commit("c2", map[string]string{"new.txt": "tracked on fix/x"})
+			f.checkout("main")
+			f.write("new.txt", "precious untracked work")
+			res := tc.run(t, f)
+			if res.OK || res.Error != "dirty_worktree" || !strings.Contains(res.Detail, "new.txt") {
+				t.Errorf("%+v, want dirty_worktree naming new.txt", res)
+			}
+			if f.read("new.txt") != "precious untracked work" || f.ref("refs/heads/main") != c1.String() {
+				t.Errorf("new.txt %q, main %s", f.read("new.txt"), f.ref("refs/heads/main"))
 			}
 		})
 	}

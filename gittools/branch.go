@@ -58,8 +58,10 @@ func (r *Repo) dirtyPaths() ([]string, error) {
 	return paths, nil
 }
 
-// refuseDirty is dirty_worktree when a tracked path has a change.
-func (r *Repo) refuseDirty() error {
+// refuseDirty is dirty_worktree when a tracked path has a change, or when
+// an untracked file sits at a path target tracks, which moving to target
+// would overwrite.
+func (r *Repo) refuseDirty(target *object.Commit) error {
 	paths, err := r.dirtyPaths()
 	if err != nil {
 		return err
@@ -67,7 +69,46 @@ func (r *Repo) refuseDirty() error {
 	if len(paths) > 0 {
 		return refuse("dirty_worktree", "uncommitted changes in %s", strings.Join(paths, ", "))
 	}
+	wt, err := r.git.Worktree()
+	if err != nil {
+		return err
+	}
+	st, err := wt.Status()
+	if err != nil {
+		return err
+	}
+	tree, err := target.Tree()
+	if err != nil {
+		return err
+	}
+	var overwritten []string
+	for p, fs := range st {
+		if fs.Worktree != git.Untracked {
+			continue
+		}
+		if _, err := tree.FindEntry(p); err == nil {
+			overwritten = append(overwritten, p)
+		}
+	}
+	slices.Sort(overwritten)
+	if len(overwritten) > 0 {
+		return refuse("dirty_worktree", "untracked %s would be overwritten", strings.Join(overwritten, ", "))
+	}
 	return nil
+}
+
+// settle answers for a move that failed part way: go-git moves HEAD or the
+// branch before it writes the working tree, so a write that fails there can
+// leave a ref moved. Whatever it wrote is invalidated, and a moved ref is
+// reported, as for a move that succeeded.
+func (r *Repo) settle(c RefChange, oldBranch string, old plumbing.Hash) {
+	r.invalidate()
+	branch, now, _, err := r.headState()
+	if err != nil || (now == old && branch == oldBranch) {
+		return
+	}
+	c.Old, c.New = sha(old), sha(now)
+	r.report(c)
 }
 
 type checkoutArgs struct {
@@ -84,21 +125,21 @@ func (r *Repo) checkout(_ context.Context, in json.RawMessage) (map[string]any, 
 	}
 	opts := &git.CheckoutOptions{}
 	branchRef := plumbing.NewBranchReferenceName(a.Target)
+	var target *object.Commit
 	if h, ok, err := r.exists(branchRef); err != nil {
 		return nil, "", err
 	} else if ok && branchRef.Validate() == nil {
 		opts.Branch = branchRef
-		if _, err := r.git.CommitObject(h); err != nil {
+		if target, err = r.git.CommitObject(h); err != nil {
 			return nil, "", err
 		}
 	} else {
-		c, err := r.resolve(a.Target)
-		if err != nil {
+		if target, err = r.resolve(a.Target); err != nil {
 			return nil, "", err
 		}
-		opts.Hash = c.Hash
+		opts.Hash = target.Hash
 	}
-	if err := r.refuseDirty(); err != nil {
+	if err := r.refuseDirty(target); err != nil {
 		return nil, "", err
 	}
 	oldBranch, oldHead, _, err := r.headState()
@@ -110,6 +151,7 @@ func (r *Repo) checkout(_ context.Context, in json.RawMessage) (map[string]any, 
 		return nil, "", err
 	}
 	if err := wt.Checkout(opts); err != nil {
+		r.settle(RefChange{Tool: "git_checkout", Op: "checkout", Ref: "HEAD"}, oldBranch, oldHead)
 		return nil, "", err
 	}
 	branch, head, detached, err := r.headState()
@@ -182,7 +224,7 @@ func (r *Repo) merge(_ context.Context, in json.RawMessage) (map[string]any, str
 	if !ff {
 		return nil, "", refuse("not_fast_forward", "%s has diverged from HEAD; only a fast-forward is done", a.Ref)
 	}
-	if err := r.refuseDirty(); err != nil {
+	if err := r.refuseDirty(target); err != nil {
 		return nil, "", err
 	}
 	wt, err := r.git.Worktree()
@@ -190,6 +232,7 @@ func (r *Repo) merge(_ context.Context, in json.RawMessage) (map[string]any, str
 		return nil, "", err
 	}
 	if err := wt.Reset(&git.ResetOptions{Commit: target.Hash, Mode: git.MergeReset}); err != nil {
+		r.settle(RefChange{Tool: "git_merge", Op: "merge", Ref: headRef(branch)}, branch, head.Hash)
 		return nil, "", err
 	}
 	r.invalidate()
@@ -240,6 +283,7 @@ func (r *Repo) reset(_ context.Context, in json.RawMessage) (map[string]any, str
 		err = wt.Reset(&git.ResetOptions{Commit: target.Hash, Mode: mode})
 	}
 	if err != nil {
+		r.settle(RefChange{Tool: "git_reset", Op: "reset", Ref: headRef(branch)}, branch, head.Hash)
 		return nil, "", err
 	}
 	if mode == git.HardReset {
@@ -289,6 +333,9 @@ func (r *Repo) hardReset(wt *git.Worktree, h plumbing.Hash) error {
 	}
 	for _, p := range oldPaths {
 		if !kept[p] {
+			if r.beyondSymlink(p) {
+				continue // the file is not in the working tree
+			}
 			if err := removeTracked(r.dir, p); err != nil {
 				return err
 			}

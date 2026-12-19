@@ -518,8 +518,9 @@ still work. Merges and pulls only fast-forward. A failure is a result with a
 code such as `dirty_worktree` or `not_fast_forward`, never a Go error. Set
 `Remotes`, `Protect` and `ReadOnly` to change what is allowed
 ([configuration](configuration.md#git-tools-gittoolsoptions)). Pass a
-`codesearch` index as `Options.Index`, and a checkout or a reset marks it
-stale. Every tool and code is listed in the [API map](api.md#git-tools).
+`codesearch` index as `Options.Index`, and every call that changes
+working-tree files (a checkout to another commit, a fast-forward, a hard
+reset, a discarding restore) marks it stale. Every tool and code is listed in the [API map](api.md#git-tools).
 
 ## Testing without a model
 

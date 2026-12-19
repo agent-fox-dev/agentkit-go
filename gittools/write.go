@@ -198,8 +198,34 @@ func (r *Repo) unstage(paths []string) error {
 	return wt.Restore(&git.RestoreOptions{Staged: true, Files: paths})
 }
 
-// discard writes each path's index entry to the working tree.
+// beyondSymlink reports whether a directory on the way to rel, inside the
+// checkout, is a symbolic link: the file is then not in the working tree, as
+// git sees it, and nothing may be read or written through the link.
+func (r *Repo) beyondSymlink(rel string) bool {
+	dir := r.dir
+	parts := strings.Split(rel, "/")
+	for _, part := range parts[:len(parts)-1] {
+		dir = filepath.Join(dir, part)
+		fi, err := os.Lstat(dir)
+		if err != nil {
+			return false // missing: nothing to follow
+		}
+		if fi.Mode()&os.ModeSymlink != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// discard writes each path's index entry to the working tree. A path beyond
+// a symbolic link is refused before anything is written, and a link where
+// the file goes is replaced, never written through.
 func (r *Repo) discard(idx *index.Index, paths []string) error {
+	for _, p := range paths {
+		if r.beyondSymlink(p) {
+			return refuse("invalid_arguments", "%s is beyond a symbolic link", p)
+		}
+	}
 	for _, p := range paths {
 		e, err := idx.Entry(p)
 		if err != nil {
@@ -223,6 +249,11 @@ func (r *Repo) discard(idx *index.Index, paths []string) error {
 		perm := os.FileMode(0o644)
 		if e.Mode == filemode.Executable {
 			perm = 0o755
+		}
+		if fi, err := os.Lstat(dst); err == nil && !fi.Mode().IsRegular() {
+			if err := os.RemoveAll(dst); err != nil {
+				return err
+			}
 		}
 		if err := os.WriteFile(dst, content, perm); err != nil {
 			return err

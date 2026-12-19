@@ -53,10 +53,13 @@ type Options struct {
 	// ReadOnly serves only the five tools that read.
 	ReadOnly bool
 	// Index, when set, is told (Invalidate("")) after every call that
-	// changed files in the working tree.
+	// changed files in the working tree. It is called while the Repo's lock
+	// is held, so it must not call a tool of the same Repo.
 	Index tools.Index
 	// OnRefChange, when set, is called once after every write that moved,
-	// created or deleted a ref.
+	// created or deleted a ref, a write that failed after it had moved one
+	// included. It is called while the Repo's lock is held, so it must not
+	// call a tool of the same Repo.
 	OnRefChange func(RefChange)
 }
     Options are the embedder's choices for a Repo. Every field is a value:

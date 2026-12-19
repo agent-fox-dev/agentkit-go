@@ -67,8 +67,10 @@ func (r *Repo) tool(name, description string, in, out *schema.Schema, h handler)
 				res = errorResult(err)
 			}
 			res.Text = text
-			// A result never carries the token or an allowed remote's URL.
-			res.Detail, res.Text = r.scrub(res.Detail), r.scrub(res.Text)
+			// A refusal or an error never carries the token or an allowed
+			// remote's URL. Text is the repository's own content (a file, a
+			// diff, a message) or names the tools chose, and is left as it is.
+			res.Detail = r.scrub(res.Detail)
 			return res
 		},
 	}
@@ -97,7 +99,7 @@ const (
 	restoreDescription  = `Restore paths: with staged true, unstage them (the index takes HEAD's version and the working tree keeps its content); otherwise discard their working-tree changes (the file takes the index's version).`
 	commitDescription   = `Commit the staged changes on the current branch with message. The author and committer are the operator's, never chosen by the caller. A protected branch cannot be committed to.`
 	branchDescription   = `List the local branches (action list, the default), create name at from (default HEAD) without switching to it (action create), or delete name (action delete). The current branch and a protected branch cannot be deleted.`
-	checkoutDescription = `Switch to the local branch target, or detach HEAD at the commit target names (a SHA or a tag). Refused while any tracked file has a staged or unstaged change; untracked files do not count.`
+	checkoutDescription = `Switch to the local branch target, or detach HEAD at the commit target names (a SHA or a tag). Refused while any tracked file has a staged or unstaged change, or while an untracked file sits where target has a file; other untracked files do not count.`
 	mergeDescription    = `Fast-forward the current branch to ref. Only a fast-forward is done: a ref that has diverged is refused, and one HEAD already contains changes nothing.`
 	resetDescription    = `Move the current branch (or a detached HEAD) to ref (default HEAD): mode soft keeps the index and the working tree, mixed (the default) resets the index, hard resets the index and the working tree.`
 	tagDescription      = `List the tags (action list, the default), create name at ref (default HEAD) (action create; annotated with message when one is given, lightweight otherwise), or delete name (action delete).`

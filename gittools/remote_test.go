@@ -361,6 +361,18 @@ func TestRemotes_ReportCredentialErrors(t *testing.T) {
 			})
 		}
 	}
+	for _, tool := range []string{"git_fetch", "git_pull", "git_push"} {
+		t.Run(tool+" forbidden with no token", func(t *testing.T) {
+			f := newFixture(t)
+			f.commit("c1", map[string]string{"a.txt": "1"})
+			s := serve(t, f, "origin", serverOptions{DenyAll: true})
+			opts := remoteOptions(s)
+			opts.Token = ""
+			if res := call(t, f.open(opts), tool, nil); res.Error != "auth_required" {
+				t.Errorf("%+v, want auth_required: no token was configured", res)
+			}
+		})
+	}
 }
 
 func TestRemotes_ReportAnUnreachableRemote(t *testing.T) {
@@ -461,5 +473,33 @@ func TestRunner_BranchCommitAndPush(t *testing.T) {
 	}
 	if refused.OK || refused.Error != "protected_branch" {
 		t.Errorf("git_commit on main = %+v, want protected_branch", refused)
+	}
+}
+
+func TestRemotes_UseTheURLsReadAtNew(t *testing.T) {
+	f, s := remoteFixture(t)
+	f.branch("fix/x", plumbing.NewHash(f.head()))
+	r := f.open(remoteOptions(s))
+	// After New, the configuration names another URL, without TLS.
+	cfg, err := f.repo.Config()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Remotes["origin"].URLs = []string{"http://127.0.0.1:1/elsewhere.git"}
+	if err := f.repo.SetConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	s.commit("main", map[string]string{"n.txt": "n"})
+	for _, tc := range []struct {
+		tool string
+		in   map[string]any
+	}{
+		{"git_fetch", nil}, {"git_pull", nil}, {"git_push", map[string]any{"ref": "fix/x"}},
+	} {
+		before := s.count()
+		ok(t, call(t, r, tc.tool, tc.in))
+		if s.count() == before {
+			t.Errorf("%s did not reach the server whose URL New read", tc.tool)
+		}
 	}
 }

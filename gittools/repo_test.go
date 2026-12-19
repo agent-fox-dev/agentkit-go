@@ -3,6 +3,7 @@ package gittools
 import (
 	"errors"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -183,4 +184,13 @@ func TestNew_RefusesARemoteThatIsNotHTTPS(t *testing.T) {
 			t.Fatalf("New with origin alone = %v, %v; want a Repo", r, err)
 		}
 	})
+}
+
+func TestNew_RefusesAMalformedProtectPattern(t *testing.T) {
+	f := newFixture(t)
+	f.commit("c1", map[string]string{"a.txt": "1"})
+	_, err := New(f.dir, Options{Protect: []string{"main", "release/["}})
+	if !errors.Is(err, path.ErrBadPattern) || !strings.Contains(err.Error(), "release/[") {
+		t.Errorf("New = %v, want path.ErrBadPattern naming release/[", err)
+	}
 }

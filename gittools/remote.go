@@ -49,7 +49,7 @@ func (r *Repo) auth() transport.AuthMethod {
 // remote refused, a remote that could not be reached, or go-git's error.
 func (r *Repo) remoteError(ctx context.Context, name string, err error) error {
 	switch {
-	case errors.Is(err, transport.ErrAuthenticationRequired) && r.opts.Token == "":
+	case (errors.Is(err, transport.ErrAuthenticationRequired) || errors.Is(err, transport.ErrAuthorizationFailed)) && r.opts.Token == "":
 		return refuse("auth_required", "remote %s requires a credential and no token is configured", name)
 	case errors.Is(err, transport.ErrAuthenticationRequired):
 		return refuse("auth_failed", "remote %s refused the configured token", name)
@@ -88,8 +88,9 @@ func unreachable(err error) string {
 	return ""
 }
 
-// scrub removes the configured token and every allowed remote's URL from s:
-// a URL becomes its remote's name.
+// scrub removes the configured token and every allowed remote's URL (the
+// one New read and the one configured now) from s: a URL becomes its
+// remote's name.
 func (r *Repo) scrub(s string) string {
 	if s == "" || r.git == nil {
 		return s
@@ -98,11 +99,11 @@ func (r *Repo) scrub(s string) string {
 		s = strings.ReplaceAll(s, r.opts.Token, "[token]")
 	}
 	for _, name := range r.remotes {
-		rem, err := r.git.Remote(name)
-		if err != nil {
-			continue
+		urls := []string{r.urls[name]}
+		if rem, err := r.git.Remote(name); err == nil {
+			urls = append(urls, rem.Config().URLs...)
 		}
-		for _, u := range rem.Config().URLs {
+		for _, u := range urls {
 			if u != "" {
 				s = strings.ReplaceAll(s, u, name)
 			}
@@ -132,6 +133,7 @@ func (r *Repo) refsUnder(prefix string) (map[string]plumbing.Hash, error) {
 func (r *Repo) fetchInto(ctx context.Context, name string, spec config.RefSpec) error {
 	err := r.git.FetchContext(ctx, &git.FetchOptions{
 		RemoteName: name,
+		RemoteURL:  r.urls[name],
 		RefSpecs:   []config.RefSpec{spec},
 		Tags:       git.NoTags,
 		Auth:       r.auth(),
@@ -265,7 +267,7 @@ func (r *Repo) pull(ctx context.Context, in json.RawMessage) (map[string]any, st
 	if !ff {
 		return nil, "", refuse("not_fast_forward", "%s on %s has diverged from %s; only a fast-forward is done", from, name, branch)
 	}
-	if err := r.refuseDirty(); err != nil {
+	if err := r.refuseDirty(target); err != nil {
 		return nil, "", err
 	}
 	wt, err := r.git.Worktree()
@@ -273,6 +275,7 @@ func (r *Repo) pull(ctx context.Context, in json.RawMessage) (map[string]any, st
 		return nil, "", err
 	}
 	if err := wt.Reset(&git.ResetOptions{Commit: target.Hash, Mode: git.MergeReset}); err != nil {
+		r.settle(RefChange{Tool: "git_pull", Op: "pull", Ref: headRef(branch)}, branch, head.Hash)
 		return nil, "", err
 	}
 	r.invalidate()
@@ -316,10 +319,8 @@ func (r *Repo) pushRef(arg string) (*plumbing.Reference, error) {
 // remoteSHA is the SHA the remote name has for ref, read from the remote
 // itself, or "" when it lacks the ref.
 func (r *Repo) remoteSHA(ctx context.Context, name string, ref plumbing.ReferenceName) (string, error) {
-	rem, err := r.git.Remote(name)
-	if err != nil {
-		return "", err
-	}
+	// The URL New read, not whatever the configuration holds now.
+	rem := git.NewRemote(r.git.Storer, &config.RemoteConfig{Name: name, URLs: []string{r.urls[name]}})
 	refs, err := rem.ListContext(ctx, &git.ListOptions{Auth: r.auth(), CABundle: r.opts.CABundle})
 	if errors.Is(err, transport.ErrEmptyRemoteRepository) {
 		return "", nil
@@ -364,6 +365,7 @@ func (r *Repo) push(ctx context.Context, in json.RawMessage) (map[string]any, st
 	}
 	err = r.git.PushContext(ctx, &git.PushOptions{
 		RemoteName: name,
+		RemoteURL:  r.urls[name],
 		RefSpecs:   []config.RefSpec{spec},
 		Auth:       r.auth(),
 		CABundle:   r.opts.CABundle,

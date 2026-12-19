@@ -37,7 +37,7 @@ func (r *Repo) refuseProtected(branch string) error {
 		return nil
 	}
 	for _, p := range r.protected {
-		if ok, _ := path.Match(p, branch); ok {
+		if ok, err := path.Match(p, branch); ok || err != nil {
 			return refuse("protected_branch", "branch %s is protected (pattern %q)", branch, p)
 		}
 	}

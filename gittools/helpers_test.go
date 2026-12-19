@@ -59,7 +59,8 @@ type fixture struct {
 }
 
 // newFixture is an empty repository in a temporary directory, in a hermetic
-// git environment.
+// git environment. A test that uses it runs serially: testutil.Hermetic sets
+// the environment with t.Setenv, which Go refuses in a parallel test.
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	testutil.Hermetic(t)
@@ -125,6 +126,12 @@ func (f *fixture) commit(msg string, files map[string]string) plumbing.Hash {
 // commitAt is commit at the time when.
 func (f *fixture) commitAt(msg string, files map[string]string, when time.Time) plumbing.Hash {
 	f.t.Helper()
+	return f.commitTimes(msg, files, when, when)
+}
+
+// commitTimes is commitAt with an author time apart from the commit time.
+func (f *fixture) commitTimes(msg string, files map[string]string, authored, committed time.Time) plumbing.Hash {
+	f.t.Helper()
 	keys := make([]string, 0, len(files))
 	for k := range files {
 		keys = append(keys, k)
@@ -139,8 +146,9 @@ func (f *fixture) commitAt(msg string, files map[string]string, when time.Time) 
 		f.write(k, files[k])
 		f.stage(k)
 	}
-	sig := &object.Signature{Name: fixtureName, Email: fixtureEmail, When: when}
-	h, err := f.wt.Commit(msg, &git.CommitOptions{Author: sig, Committer: sig, AllowEmptyCommits: true})
+	author := &object.Signature{Name: fixtureName, Email: fixtureEmail, When: authored}
+	committer := &object.Signature{Name: fixtureName, Email: fixtureEmail, When: committed}
+	h, err := f.wt.Commit(msg, &git.CommitOptions{Author: author, Committer: committer, AllowEmptyCommits: true})
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -369,6 +377,7 @@ type serverOptions struct {
 	Token     string
 	Forbidden string
 	Hang      bool
+	DenyAll   bool // answer 403 to every request
 }
 
 // gitBinary is the git on PATH; the test skips without one.
@@ -421,6 +430,10 @@ func serve(t *testing.T, f *fixture, name string, o serverOptions) *gitServer {
 			case <-req.Context().Done():
 			case <-stop:
 			}
+			return
+		}
+		if o.DenyAll {
+			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
 		if o.Token != "" {

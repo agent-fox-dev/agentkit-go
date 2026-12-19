@@ -2,6 +2,8 @@ package gittools
 
 import (
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -47,9 +49,13 @@ func TestAdd_StagesPaths(t *testing.T) {
 				t.Fatalf("staged = %v, want %v", d.Staged, tc.want)
 			}
 			codes := map[string]string{"a.txt": "M", "b.txt": "D", "c.txt": "A"}
-			for _, p := range tc.want {
-				if got := statusOf(t, r, p); got.Staged != codes[p] || got.Worktree != " " {
+			for p := range codes {
+				got := statusOf(t, r, p)
+				switch {
+				case slices.Contains(tc.want, p) && (got.Staged != codes[p] || got.Worktree != " "):
 					t.Errorf("%s status = %+v, want %s staged and a clean worktree", p, got, codes[p])
+				case !slices.Contains(tc.want, p) && got.Staged != " " && got.Staged != "?":
+					t.Errorf("%s, not named, was staged: %+v", p, got)
 				}
 			}
 			idx, err := f.repo.Storer.Index()
@@ -310,5 +316,41 @@ func TestBranch_RefusesToDeleteTheCurrentBranch(t *testing.T) {
 	ok(t, call(t, r, "git_branch", map[string]any{"action": "delete", "name": "fix/x"}))
 	if f.ref("refs/heads/fix/x") != "" {
 		t.Errorf("fix/x still exists")
+	}
+}
+
+func TestRestore_NeverWritesThroughASymlink(t *testing.T) {
+	f := newFixture(t)
+	f.commit("c1", map[string]string{"a.txt": "1", "b.txt": "b", "d/x.txt": "x"})
+	f.remove("a.txt")
+	if err := os.Symlink("b.txt", filepath.Join(f.dir, "a.txt")); err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "x.txt"), []byte("outside"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(filepath.Join(f.dir, "d")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(f.dir, "d")); err != nil {
+		t.Fatal(err)
+	}
+	r := f.open(testOptions())
+
+	if got := statusOf(t, r, "d/x.txt"); got.Worktree != "D" {
+		t.Errorf("d/x.txt beyond a symlink = %+v, want deleted, not read from outside", got)
+	}
+	ok(t, call(t, r, "git_restore", map[string]any{"paths": []string{"a.txt"}}))
+	fi, err := os.Lstat(filepath.Join(f.dir, "a.txt"))
+	if err != nil || !fi.Mode().IsRegular() || f.read("a.txt") != "1" || f.read("b.txt") != "b" {
+		t.Errorf("a.txt regular %v, %q; b.txt %q (want 1 and b)", err == nil && fi.Mode().IsRegular(), f.read("a.txt"), f.read("b.txt"))
+	}
+	res := call(t, r, "git_restore", map[string]any{"paths": []string{"d/x.txt"}})
+	if res.OK || !strings.Contains(res.Detail, "d/x.txt") {
+		t.Errorf("restore beyond a symlink = %+v, want a refusal naming d/x.txt", res)
+	}
+	if b, _ := os.ReadFile(filepath.Join(outside, "x.txt")); string(b) != "outside" {
+		t.Errorf("the file outside the repository became %q", b)
 	}
 }

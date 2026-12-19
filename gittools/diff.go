@@ -193,6 +193,9 @@ func (r *Repo) blob(h plumbing.Hash) func() ([]byte, error) {
 // diskFile is the working-tree file rel as git would store it, or nil when
 // it is not on disk.
 func (r *Repo) diskFile(rel string) (*sideFile, error) {
+	if r.beyondSymlink(rel) {
+		return nil, nil
+	}
 	p := filepath.Join(r.dir, filepath.FromSlash(rel))
 	fi, err := os.Lstat(p)
 	if os.IsNotExist(err) {
@@ -220,11 +223,18 @@ func (r *Repo) diskFile(rel string) (*sideFile, error) {
 			mode = filemode.Executable
 		}
 	}
+	read := func() ([]byte, error) { return os.ReadFile(p) }
+	if mode == filemode.Symlink {
+		target := content
+		read = func() ([]byte, error) { return target, nil }
+	}
+	// Only the hash is kept: a regular file is read again when its patch
+	// is made, so a diff never holds every file of the tree at once.
 	return &sideFile{
 		path: rel,
 		hash: plumbing.ComputeHash(plumbing.BlobObject, content),
 		mode: mode,
-		read: func() ([]byte, error) { return content, nil },
+		read: read,
 	}, nil
 }
 
