@@ -5,17 +5,20 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"time"
 
 	"github.com/agent-fox-dev/agentkit-go/mcpserve"
 	"github.com/agent-fox-dev/agentkit-go/wire"
 )
 
+// stdioSession is the id of codebox mcp's one session in the audit.
+const stdioSession = "stdio"
+
 // runMCP serves one MCP session on stdin and stdout, as mcpserve.ServeStdio
 // does, until the client closes its end. The index stays open for the whole
 // session, so the first code_search builds it and later writes invalidate it.
-// Nothing but protocol frames goes to stdout; logs go to stderr.
+// Nothing but protocol frames goes to stdout; logs go to stderr, where the
+// audit frames the session's calls with session open and session close.
 func runMCP(args []string, _, stderr io.Writer) int {
 	s, code := startup("mcp", args, stderr)
 	if code != 0 {
@@ -30,7 +33,7 @@ func runMCP(args []string, _, stderr io.Writer) int {
 	server, err := mcpserve.New(srv.runner, mcpserve.Options{
 		Name:    "codebox",
 		Version: versionFrom(buildInfo()),
-		Logger:  slog.New(slog.NewTextHandler(stderr, nil)),
+		Logger:  srv.audit.serverLogger(),
 	})
 	if err != nil {
 		fmt.Fprintf(stderr, "codebox: mcp: %v\n", err)
@@ -38,6 +41,7 @@ func runMCP(args []string, _, stderr io.Writer) int {
 	}
 	ctx, signalled, stop := withSignals(context.Background())
 	defer stop()
+	srv.audit.open(stdioSession, "stdio")
 	served := make(chan error, 1)
 	go func() { served <- server.ServeStdio(ctx) }()
 	select {
@@ -52,6 +56,7 @@ func runMCP(args []string, _, stderr io.Writer) int {
 		case <-time.After(timeoutGrace):
 		}
 	}
+	srv.audit.close(stdioSession)
 	if code := signalled(); code != 0 {
 		return code
 	}

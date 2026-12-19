@@ -53,12 +53,12 @@ func (s settings) preCloneGit(empty string) (*gittools.Repo, error) {
 	}
 	shadow := s
 	shadow.dir, shadow.remotes = empty, nil
-	return shadow.openGit(nil)
+	return shadow.openGit(nil, nil)
 }
 
 // cloneAndOpen creates a missing --dir, clones into it, and opens the git
 // tools over the clone.
-func (s settings) cloneAndOpen(index tools.Index, stderr io.Writer) (*gittools.Repo, error) {
+func (s settings) cloneAndOpen(index tools.Index, onRefChange func(gittools.RefChange), stderr io.Writer) (*gittools.Repo, error) {
 	created, err := makeDir(s.dir)
 	if err != nil {
 		removeCreated(created)
@@ -67,7 +67,7 @@ func (s settings) cloneAndOpen(index tools.Index, stderr io.Writer) (*gittools.R
 	if err := s.clone(stderr, created); err != nil {
 		return nil, err
 	}
-	return s.openGit(index)
+	return s.openGit(index, onRefChange)
 }
 
 // lostFound is the directory an ext4 volume carries at its root; a --dir

@@ -3,7 +3,7 @@
   "spec_id": "38",
   "spec_name": "codebox_service",
   "schema_version": 3,
-  "updated_at": "2026-12-19T07:59:59Z",
+  "updated_at": "2026-12-19T08:11:19Z",
   "activation": {
     "profile": "full",
     "intent_hash": "b948216798dbcdd4fd59cc87848967d200262c30723b24ad5fc446f027aa6a5e",
@@ -779,7 +779,228 @@
     },
     {
       "id": 4,
-      "state": "pending"
+      "state": "done",
+      "evidence": [
+        {
+          "covers": "REQ-4.1",
+          "tests": [
+            {
+              "test": "./cmd/codebox:TestTheStartRecordSaysWhatIsServed",
+              "failed": {
+                "at": "2026-12-19T08:07:30Z",
+                "tree": "7d42abb25c322cf2b4bf502e814d3d3eb753246d",
+                "commit": "ba6bfb78898c101665a985a4b767ce0a9e769ccc",
+                "patch": "d2c794ccc221c89363c78718011c55b1d7750d51eadc27bda7464c15a3b03eef"
+              },
+              "passed": {
+                "at": "2026-12-19T08:11:09Z",
+                "tree": "dc2287ff2c097902f8d32baa12c2d675a2ed4089"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "cmd/codebox/audit_test.go",
+              "red": "01a52a4fe886a7295aaf8a393a3195df371967c450cec6adde78bb5298e39aa9"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-4.2",
+          "tests": [
+            {
+              "test": "./cmd/codebox:TestEveryCallIsRecorded",
+              "failed": {
+                "at": "2026-12-19T08:07:30Z",
+                "tree": "7d42abb25c322cf2b4bf502e814d3d3eb753246d",
+                "commit": "ba6bfb78898c101665a985a4b767ce0a9e769ccc",
+                "patch": "d2c794ccc221c89363c78718011c55b1d7750d51eadc27bda7464c15a3b03eef"
+              },
+              "passed": {
+                "at": "2026-12-19T08:11:09Z",
+                "tree": "dc2287ff2c097902f8d32baa12c2d675a2ed4089"
+              }
+            },
+            {
+              "test": "./cmd/codebox:TestAToolErrorThatIsNotACodeIsRecordedAsOther",
+              "failed": {
+                "at": "2026-12-19T08:07:30Z",
+                "tree": "7d42abb25c322cf2b4bf502e814d3d3eb753246d",
+                "commit": "ba6bfb78898c101665a985a4b767ce0a9e769ccc",
+                "patch": "d2c794ccc221c89363c78718011c55b1d7750d51eadc27bda7464c15a3b03eef"
+              },
+              "passed": {
+                "at": "2026-12-19T08:11:09Z",
+                "tree": "dc2287ff2c097902f8d32baa12c2d675a2ed4089"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "cmd/codebox/audit_test.go",
+              "red": "01a52a4fe886a7295aaf8a393a3195df371967c450cec6adde78bb5298e39aa9"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-4.3",
+          "tests": [
+            {
+              "test": "./cmd/codebox:TestSessionsFrameTheirCalls",
+              "failed": {
+                "at": "2026-12-19T08:07:30Z",
+                "tree": "7d42abb25c322cf2b4bf502e814d3d3eb753246d",
+                "commit": "ba6bfb78898c101665a985a4b767ce0a9e769ccc",
+                "patch": "d2c794ccc221c89363c78718011c55b1d7750d51eadc27bda7464c15a3b03eef"
+              },
+              "passed": {
+                "at": "2026-12-19T08:11:09Z",
+                "tree": "dc2287ff2c097902f8d32baa12c2d675a2ed4089"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "cmd/codebox/audit_test.go",
+              "red": "01a52a4fe886a7295aaf8a393a3195df371967c450cec6adde78bb5298e39aa9"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-4.4",
+          "tests": [
+            {
+              "test": "./cmd/codebox:TestRefChangesAreRecorded",
+              "failed": {
+                "at": "2026-12-19T08:07:30Z",
+                "tree": "7d42abb25c322cf2b4bf502e814d3d3eb753246d",
+                "commit": "ba6bfb78898c101665a985a4b767ce0a9e769ccc",
+                "patch": "d2c794ccc221c89363c78718011c55b1d7750d51eadc27bda7464c15a3b03eef"
+              },
+              "passed": {
+                "at": "2026-12-19T08:11:09Z",
+                "tree": "dc2287ff2c097902f8d32baa12c2d675a2ed4089"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "cmd/codebox/audit_test.go",
+              "red": "01a52a4fe886a7295aaf8a393a3195df371967c450cec6adde78bb5298e39aa9"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-4.5",
+          "tests": [
+            {
+              "test": "./cmd/codebox:TestRefusedRequestsAreRecorded",
+              "failed": {
+                "at": "2026-12-19T08:07:30Z",
+                "tree": "7d42abb25c322cf2b4bf502e814d3d3eb753246d",
+                "commit": "ba6bfb78898c101665a985a4b767ce0a9e769ccc",
+                "patch": "d2c794ccc221c89363c78718011c55b1d7750d51eadc27bda7464c15a3b03eef"
+              },
+              "passed": {
+                "at": "2026-12-19T08:11:09Z",
+                "tree": "dc2287ff2c097902f8d32baa12c2d675a2ed4089"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "cmd/codebox/audit_test.go",
+              "red": "01a52a4fe886a7295aaf8a393a3195df371967c450cec6adde78bb5298e39aa9"
+            }
+          ]
+        },
+        {
+          "covers": "REQ-4.6",
+          "tests": [
+            {
+              "test": "./cmd/codebox:TestTheAuditLeaksNothing",
+              "failed": {
+                "at": "2026-12-19T08:07:30Z",
+                "tree": "7d42abb25c322cf2b4bf502e814d3d3eb753246d",
+                "commit": "ba6bfb78898c101665a985a4b767ce0a9e769ccc",
+                "patch": "d2c794ccc221c89363c78718011c55b1d7750d51eadc27bda7464c15a3b03eef"
+              },
+              "passed": {
+                "at": "2026-12-19T08:11:09Z",
+                "tree": "dc2287ff2c097902f8d32baa12c2d675a2ed4089"
+              }
+            }
+          ],
+          "files": [
+            {
+              "path": "cmd/codebox/audit_test.go",
+              "red": "01a52a4fe886a7295aaf8a393a3195df371967c450cec6adde78bb5298e39aa9"
+            }
+          ]
+        }
+      ],
+      "touched": [
+        {
+          "path": "cmd/codebox/audit.go",
+          "sha256": "9a3f084cee6b1330f31e5c4538ff41fc5b8b5673ecfa529e7051b31c5343398e"
+        },
+        {
+          "path": "cmd/codebox/audit_test.go",
+          "sha256": "01a52a4fe886a7295aaf8a393a3195df371967c450cec6adde78bb5298e39aa9"
+        },
+        {
+          "path": "cmd/codebox/call.go",
+          "sha256": "3f983038fbf6179a96b876675a9bba1734fa5666e6bcf199d73a088338e8fc08"
+        },
+        {
+          "path": "cmd/codebox/git.go",
+          "sha256": "d4df8e5517d52018792e9e050e9a178e8e35d938c0605aa9845262b970f152ee"
+        },
+        {
+          "path": "cmd/codebox/guard.go",
+          "sha256": "da7773e1a94614b22f4a3ec835b517d3ecb2c23a85d001346abb1b20da3e71d1"
+        },
+        {
+          "path": "cmd/codebox/helpers_test.go",
+          "sha256": "0a3e9d55582dc5ab911476019855c1b72c6310e437db8ec3d935989cda8307fa"
+        },
+        {
+          "path": "cmd/codebox/index_test.go",
+          "sha256": "524be4ec75ab05c575f79136cf36a431ba0d75d12eebee97c4ae3c246d941a88"
+        },
+        {
+          "path": "cmd/codebox/list.go",
+          "sha256": "92c7ed5a64ff4c2ea3402f7f6788fddc7a114fb87d2f3493cd4c617f159a8ba2"
+        },
+        {
+          "path": "cmd/codebox/mcp.go",
+          "sha256": "e68eb3b0c47bef55510a846b72bcc307867f450bad15fda9ff02c5500dda07ea"
+        },
+        {
+          "path": "cmd/codebox/serve.go",
+          "sha256": "3d69902ebd967a194310595e30760c11d1336061cf6300fd03775f030e69573f"
+        },
+        {
+          "path": "cmd/codebox/toolset.go",
+          "sha256": "325222604c309c30c936f64faaf9b295c67d1f76e21519e56db83a1420ecd495"
+        },
+        {
+          "path": "cmd/codebox/toolset_test.go",
+          "sha256": "bd79adae0d5f5fc7b3605708e055137a2ad7aab94b1322355372b492abaf53e2"
+        },
+        {
+          "path": "docs/architecture.md",
+          "sha256": "b4f22115b56df15e39fb54a4c134b0a4868c155e3bdb6127e63022162fcd7c86"
+        },
+        {
+          "path": "docs/cli.md",
+          "sha256": "8483f8d5974e2a9834ac1fac99d1c07f5902280596aebe250b57d97f32b948fa"
+        },
+        {
+          "path": "docs/guide.md",
+          "sha256": "c8087efa2b60815f8ce4766baf1d70186773a59576a2a6fde7d765b0a4dbeb09"
+        }
+      ]
     },
     {
       "id": 5,

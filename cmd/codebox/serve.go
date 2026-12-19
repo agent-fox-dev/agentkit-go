@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"time"
 
 	"github.com/agent-fox-dev/agentkit-go/mcpserve"
@@ -50,7 +49,7 @@ func runServe(args []string, _, stderr io.Writer) int {
 	server, err := mcpserve.New(srv.runner, mcpserve.Options{
 		Name:    "codebox",
 		Version: versionFrom(buildInfo()),
-		Logger:  slog.New(slog.NewTextHandler(stderr, nil)),
+		Logger:  srv.audit.serverLogger(),
 	})
 	if err != nil {
 		fmt.Fprintf(stderr, "codebox serve: %v\n", err)
@@ -61,7 +60,8 @@ func runServe(args []string, _, stderr io.Writer) int {
 	}
 	ctx, signalled, stop := withSignals(context.Background())
 	defer stop()
-	ep, err := serveListen(ctx, server, mcpserve.ListenOptions{Addr: s.listen, Token: s.serveToken, IdleTimeout: idleTimeout})
+	ep, err := serveListen(ctx, server, mcpserve.ListenOptions{Addr: s.listen, Token: s.serveToken, IdleTimeout: idleTimeout,
+		OnSession: srv.audit.onSession})
 	if err != nil {
 		if code := signalled(); code != 0 {
 			return code

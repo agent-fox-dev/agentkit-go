@@ -41,17 +41,25 @@ type cloneRemote struct {
 // answers the password denied with 403.
 func newCloneRemote(t *testing.T) *cloneRemote {
 	t.Helper()
-	g := testutil.GitServer(t, testutil.GitServerOptions{Token: "tok", ForbiddenToken: "denied"})
+	return newCloneRemoteWith(t, "tok", nil)
+}
+
+// newCloneRemoteWith is newCloneRemote requiring token, its trunk holding
+// the files extra besides the sample files.
+func newCloneRemoteWith(t *testing.T, token string, extra map[string]string) *cloneRemote {
+	t.Helper()
+	g := testutil.GitServer(t, testutil.GitServerOptions{Token: token, ForbiddenToken: "denied"})
 	tmp := t.TempDir()
 	r := &cloneRemote{Git: g, ca: filepath.Join(tmp, "ca.pem"), token: filepath.Join(tmp, "token")}
 	if err := os.WriteFile(r.ca, g.CAPEM, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(r.token, []byte("tok\n"), 0o600); err != nil {
+	if err := os.WriteFile(r.token, []byte(token+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	work := filepath.Join(tmp, "work")
 	testutil.WriteTree(t, work, sampleFiles())
+	testutil.WriteTree(t, work, extra)
 	gitCLI(t, work, r.ca, "init", "-q")
 	gitCLI(t, work, r.ca, "add", "-A")
 	gitCLI(t, work, r.ca, "commit", "-q", "-m", "trunk")
@@ -66,7 +74,7 @@ func newCloneRemote(t *testing.T) *cloneRemote {
 	r.dev = gitCLI(t, work, r.ca, "rev-parse", "dev")
 	gitCLI(t, work, r.ca, "tag", "v1", "main")
 	gitCLI(t, work, r.ca, "tag", "-a", "-m", "release two", "v2", "dev")
-	authed := strings.Replace(g.URL, "https://", "https://x-access-token:tok@", 1)
+	authed := strings.Replace(g.URL, "https://", "https://x-access-token:"+token+"@", 1)
 	gitCLI(t, work, r.ca, "push", "-q", authed, "--all")
 	gitCLI(t, work, r.ca, "push", "-q", authed, "--tags")
 	gitCLI(t, work, r.ca, "--git-dir", g.Dir, "symbolic-ref", "HEAD", "refs/heads/trunk")

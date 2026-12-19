@@ -163,7 +163,7 @@ func TestAnIndexDirThatCannotBeWrittenFallsBackToATemporaryIndex(t *testing.T) {
 			if res.exit != 0 || !parseCall(t, res.stdout).OK {
 				t.Fatalf("exit %d, stdout %s, stderr %s", res.exit, res.stdout, res.stderr)
 			}
-			if l := lines(res.stderr); len(l) != 1 || !strings.Contains(l[0], x) {
+			if l := textLines(res.stderr); len(l) != 1 || !strings.Contains(l[0], x) {
 				t.Fatalf("stderr = %q, want one line naming %s", res.stderr, x)
 			}
 		})

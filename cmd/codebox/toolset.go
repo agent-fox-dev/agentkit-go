@@ -167,11 +167,12 @@ var newIndex = func(ws *workspace.Workspace, indexDir string) (tools.Index, erro
 	return codesearch.New(ws, codesearch.Options{IndexDir: indexDir})
 }
 
-// served is what a command serves: the runner over code_mode, and the index
-// it holds open.
+// served is what a command serves: the runner over code_mode, the index it
+// holds open, and the audit that records its calls.
 type served struct {
 	runner *agentkit.Runner
 	index  tools.Index
+	audit  *audit
 }
 
 // close releases the index, which removes its temporary directory.
@@ -196,7 +197,8 @@ func (s *served) close() {
 // counted where the platform may not serve it. A platform without zoekt gets
 // code_mode without code_search and one line on stderr. What an operator
 // would otherwise have to guess about the git tools is said on stderr last,
-// when nothing can be refused any more.
+// when nothing can be refused any more, followed by the audit's codebox start
+// record.
 //
 // With --clone-url a --dir that already holds a clone of it is served as it
 // is. Otherwise the refusals run first, the git tools' against a fresh empty
@@ -207,6 +209,7 @@ func open(s settings, stderr io.Writer) (*served, error) {
 	if err != nil {
 		return nil, err
 	}
+	a := newAudit(stderr, sessionOf(s.mode))
 	late := &lateIndex{}
 	var repo *gittools.Repo
 	// The tools are named over servedDir; a clone names them over an empty
@@ -222,7 +225,7 @@ func open(s settings, stderr io.Writer) (*served, error) {
 		servedDir = empty
 		repo, err = s.preCloneGit(empty)
 	} else {
-		repo, err = s.openGit(late)
+		repo, err = s.openGit(late, a.refChange)
 	}
 	if err != nil {
 		return nil, err
@@ -252,7 +255,7 @@ func open(s settings, stderr io.Writer) (*served, error) {
 		return nil, err
 	}
 	if cloning {
-		if repo, err = s.cloneAndOpen(late, stderr); err != nil {
+		if repo, err = s.cloneAndOpen(late, a.refChange, stderr); err != nil {
 			return nil, err
 		}
 		if ws, err = workspace.Open(s.dir, workspace.Options{}); err != nil {
@@ -269,7 +272,7 @@ func open(s settings, stderr io.Writer) (*served, error) {
 		opts.Index = idx
 		late.set(idx)
 	}
-	out := &served{index: opts.Index}
+	out := &served{index: opts.Index, audit: a}
 	all, err := tools.For(ws, opts)
 	if err != nil {
 		out.close()
@@ -286,12 +289,13 @@ func open(s settings, stderr io.Writer) (*served, error) {
 		out.close()
 		return nil, fmt.Errorf("codebox: code_mode: %v", err)
 	}
-	out.runner, err = agentkit.NewRunner(agentkit.Toolset{Tools: []core.Tool{cm}, Guard: newGuard(ws, s.allow)})
+	out.runner, err = agentkit.NewRunner(a.toolset([]core.Tool{cm}, newGuard(ws, s.allow)))
 	if err != nil {
 		out.close()
 		return nil, fmt.Errorf("codebox: the runner: %v", err)
 	}
 	s.gitNotices(repo, stderr)
+	a.start(versionFrom(buildInfo()), s.mode, s.dir, toolNames(bound), s.allow, repo.Protected(), repo.Remotes())
 	return out, nil
 }
 
