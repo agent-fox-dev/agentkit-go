@@ -30,6 +30,9 @@ var (
 	ErrBudgetExceeded = errors.New("agentkit: budget exceeded")
 	ErrToolRejected   = errors.New("agentkit: tool call rejected")
 	ErrRefusal        = errors.New("agentkit: model refused the request")
+	// ErrSchemaEnforcement: a turn stopped with StopReasonSchemaEnforcement,
+	// and so did the one request that was sent again in its place.
+	ErrSchemaEnforcement = errors.New("agentkit: the provider could not match the model's output to a schema")
 	// ErrBusy: a conflicting operation was attempted while a turn was in
 	// flight. The caller may retry; it is never queued.
 	ErrBusy = errors.New("agentkit: agent is busy")
@@ -666,11 +669,16 @@ const (
 	StopReasonRefusal      StopReason = "refusal"
 	StopReasonError        StopReason = "error"
 	StopReasonAborted      StopReason = "aborted"
+	// StopReasonSchemaEnforcement: the provider could not make the output
+	// match a schema it enforces (a strict tool's). What did arrive is not
+	// the whole response, and none of it may be used.
+	StopReasonSchemaEnforcement StopReason = "schema_enforcement_failed"
 )
 func (r StopReason) ShortCircuits() bool
-    ShortCircuits reports the two reasons that terminate a turn
-    BEFORE tool extraction. Every other reason, recognized or not, is
-    control-flow-identical.
+    ShortCircuits reports the reasons of a failed turn, which terminate it
+    BEFORE tool extraction: none of its calls run, and transcript repair
+    leaves it out of later requests. Every other reason, recognized or not,
+    is control-flow-identical.
 
 type StreamEvent struct {
 	Event Event

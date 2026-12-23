@@ -219,6 +219,16 @@ W-token context window`.
   error with the same text.
 - A run whose last response is a refusal ends with `core.RunStopRefusal` and
   an error wrapping `core.ErrRefusal`.
+- A turn the provider stopped because the output could not be made to match a
+  strict tool's schema (Anthropic's `schema_enforcement_failed`, on models later
+  than Claude 5.5) is discarded: none of its tool calls run and later requests
+  leave it out. The request is sent again once; a second failure in a row ends
+  the run with `core.RunStopError` and `core.ErrSchemaEnforcement`. Each try is
+  a turn, so both count toward `Usage`, `MaxCostUSD` and `MaxTurns`, and a run
+  already at a limit ends on that limit instead. The discarded message stays in
+  the transcript with the stop reason `core.StopReasonSchemaEnforcement`. Amazon
+  Bedrock answers this case with an HTTP 400 or a stream error, which ends the
+  run like any other failed turn.
 - The event stream is unbounded and never drops an event or blocks the run;
   `Config` has no stream options.
 

@@ -334,7 +334,9 @@ Agent.Stream   claims the run slot (core.ErrBusy if taken), applies
        row when the provider left the cost unset (flagged Usage.Unpriced when
        that zero is not a price) and added to the run's and the agent's usage;
        an Error or Aborted stop reason ends the run here, before tool
-       extraction
+       extraction; a SchemaEnforcement one goes back to 1 to send the request
+       again, within the bounds of 5, and ends the run (RunStopError) when the
+       second try fails the same way
     4. tool_use blocks present? (the stop reason never decides)
          max_tokens: none run; each gets the fixed "not executed" result
          (this stays in the loop; the runner never sees these calls)
@@ -363,7 +365,9 @@ of a runner is [MCP serving](#mcp-serving), whose call is described there once.
 ## Invariants worth knowing before editing
 
 - **The loop iterates on the presence of `tool_use` blocks**, never on the
-  stop reason. Only `error` and `aborted` short-circuit.
+  stop reason. Only a failed turn (`error`, `aborted`,
+  `schema_enforcement_failed`) short-circuits: none of its calls run, and the
+  providers' transcript repair leaves it out of later requests.
 - **One `ToolResultMessage` per call.** Coalescing into the wire's shape is
   the provider's job.
 - **The abort decision for a tool batch is made once**, after prepare and

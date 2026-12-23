@@ -998,7 +998,7 @@ func encodeBlock(b core.ContentBlock) block {
 
 // MapStopReason normalizes an Anthropic stop_reason. The provider's own string
 // is preserved verbatim by the caller in RawStopReason; this mapping is lossy
-// on purpose and never drives control flow.
+// on purpose, and only a reason that short-circuits drives control flow.
 func MapStopReason(s string) core.StopReason {
 	switch s {
 	case "end_turn":
@@ -1011,6 +1011,8 @@ func MapStopReason(s string) core.StopReason {
 		return core.StopReasonStopSequence
 	case "refusal":
 		return core.StopReasonRefusal
+	case "schema_enforcement_failed":
+		return core.StopReasonSchemaEnforcement
 	}
 	// "pause_turn" lands here on purpose. It is the server pausing a long
 	// server-tool turn, not the model finishing, and the canonical vocabulary

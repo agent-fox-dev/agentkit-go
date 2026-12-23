@@ -99,6 +99,57 @@ func TestRun_EndsOnAnAnswerARefusalOrAFailedTurn(t *testing.T) {
 	}
 }
 
+// A turn that failed schema enforcement is discarded and its request sent
+// again, once in a row and only within the run's bounds.
+func TestRun_ResendsOnceAfterAFailedSchema(t *testing.T) {
+	failed := faux.Turn{StopReason: core.StopReasonSchemaEnforcement, Blocks: []core.ContentBlock{call("bad", "echo", `{}`)},
+		Usage: core.Usage{InputTokens: 10, OutputTokens: 5, Set: core.UsageInputTokens | core.UsageOutputTokens}}
+	good := calls(call("good", "echo", `{}`))
+	for _, c := range []struct {
+		name     string
+		maxTurns int
+		turns    []faux.Turn
+		reason   core.RunStopReason
+		is       error
+		requests int
+		ran      int32
+		output   int64
+	}{
+		{"the second try answers", 0, []faux.Turn{failed, faux.Text("done")}, core.RunStopEndTurn, nil, 2, 0, 5},
+		{"the second try fails too", 0, []faux.Turn{failed, failed, faux.Text("never")}, core.RunStopError, core.ErrSchemaEnforcement, 2, 0, 10},
+		{"a later turn gets its own second try", 0, []faux.Turn{failed, good, failed, faux.Text("done")}, core.RunStopEndTurn, nil, 4, 1, 10},
+		{"the turn limit bounds it", 1, []faux.Turn{failed, faux.Text("never")}, core.RunStopMaxTurns, core.ErrMaxTurns, 1, 0, 5},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var ran atomic.Int32
+			fp := faux.New(c.turns...)
+			a := mustNew(t, Config{Client: fp, MaxTurns: c.maxTurns, Toolset: Toolset{Tools: []core.Tool{echo("echo", &ran)}}})
+			res, err := a.Run(context.Background(), "go")
+			if res.StopReason != c.reason || !errors.Is(err, c.is) || (c.is == nil && err != nil) {
+				t.Errorf("Run = %q, %v; want %q, %v", res.StopReason, err, c.reason, c.is)
+			}
+			if fp.Calls() != c.requests || res.TurnCount != c.requests || ran.Load() != c.ran || res.Usage.OutputTokens != c.output {
+				t.Errorf("%d requests, %d turns, %d tool runs, %d output tokens; want %d, %d, %d, %d",
+					fp.Calls(), res.TurnCount, ran.Load(), res.Usage.OutputTokens, c.requests, c.requests, c.ran, c.output)
+			}
+		})
+	}
+}
+
+// The failed turn takes no place among the turns pruning keeps, and its output
+// does not count toward the size of the request sent in its place.
+func TestRun_ResendingAfterAFailedSchemaSendsTheSameResults(t *testing.T) {
+	failed := faux.Turn{StopReason: core.StopReasonSchemaEnforcement, Usage: core.Usage{InputTokens: 400_000, OutputTokens: 700_000}}
+	fp := faux.New(heavy(400_000, call("c1", "big", `{}`)), failed, faux.Text("done"))
+	a := mustNew(t, Config{Client: fp, Toolset: Toolset{Tools: []core.Tool{big("big", 1500)}}, Prune: PruneOptions{Threshold: 0.35, KeepTurns: 1}})
+	if res, err := a.Run(context.Background(), "go"); err != nil || res.FinalText() != "done" {
+		t.Fatalf("Run = %q, %v", res.FinalText(), err)
+	}
+	if got := elided(fp.Requests()[2].Messages); len(got) != 0 {
+		t.Errorf("the second try elided %v, which the first sent whole", got)
+	}
+}
+
 type statusError struct{ code int }
 
 func (e *statusError) Error() string { return fmt.Sprintf("HTTP %d", e.code) }

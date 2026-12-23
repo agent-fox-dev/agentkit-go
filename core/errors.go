@@ -8,6 +8,9 @@ var (
 	ErrBudgetExceeded = errors.New("agentkit: budget exceeded")
 	ErrToolRejected   = errors.New("agentkit: tool call rejected")
 	ErrRefusal        = errors.New("agentkit: model refused the request")
+	// ErrSchemaEnforcement: a turn stopped with StopReasonSchemaEnforcement,
+	// and so did the one request that was sent again in its place.
+	ErrSchemaEnforcement = errors.New("agentkit: the provider could not match the model's output to a schema")
 	// ErrBusy: a conflicting operation was attempted while a turn was in
 	// flight. The caller may retry; it is never queued.
 	ErrBusy = errors.New("agentkit: agent is busy")

@@ -271,6 +271,7 @@ left as it is ([ADR 11](adr/11-scrub-only-what-the-git-tools-say-themselves.md))
 | `core.BeforeToolCall` | `func(ctx, BeforeToolCallContext) BeforeToolCallDecision` (`Block`, `Terminate`, `Reason`, `Arguments`) |
 | `core.AfterToolCall` | `func(ctx, AfterToolCallContext) AfterToolCallDecision` (`Terminate *bool`) |
 | `core.RunResult` | `Messages`, `StopReason`, `LastReason`, `Usage`, `TurnCount`, `Error`; `FinalText()` |
+| `core.StopReason` | Why one response ended: `StopReasonStop`, `StopReasonLength`, `StopReasonToolUse`, `StopReasonStopSequence`, `StopReasonRefusal`, `StopReasonError`, `StopReasonAborted`, `StopReasonSchemaEnforcement`; `ShortCircuits()` reports a failed turn |
 | `core.RunStopReason` | `RunStopEndTurn`, `RunStopMaxTurns`, `RunStopBudgetExceeded`, `RunStopToolTerminate`, `RunStopError`, `RunStopAborted`, `RunStopTimeout`, `RunStopRefusal` (`RunStopPolicy` is declared but the loop never sets it) |
 | `schema.Parse`, `schema.Validate` | `Parse(data []byte) (*Schema, error)`, `Validate(s *Schema, v any) error` |
 

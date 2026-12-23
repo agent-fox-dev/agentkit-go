@@ -93,9 +93,10 @@ keeps auth, retries and stream framing.
   refusal can cut a call off mid-argument. The decoder repairs such
   arguments so the call stays representable, and a turn with a repaired call
   ends with `StopReasonLength` whatever the vendor's stop reason, which is the
-  one stop reason the loop runs no tool call for. The field is sent by default
-  only where the deployment is known to take it: the Anthropic API itself and
-  Vertex AI.
+  stop reason whose calls the loop answers without running them; a turn that
+  failed schema enforcement keeps its own reason and is discarded. The field is
+  sent by default only where the deployment is known to take it: the Anthropic
+  API itself and Vertex AI.
 - **Context editing.** `Options.ClearToolUses` sends `context_management`
   with one `clear_tool_uses_20250919` edit and the
   `context-management-2025-06-27` beta. The API applies the edit to its own

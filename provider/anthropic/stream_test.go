@@ -238,6 +238,27 @@ func TestATruncatedToolCallIsSalvagedAndFlaggedByTheStopReason(t *testing.T) {
 	}
 }
 
+// A strict call that did not match its schema can be left open on the stream.
+// It is dropped, and a repaired call beside it does not turn the failed turn
+// into a truncated one, whose calls the loop would answer.
+func TestAFailedSchemaKeepsItsStopReasonAndDropsTheOpenCall(t *testing.T) {
+	x := run(t, testModel(), core.Request{}, anthropic.Options{}, 200, sse(
+		"message_start", messageStart("claude-test"),
+		"content_block_start", `{"index":0,"content_block":{"type":"tool_use","id":"toolu_x","name":"edit_file","input":{}}}`,
+		"content_block_delta", `{"index":0,"delta":{"type":"input_json_delta","partial_json":"{\"path\":\"a.go\",\"all\":tru"}}`,
+		"content_block_stop", `{"index":0}`,
+		"content_block_start", `{"index":1,"content_block":{"type":"tool_use","id":"toolu_y","name":"edit_file","input":{}}}`,
+		"content_block_delta", `{"index":1,"delta":{"type":"input_json_delta","partial_json":"{\"path\":"}}`,
+		"message_delta", `{"delta":{"stop_reason":"schema_enforcement_failed","stop_details":null},"usage":{"output_tokens":9}}`,
+		"message_stop", `{}`,
+	))
+	calls := core.ExtractToolUse(x.msg)
+	if x.err != nil || x.msg.StopReason != core.StopReasonSchemaEnforcement || x.msg.RawStopReason != "schema_enforcement_failed" ||
+		len(calls) != 1 || calls[0].ID != "toolu_x" || x.msg.Usage.OutputTokens != 9 {
+		t.Errorf("message = %+v, %v; want the failed schema, its usage and only the closed call", x.msg, x.err)
+	}
+}
+
 func TestStopDetailsAndSequencesReachTheMessage(t *testing.T) {
 	x := run(t, testModel(), core.Request{}, anthropic.Options{}, 200, sse(
 		"message_start", messageStart("claude-test"),
