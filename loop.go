@@ -78,6 +78,9 @@ func (a *Agent) runLoop(ctx context.Context, s *core.EventStream, initial core.U
 		newMessages core.Messages
 		turnCount   int
 		runReason   = core.RunStopEndTurn
+		// resent: the last turn failed schema enforcement, so the coming
+		// request is the second try.
+		resent bool
 	)
 	report := streamReporter(s)
 
@@ -133,20 +136,36 @@ func (a *Agent) runLoop(ctx context.Context, s *core.EventStream, initial core.U
 		a.noteElided(elided)
 		a.addUsage(a.priced(assistant.Usage))
 
-		// Only Error and Aborted short-circuit, and they do so BEFORE tool
-		// extraction. Every other reason is treated identically for control
-		// flow.
+		// Only a failed turn (Error, Aborted, SchemaEnforcement)
+		// short-circuits, and it does so BEFORE tool extraction. Every other
+		// reason is treated identically for control flow.
 		if assistant.StopReason.ShortCircuits() {
 			turnCount++
 			s.Push(core.TurnEndEvent{TurnIndex: turnCount - 1, Message: assistant, ToolResults: []core.ToolResultMessage{}, Usage: assistant.Usage})
-			if assistant.StopReason == core.StopReasonAborted {
+			switch assistant.StopReason {
+			case core.StopReasonAborted:
 				runReason, runErr = a.contextStop(ctx)
-			} else {
+			case core.StopReasonSchemaEnforcement:
+				// The request was valid and can succeed when sent again, so
+				// it is, once, within the run's bounds. The provider's
+				// transcript repair leaves the failed turn out of it.
+				if !resent {
+					stop, reason, err := a.afterTurn(ctx, false, true, turnCount)
+					if !stop {
+						resent = true
+						continue
+					}
+					runReason, runErr = reason, err
+				} else {
+					runReason, runErr = core.RunStopError, core.ErrSchemaEnforcement
+				}
+			default:
 				runReason = core.RunStopError
 				runErr = failedTurn(assistant.ErrorMessage, streamErr)
 			}
 			break
 		}
+		resent = false
 
 		// The continuation predicate: PRESENCE of tool_use blocks, never
 		// stop_reason.
@@ -243,6 +262,8 @@ func (a *Agent) beforeRequest() (core.Messages, int64, core.RunStopReason, error
 }
 
 // afterTurn decides whether the run ends at this turn boundary, and why.
+// calledTools says the run has a next request to send; a turn that is to be
+// sent again has one too.
 func (a *Agent) afterTurn(ctx context.Context, terminate, calledTools bool, turns int) (bool, core.RunStopReason, error) {
 	if terminate {
 		return true, core.RunStopToolTerminate, nil
@@ -307,13 +328,22 @@ func (a *Agent) outboundView(msgs core.Messages) (view core.Messages, elided int
 // what pruning took off the request that produced it (its usage counted the
 // notices, not the results), plus charsPerToken for every message after it.
 // With no usage to anchor on, the system prompt, the tools, the prefix and
-// the messages are estimated whole. Deciding on the unpruned size is what
-// keeps pruning on once it has started: a pruned request's own usage is
-// below the threshold.
+// the messages are estimated whole. A failed turn's own output is not
+// counted, since the next request leaves it out. Deciding on the unpruned
+// size is what keeps pruning on once it has started: a pruned request's own
+// usage is below the threshold.
 func (a *Agent) estimateTokens(msgs core.Messages) int64 {
 	for i := len(msgs) - 1; i >= 0; i-- {
-		if am, ok := msgs[i].(core.AssistantMessage); ok && am.Usage.ContextTokens() > 0 {
-			return am.Usage.ContextTokens() + a.elidedAt(i) + charTokens(msgs[i+1:])
+		am, ok := msgs[i].(core.AssistantMessage)
+		if !ok {
+			continue
+		}
+		n := am.Usage.ContextTokens()
+		if am.StopReason.ShortCircuits() {
+			n -= am.Usage.OutputTokens
+		}
+		if n > 0 {
+			return n + a.elidedAt(i) + charTokens(msgs[i+1:])
 		}
 	}
 	return a.fixedTokens + charTokens(a.cfg.Prefix) + charTokens(msgs)
@@ -334,13 +364,14 @@ func charTokens(msgs []core.Message) int64 {
 
 // pruneToolResults returns msgs with the content of every tool result older
 // than the last keep turns replaced by the elision notice. A turn is an
-// assistant message and the results that answer it. The results keep their
-// ToolUseID and name, so they still pair with their calls, and only the copy
-// changes. saved is what the elisions take off the estimate.
+// assistant message and the results that answer it; a failed turn, which is
+// not sent, is not one. The results keep their ToolUseID and name, so they
+// still pair with their calls, and only the copy changes. saved is what the
+// elisions take off the estimate.
 func pruneToolResults(msgs core.Messages, keep int) (out core.Messages, saved int64) {
 	turns := 0
 	for _, m := range msgs {
-		if _, ok := m.(core.AssistantMessage); ok {
+		if am, ok := m.(core.AssistantMessage); ok && !am.StopReason.ShortCircuits() {
 			turns++
 		}
 	}
@@ -352,7 +383,9 @@ func pruneToolResults(msgs core.Messages, keep int) (out core.Messages, saved in
 	for i, m := range msgs {
 		switch v := m.(type) {
 		case core.AssistantMessage:
-			turn++
+			if !v.StopReason.ShortCircuits() {
+				turn++
+			}
 		case core.ToolResultMessage:
 			if turn < 0 || turn >= cutoff {
 				continue

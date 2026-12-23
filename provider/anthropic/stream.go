@@ -679,14 +679,15 @@ func (d *decodeState) finish() {
 	// names the requested model again.
 	final := d.finalMessage(d.partial.Content)
 	final.StopReason = MapStopReason(d.stopRaw)
-	if d.salvaged > 0 {
+	if d.salvaged > 0 && !final.StopReason.ShortCircuits() {
 		// A tool call whose arguments had to be repaired is not the call the
 		// model made, whatever the stop reason says: with eager input
 		// streaming the API passes on arguments it has not checked, and a
 		// refusal can cut a call off mid-argument. The loop runs none of a
 		// turn's calls when the turn was truncated, and answers each so the
 		// model can re-issue; a repaired call is the same case. The vendor's
-		// own word stays in RawStopReason.
+		// own word stays in RawStopReason. A turn that failed outright keeps its
+		// reason: its calls are not answered but discarded with it.
 		final.StopReason = core.StopReasonLength
 	}
 	final.RawStopReason = d.stopRaw

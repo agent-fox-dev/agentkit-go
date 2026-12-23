@@ -19,6 +19,7 @@ func TestShouldIterateReadsToolCallsNotTheStopReason(t *testing.T) {
 		{"refusal without calls", StopReasonRefusal, nil, false, false},
 		{"error short-circuits", StopReasonError, Content{call}, true, true},
 		{"aborted short-circuits", StopReasonAborted, Content{call}, true, true},
+		{"a failed schema short-circuits", StopReasonSchemaEnforcement, Content{call}, true, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			m := &AssistantMessage{StopReason: c.reason, Content: c.content}

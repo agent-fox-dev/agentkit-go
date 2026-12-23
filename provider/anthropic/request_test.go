@@ -256,7 +256,8 @@ func TestMapStopReason(t *testing.T) {
 	for raw, want := range map[string]core.StopReason{
 		"end_turn": core.StopReasonStop, "max_tokens": core.StopReasonLength, "tool_use": core.StopReasonToolUse,
 		"stop_sequence": core.StopReasonStopSequence, "refusal": core.StopReasonRefusal,
-		"pause_turn": core.StopReasonStop, "": core.StopReasonStop,
+		"schema_enforcement_failed": core.StopReasonSchemaEnforcement,
+		"pause_turn":                core.StopReasonStop, "": core.StopReasonStop,
 	} {
 		if got := anthropic.MapStopReason(raw); got != want {
 			t.Errorf("MapStopReason(%q) = %q, want %q", raw, got, want)

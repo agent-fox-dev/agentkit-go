@@ -41,6 +41,10 @@ gone; the settlements that still bind the code are here.
 - A run that ends on a failed turn returns an error whose text is the turn's
   `ErrorMessage` and which unwraps to the error the provider ended its stream
   with, so `errors.Is` finds the provider's sentinels through `Run`.
+- A turn that failed schema enforcement (`core.StopReasonSchemaEnforcement`) is
+  a failed turn whose request is valid, so the loop sends the request again,
+  once in a row, and then ends the run with `core.ErrSchemaEnforcement`. The
+  vendor's SDKs do not retry it. Each try is a turn, so the run's bounds hold.
 - `MaxCostUSD` reads the run's `Usage.CostUSD`. A provider that does not price
   its usage is priced by the loop at the resolved catalog row
   (`provider.ComputeCost`); a row with no price never trips the budget. The
@@ -63,7 +67,8 @@ gone; the settlements that still bind the code are here.
   the unpruned size and pruning stays on once it starts); unanchored, it counts
   4 characters per token over each message's JSON, the system prompt, the tool
   definitions and the prefix. A turn is an assistant message and the results
-  that answer it; with N assistant messages in view, results of turns before
+  that answer it. A failed turn, which later requests leave out, is not a turn
+  here, and its output is not in the estimate. With N assistant messages in view, results of turns before
   `N - KeepTurns` are elided.
 
 **The batch.**

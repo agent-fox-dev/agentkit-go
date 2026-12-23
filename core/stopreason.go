@@ -15,12 +15,18 @@ const (
 	StopReasonRefusal      StopReason = "refusal"
 	StopReasonError        StopReason = "error"
 	StopReasonAborted      StopReason = "aborted"
+	// StopReasonSchemaEnforcement: the provider could not make the output
+	// match a schema it enforces (a strict tool's). What did arrive is not
+	// the whole response, and none of it may be used.
+	StopReasonSchemaEnforcement StopReason = "schema_enforcement_failed"
 )
 
-// ShortCircuits reports the two reasons that terminate a turn BEFORE tool
-// extraction. Every other reason, recognized or not, is control-flow-identical.
+// ShortCircuits reports the reasons of a failed turn, which terminate it
+// BEFORE tool extraction: none of its calls run, and transcript repair leaves
+// it out of later requests. Every other reason, recognized or not, is
+// control-flow-identical.
 func (r StopReason) ShortCircuits() bool {
-	return r == StopReasonError || r == StopReasonAborted
+	return r == StopReasonError || r == StopReasonAborted || r == StopReasonSchemaEnforcement
 }
 
 // RunStopReason is why a RUN ended. It is a distinct type from StopReason

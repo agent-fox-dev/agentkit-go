@@ -134,7 +134,7 @@ func DecodeResponse(m *core.Model, data []byte, lookup func(string) *core.Model)
 func MapStopReason(s string) core.StopReason
     MapStopReason normalizes an Anthropic stop_reason. The provider's own string
     is preserved verbatim by the caller in RawStopReason; this mapping is lossy
-    on purpose and never drives control flow.
+    on purpose, and only a reason that short-circuits drives control flow.
 
 func NormalizeToolCallID(s string) string
     NormalizeToolCallID rewrites an id into Anthropic's accepted shape:
