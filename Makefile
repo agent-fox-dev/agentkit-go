@@ -19,6 +19,10 @@ test: ## Run all Go tests (root module and the nested modules)
 test-short: ## Run all Go tests with -short, skipping the slow gates
 	@rc=0; for m in $(MODULES); do echo "go test -short ./... ($$m)"; (cd $$m && go test -short ./... -count=1) || rc=1; done; exit $$rc
 
+.PHONY: test-image
+test-image: ## Build the codebox image with Podman and run every cmd/codebox test against it (needs Podman and the network)
+	AGENTKIT_IMAGE_TESTS=1 go -C cmd/codebox test -count=1 -timeout 45m ./...
+
 .PHONY: build
 build: ## Build all packages of the root module and the nested modules
 	@rc=0; for m in $(MODULES); do echo "go build ./... ($$m)"; (cd $$m && go build ./...) || rc=1; done; exit $$rc

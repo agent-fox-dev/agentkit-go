@@ -113,6 +113,12 @@ dependencies when you use them, and the `codebox` command is a fourth:
 | `github.com/agent-fox-dev/agentkit-go/gittools` | Git over one repository as tools, from `git_status` to `git_push`, with no git binary. |
 | `github.com/agent-fox-dev/agentkit-go/cmd/codebox` | The `codebox` command: `go install github.com/agent-fox-dev/agentkit-go/cmd/codebox@latest`. |
 
+codebox is also an image, `ghcr.io/agent-fox-dev/codebox`, for linux/amd64 and
+linux/arm64, which runs under rootless Podman and OpenShift's `restricted-v2`:
+`podman run -i --rm --userns=keep-id -v "$PWD:/repo:Z" ghcr.io/agent-fox-dev/codebox mcp`
+serves the current checkout to an MCP client on stdio
+([running the image](docs/cli.md#running-the-image)).
+
 ## Documentation
 
 | Document | Read it to |

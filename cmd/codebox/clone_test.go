@@ -2,6 +2,7 @@ package main
 
 import (
 	"maps"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -51,7 +52,16 @@ func newCloneRemote(t *testing.T) *cloneRemote {
 // the files extra besides the sample files.
 func newCloneRemoteWith(t *testing.T, token string, extra map[string]string) *cloneRemote {
 	t.Helper()
-	g := testutil.GitServer(t, testutil.GitServerOptions{Token: token, ForbiddenToken: "denied"})
+	return newCloneRemoteOn(t, token, extra, testutil.GitServerOptions{})
+}
+
+// newCloneRemoteOn is newCloneRemoteWith on a server shaped by o, whose
+// Token and ForbiddenToken it sets. The setup reaches the server on
+// 127.0.0.1, whatever address it listens on.
+func newCloneRemoteOn(t *testing.T, token string, extra map[string]string, o testutil.GitServerOptions) *cloneRemote {
+	t.Helper()
+	o.Token, o.ForbiddenToken = token, "denied"
+	g := testutil.GitServer(t, o)
 	tmp := t.TempDir()
 	r := &cloneRemote{Git: g, ca: filepath.Join(tmp, "ca.pem"), token: filepath.Join(tmp, "token")}
 	if err := os.WriteFile(r.ca, g.CAPEM, 0o600); err != nil {
@@ -77,11 +87,21 @@ func newCloneRemoteWith(t *testing.T, token string, extra map[string]string) *cl
 	r.dev = gitCLI(t, work, r.ca, "rev-parse", "dev")
 	gitCLI(t, work, r.ca, "tag", "v1", "main")
 	gitCLI(t, work, r.ca, "tag", "-a", "-m", "release two", "v2", "dev")
-	authed := strings.Replace(g.URL, "https://", "https://x-access-token:"+token+"@", 1)
+	authed := "https://x-access-token:" + token + "@127.0.0.1:" + urlPort(t, g.URL) + "/repo.git"
 	gitCLI(t, work, r.ca, "push", "-q", authed, "--all")
 	gitCLI(t, work, r.ca, "push", "-q", authed, "--tags")
 	gitCLI(t, work, r.ca, "--git-dir", g.Dir, "symbolic-ref", "HEAD", "refs/heads/trunk")
 	return r
+}
+
+// urlPort is the port of the URL u.
+func urlPort(t *testing.T, u string) string {
+	t.Helper()
+	parsed, err := url.Parse(u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return parsed.Port()
 }
 
 // args are the flags that clone r into dir with its token and CA.

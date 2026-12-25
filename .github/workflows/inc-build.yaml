@@ -7,6 +7,11 @@ on:
         description: 'Name of the container to build (e.g. hub, sandbox, agents)'
         required: true
         type: string
+      tag_prefix:
+        description: 'Prefix of the release tags that version the image (e.g. cmd/codebox/); empty means every tag'
+        required: false
+        type: string
+        default: ''
 
 env:
   IMAGE_NAME: ${{ vars.REGISTRY }}/${{ vars.REGISTRY_ORG }}/${{ inputs.container_name }}
@@ -25,20 +30,9 @@ jobs:
 
       - name: get version
         id: version
-        run: |
-          if git describe --tags --exact-match HEAD 2>/dev/null; then
-            VERSION=$(git describe --tags --exact-match HEAD)
-            IS_RELEASE=true
-          elif git describe --tags 2>/dev/null; then
-            VERSION=$(git describe --tags)
-            IS_RELEASE=false
-          else
-            VERSION="$(git rev-parse --short HEAD)"
-            IS_RELEASE=false
-          fi
-          VERSION=${VERSION#v}
-          echo "version=${VERSION}" >> $GITHUB_OUTPUT
-          echo "is_release=${IS_RELEASE}" >> $GITHUB_OUTPUT
+        env:
+          TAG_PREFIX: ${{ inputs.tag_prefix }}
+        run: bash .github/scripts/image-version.sh "$TAG_PREFIX" >> "$GITHUB_OUTPUT"
 
   build:
     needs: prepare
@@ -58,14 +52,7 @@ jobs:
       - name: checkout repository
         uses: actions/checkout@v4
 
-      - name: login to RH registry
-        uses: docker/login-action@v3
-        with:
-          registry: "registry.redhat.io"
-          username: ${{ secrets.RH_ACCOUNT_USERNAME }}
-          password: ${{ secrets.RH_ACCOUNT_PASSWORD }}
-
-      - name: login to Quay.io registry
+      - name: login to the image registry
         uses: docker/login-action@v3
         with:
           registry: ${{ vars.REGISTRY }}
@@ -98,7 +85,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: login to Quay.io registry
+      - name: login to the image registry
         uses: docker/login-action@v3
         with:
           registry: ${{ vars.REGISTRY }}
@@ -107,10 +94,19 @@ jobs:
 
       - name: set image tags
         id: set-tags
+        env:
+          TAG_PREFIX: ${{ inputs.tag_prefix }}
+          REF: ${{ github.ref }}
         run: |
           TAGS="${{ env.IMAGE_NAME }}:${{ needs.prepare.outputs.version }}"
 
-          if [[ "${{ github.ref }}" == "refs/heads/main" ]]; then
+          # latest follows main for an image versioned by every tag, and the
+          # release tags for one versioned by a prefix, so a manual run of a
+          # prefixed image never moves it.
+          if [[ -z "$TAG_PREFIX" && "$REF" == "refs/heads/main" ]]; then
+            TAGS="$TAGS,${{ env.IMAGE_NAME }}:latest"
+          fi
+          if [[ -n "$TAG_PREFIX" && "$REF" == "refs/tags/${TAG_PREFIX}v"* ]]; then
             TAGS="$TAGS,${{ env.IMAGE_NAME }}:latest"
           fi
 

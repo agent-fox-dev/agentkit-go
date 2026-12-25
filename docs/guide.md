@@ -500,6 +500,33 @@ the work needs. `--tools` and `--read-only` narrow what scripts can call.
 Every flag, start-up line and exit code is in [cli.md](cli.md#codebox), and
 [`examples/toolserver`](../examples/toolserver) runs both modes offline.
 
+The image `ghcr.io/agent-fox-dev/codebox` runs codebox with no other program
+in it ([running it](cli.md#running-the-image)). A shell needs the project's
+toolchain, so a project derives its own image, in one of two ways. From the
+codebox image, with `microdnf`, which needs root while it installs:
+
+```dockerfile
+FROM ghcr.io/agent-fox-dev/codebox:<version>
+USER 0
+RUN microdnf install -y make && microdnf clean all
+USER 1001
+```
+
+Or in the project's own glibc-based image, copying the binary in:
+
+```dockerfile
+FROM registry.access.redhat.com/ubi10/ubi
+RUN dnf install -y make && dnf clean all
+COPY --from=ghcr.io/agent-fox-dev/codebox:<version> /usr/local/bin/codebox /usr/local/bin/codebox
+ENTRYPOINT ["/usr/local/bin/codebox"]
+```
+
+The second image must give the arbitrary UID it runs as a writable served
+directory and index directory, as the codebox image does with `/repo` and
+`/var/lib/codebox/index` (group 0, group-writable). Install what the
+project's build needs in place of `make`, and run either with `--allow`
+naming those programs.
+
 ## Indexed code search
 
 On large repositories, `search_files` scans every file for every query. The

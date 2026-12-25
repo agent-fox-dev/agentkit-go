@@ -1,0 +1,38 @@
+# codebox: an MCP server over one git repository whose only tool is code mode.
+#
+# Build from the repository root, which is the context:
+#
+#   podman build -f containers/codebox/Containerfile -t codebox .
+#
+# The context holds .git, so Go stamps the build's VCS metadata into the binary
+# and `codebox --version` reports the module's version.
+
+# The build stage links codebox against the glibc of UBI 10, the C library the
+# runtime stage has; the tree-sitter grammars behind the outline and symbol
+# tools need cgo.
+FROM registry.access.redhat.com/ubi10/ubi AS build
+ARG TARGETARCH
+ARG GO_VERSION=1.27.4
+RUN dnf install -y gcc git tar gzip && dnf clean all
+RUN curl -fsSL "https://go.dev/dl/go${GO_VERSION}.linux-${TARGETARCH}.tar.gz" | tar -C /usr/local -xz
+ENV PATH=/usr/local/go/bin:$PATH
+COPY . /src
+WORKDIR /src/cmd/codebox
+RUN CGO_ENABLED=1 go build -trimpath -o /out/codebox .
+
+# The runtime stage holds codebox and what UBI minimal brings, nothing else:
+# no git, no Go, no compiler.
+FROM registry.access.redhat.com/ubi10/ubi-minimal
+COPY --from=build /out/codebox /usr/local/bin/codebox
+# OpenShift's restricted-v2 runs an arbitrary UID whose group is 0, so the
+# served directory and the index belong to group 0 and are group-writable.
+# The index directory is also world-writable and sticky, as /tmp is, for the
+# developer's own UID and group under rootless Podman's --userns=keep-id.
+RUN mkdir -p /repo /var/lib/codebox/index \
+ && chgrp -R 0 /repo /var/lib/codebox \
+ && chmod -R g=u /repo /var/lib/codebox \
+ && chmod 1777 /var/lib/codebox/index
+ENV CODEBOX_INDEX_DIR=/var/lib/codebox/index
+WORKDIR /repo
+USER 1001
+ENTRYPOINT ["/usr/local/bin/codebox"]
